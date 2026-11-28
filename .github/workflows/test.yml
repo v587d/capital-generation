@@ -66,7 +66,6 @@ jobs:
     name: ubuntu / python golden（禁止静默 skip）
     runs-on: ubuntu-latest
     env:
-      DSH_HOME: ${{ runner.temp }}/cg-dsh
       CG_REQUIRE_PYTHON: '1'
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +79,8 @@ jobs:
       # Base pack ships as a fixed-version npm package; install it through the same manager CLI the
       # plugin uses, then run every analysis golden with skips turned into failures (sentinel test).
       - name: 安装固定版本 Python base pack
+        env:
+          DSH_HOME: ${{ runner.temp }}/cg-dsh
         run: |
           set -euo pipefail
           npm install -g pnpm@9
@@ -89,4 +90,6 @@ jobs:
           node scripts/python-runtime.mjs status
 
       - name: Python golden（CG_REQUIRE_PYTHON=1）
+        env:
+          DSH_HOME: ${{ runner.temp }}/cg-dsh
         run: node --test test/analysis-*.test.mjs
