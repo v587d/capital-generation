@@ -1,0 +1,63 @@
+{
+  "dataset_id": "ds_price",
+  "rows": [
+    {
+      "trade_date_ms": 1709481600000,
+      "close": 100.0
+    },
+    {
+      "trade_date_ms": 1709568000000,
+      "close": 101.0
+    },
+    {
+      "trade_date_ms": 1709654400000,
+      "close": 100.5
+    },
+    {
+      "trade_date_ms": 1709740800000,
+      "close": 102.0
+    },
+    {
+      "trade_date_ms": 1709827200000,
+      "close": 103.0
+    },
+    {
+      "trade_date_ms": 1710086400000,
+      "close": 102.5
+    },
+    {
+      "trade_date_ms": 1710172800000,
+      "close": 104.0
+    },
+    {
+      "trade_date_ms": 1710259200000,
+      "close": 103.0
+    },
+    {
+      "trade_date_ms": 1710345600000,
+      "close": 105.0
+    },
+    {
+      "trade_date_ms": 1710432000000,
+      "close": 104.5
+    },
+    {
+      "trade_date_ms": 1710691200000,
+      "close": 106.0
+    },
+    {
+      "trade_date_ms": 1710777600000,
+      "close": 107.0
+    },
+    {
+      "trade_date_ms": 1710864000000,
+      "close": 106.5
+    }
+  ],
+  "time_coverage": {
+    "column": "trade_date_ms",
+    "from": "2024-03-03",
+    "to": "2024-03-19",
+    "format": "epoch_ms"
+  }
+}

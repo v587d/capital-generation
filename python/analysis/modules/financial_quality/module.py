@@ -11,7 +11,12 @@ this module only produces reproducible ratios plus the input values behind each 
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from lib import frames as _frames
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of, number as _number, row_at as _row_at
+from lib.jsonio import plain as _plain, round_metric as _round
+from lib.timeaxis import iso_date as _iso_date
 
 MODULE_ID = "financial_quality"
 MODULE_VERSION = "1.0.0"
@@ -56,60 +61,12 @@ TREND_LABELS = {
 }
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _plain(value):
-    """Integral floats as ints: the audit file then shows 100000000000, not 100000000000.0."""
-    return int(value) if isinstance(value, float) and value.is_integer() else value
-
-
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _read_datasets(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：先取齐三张报表再建快照")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：financial_quality 只吃表格数据，"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
+def _read_views(request, context):
+    return _frames.read_views(
+        request, context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：先取齐三张报表再建快照",
+    )
 
 
 def _resolve_roles(views, params):
@@ -143,30 +100,15 @@ def _resolve_roles(views, params):
 
 
 def _join_key(roles, views):
-    for column in PERIOD_KEYS:
-        if all(column in _columns_of(views[dataset_id]) for dataset_id in roles.values()):
-            return column
-    raise AnalysisInputError(
-        "三张报表缺少共同的报告期键：需要 period_end_ms 或 period 列，否则无法对齐同一报告期"
+    return _frames.join_key(
+        views, roles,
+        period_keys=PERIOD_KEYS,
+        hint="三张报表缺少共同的报告期键：需要 period_end_ms 或 period 列，否则无法对齐同一报告期",
     )
 
 
 def _index_rows(view, column, role):
-    indexed = {}
-    for row in view.get("rows") or []:
-        if not isinstance(row, dict):
-            raise AnalysisInputError(f"{LABELS[role]}的数据行不是对象：无法计算")
-        key = row.get(column)
-        if isinstance(key, bool) or not isinstance(key, (int, float, str)) or key == "":
-            raise AnalysisInputError(f"{LABELS[role]}的 {column} 列有空值：无法对齐报告期")
-        if key in indexed:
-            raise AnalysisInputError(f"{LABELS[role]}在报告期 {key} 出现多行：无法判断用哪一行（请先去重）")
-        indexed[key] = row
-    return indexed
-
-
-def _iso_date(ms):
-    return datetime.fromtimestamp(float(ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    return _frames.index_rows(view, column, LABELS[role])
 
 
 def _period_text_is_informative(rows_by_role):
@@ -185,11 +127,6 @@ def _period_text_is_informative(rows_by_role):
             if row is not None and isinstance(row.get("period"), str) and row["period"]:
                 texts.add(row["period"])
     return len(texts) == len(keys) and len(texts) > 0
-
-
-def _row_at(rows_by_role, key, role):
-    row = rows_by_role.get(role, {}).get(key)
-    return row if isinstance(row, dict) else None
 
 
 def _label(rows_by_role, key, key_column):
@@ -260,10 +197,10 @@ def _compute(rows_by_role, key, label, wanted=None):
             return
         missing = [field for field, value in inputs.items() if value is None]
         if missing:
-            gaps.append(f"{name} 未计算：{label} 缺 {'、'.join(missing)}")
+            gaps.append(gapvocab.field_missing(f"{name} 未计算：{label} 缺 {'、'.join(missing)}"))
             return
         if denominator == 0 or (positive_denominator and denominator < 0):
-            gaps.append(reason or f"{name} 未计算：{label} 分母为 0")
+            gaps.append(gapvocab.field_missing(reason or f"{name} 未计算：{label} 分母为 0"))
             return
         value = _round(numerator / denominator)
         metrics[name] = value
@@ -408,7 +345,7 @@ def _summary(label, metrics, trend_rows, gaps):
 
 def analyze(request: dict, context) -> dict:
     params = request.get("params") or {}
-    views = _read_datasets(request, context)
+    views = _read_views(request, context)
     roles = _resolve_roles(views, params)
     ignored = sorted(set(views) - set(roles.values()))
     methodology = [
@@ -428,7 +365,7 @@ def analyze(request: dict, context) -> dict:
             )
 
     if "income" not in roles:
-        gaps.append("缺少利润表数据集（需要同时含 operating_income 与 net_profit 列）：利润率、ROE、现金转换都无法计算")
+        gaps.append(gapvocab.source_unavailable("缺少利润表数据集（需要同时含 operating_income 与 net_profit 列）：利润率、ROE、现金转换都无法计算"))
         context.log(f"{MODULE_ID}: 缺利润表，返回 blocked")
         return _result(
             "blocked",
@@ -442,7 +379,7 @@ def analyze(request: dict, context) -> dict:
 
     for role in ("balance", "cashflow"):
         if role not in roles:
-            gaps.append(f"缺少{LABELS[role]}数据集（需要{REQUIRED_HINT[role]}）：相关指标未计算")
+            gaps.append(gapvocab.source_unavailable(f"缺少{LABELS[role]}数据集（需要{REQUIRED_HINT[role]}）：相关指标未计算"))
 
     key_column = _join_key(roles, views)
     if key_column == "period":
@@ -469,7 +406,7 @@ def analyze(request: dict, context) -> dict:
     if params.get("compare_previous", True) is not False:
         candidates = [key for key in set().union(*[set(rows) for rows in rows_by_role.values()]) if key < selected]
         if not candidates:
-            gaps.append(f"未计算趋势：这批数据集没有早于 {label} 的报告期")
+            gaps.append(gapvocab.period_conflict(f"未计算趋势：这批数据集没有早于 {label} 的报告期"))
             limitations.append("只有一期报表，没有环比趋势")
         else:
             previous = max(candidates)
@@ -487,7 +424,7 @@ def analyze(request: dict, context) -> dict:
                         "formula": f"{name}({label}) - {name}({previous_label})",
                     })
                 else:
-                    gaps.append(f"{name}_delta 未计算：{previous_label} 缺少可比指标")
+                    gaps.append(gapvocab.field_missing(f"{name}_delta 未计算：{previous_label} 缺少可比指标"))
             methodology.append(f"上一期 {previous_label}：计算 {len(trend_rows)} 项环比变化")
     else:
         limitations.append("按参数关闭了环比趋势")
@@ -507,7 +444,7 @@ def analyze(request: dict, context) -> dict:
     )
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

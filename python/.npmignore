@@ -1,0 +1,4 @@
+# 本机字节码不得进发布包（host-specific、未审查）。根 `.npmignore` 在 `files` 白名单下不生效，
+# 目录级 .npmignore 生效，因此这条闸门放在 python/。
+**/__pycache__/
+**/*.pyc

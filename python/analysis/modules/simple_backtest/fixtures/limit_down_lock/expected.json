@@ -1,0 +1,190 @@
+{
+  "status": "partial",
+  "metrics": {
+    "observations": 6,
+    "trading_days": 6,
+    "total_return": -0.151394,
+    "annualized_return": -0.999745,
+    "benchmark_return": -0.1,
+    "excess_return": -0.051394,
+    "annualized_volatility": 0.653215,
+    "max_drawdown": -0.151394,
+    "max_drawdown_duration": 4,
+    "sharpe_ratio": -1.530499,
+    "sortino_ratio": -1.298611,
+    "calmar_ratio": -6.60359,
+    "tracking_error": 0.343724,
+    "information_ratio": -2.705648,
+    "exposure_ratio": 0.5,
+    "turnover": 1.947363,
+    "trade_count": 1,
+    "win_rate": 0.0,
+    "profit_factor": 0.0,
+    "payoff_ratio": null,
+    "total_fees": 99.4144,
+    "slippage_cost": 0.0,
+    "cost_drag": 0.000994,
+    "final_equity": 84860.5856
+  },
+  "data_gaps": [
+    "sample_insufficient: 没有可用于该统计的已平仓交易：payoff_ratio 无定义（不写 0）"
+  ],
+  "simulation": {
+    "grade": "constrained_simulation",
+    "cost_basis": "net",
+    "audit_status": "WARN",
+    "limit_prices": "rule_derived",
+    "execution_price": "close"
+  },
+  "ledger": {
+    "columns": [
+      "date",
+      "close",
+      "position",
+      "shares",
+      "sellable",
+      "cash",
+      "equity",
+      "fees",
+      "benchmark"
+    ],
+    "days": [
+      [
+        "2024-03-01",
+        10.0,
+        0,
+        0,
+        0,
+        100000.0,
+        100000.0,
+        0.0,
+        null
+      ],
+      [
+        "2024-03-04",
+        10.5,
+        0,
+        0,
+        0,
+        100000.0,
+        100000.0,
+        0.0,
+        null
+      ],
+      [
+        "2024-03-05",
+        10.6,
+        1,
+        9400,
+        0,
+        329.1116,
+        99969.1116,
+        30.8884,
+        null
+      ],
+      [
+        "2024-03-06",
+        10.2,
+        1,
+        9400,
+        9400,
+        329.1116,
+        96209.1116,
+        0.0,
+        null
+      ],
+      [
+        "2024-03-07",
+        9.18,
+        1,
+        9400,
+        9400,
+        329.1116,
+        86621.1116,
+        0.0,
+        null
+      ],
+      [
+        "2024-03-08",
+        9.0,
+        0,
+        0,
+        0,
+        84860.5856,
+        84860.5856,
+        68.526,
+        null
+      ]
+    ],
+    "orders": [
+      {
+        "signal_date": "2024-03-04",
+        "date": "2024-03-05",
+        "side": "buy",
+        "status": "filled",
+        "reason": null,
+        "price": 10.6,
+        "close": 10.6,
+        "quantity": 9400,
+        "amount": 99640.0,
+        "fees": {
+          "commission": 29.892,
+          "transfer_fee": 0.9964,
+          "stamp_duty": 0.0,
+          "total": 30.8884,
+          "stamp_duty_rate": 0.0,
+          "stamp_duty_effective": "sell_side_only",
+          "transfer_fee_rate": 1e-05,
+          "transfer_fee_effective": "2022-04-29"
+        }
+      },
+      {
+        "signal_date": "2024-03-06",
+        "date": "2024-03-07",
+        "side": "sell",
+        "status": "rejected",
+        "reason": "limit_down",
+        "price": 9.18,
+        "quantity": 9400
+      },
+      {
+        "signal_date": "2024-03-07",
+        "date": "2024-03-08",
+        "side": "sell",
+        "status": "filled",
+        "reason": null,
+        "price": 9.0,
+        "close": 9.0,
+        "quantity": 9400,
+        "amount": 84600.0,
+        "fees": {
+          "commission": 25.38,
+          "transfer_fee": 0.846,
+          "stamp_duty": 42.3,
+          "total": 68.526,
+          "stamp_duty_rate": 0.0005,
+          "stamp_duty_effective": "2023-08-28",
+          "transfer_fee_rate": 1e-05,
+          "transfer_fee_effective": "2022-04-29"
+        }
+      }
+    ],
+    "trades": [
+      {
+        "open": false,
+        "entry_date": "2024-03-05",
+        "entry_close": 10.6,
+        "entry_price": 10.6,
+        "exit_date": "2024-03-08",
+        "exit_close": 9.0,
+        "exit_price": 9.0,
+        "shares": 9400,
+        "bars": 3,
+        "price_return": -0.150943,
+        "net_return": -0.151394,
+        "fees": 99.4144,
+        "win": false
+      }
+    ]
+  }
+}

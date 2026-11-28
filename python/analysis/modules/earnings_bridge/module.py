@@ -17,7 +17,12 @@ this module only produces reproducible effects plus the input values behind each
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from lib import frames as _frames
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of, number as _number
+from lib.jsonio import round_metric as _round
+from lib.timeaxis import iso_date as _iso_date
 
 MODULE_ID = "earnings_bridge"
 MODULE_VERSION = "1.0.0"
@@ -41,22 +46,6 @@ LIMITATIONS = [
 
 SIGNATURE = ("operating_income", "net_profit")
 PERIOD_KEYS = ("period_end_ms", "period")
-ROUND = 6
-
-
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), ROUND)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _plain(value):
-    return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
 def _amount(value):
@@ -69,44 +58,12 @@ def _amount(value):
     return _round(value)
 
 
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _read_datasets(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：earnings_bridge 需要一份利润表序列")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：earnings_bridge 只吃表格数据，"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
+def _read_views(request, context):
+    return _frames.read_views(
+        request, context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：earnings_bridge 需要一份利润表序列",
+    )
 
 
 def _select_dataset(views, params):
@@ -142,21 +99,7 @@ def _join_key(view):
 
 
 def _index_rows(view, column):
-    indexed = {}
-    for row in view.get("rows") or []:
-        if not isinstance(row, dict):
-            raise AnalysisInputError("利润表的数据行不是对象：无法计算")
-        key = row.get(column)
-        if isinstance(key, bool) or not isinstance(key, (int, float, str)) or key == "":
-            raise AnalysisInputError(f"利润表的 {column} 列有空值：无法对齐报告期")
-        if key in indexed:
-            raise AnalysisInputError(f"利润表在报告期 {key} 出现多行：无法判断用哪一行（请先去重）")
-        indexed[key] = row
-    return indexed
-
-
-def _iso_date(ms):
-    return datetime.fromtimestamp(float(ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    return _frames.index_rows(view, column, "利润表")
 
 
 def _label(rows, key, key_column):
@@ -292,7 +235,7 @@ def _summary(current_label, previous_label, nets, revenue_bridge, tax_bridge, ga
 
 def analyze(request: dict, context) -> dict:
     params = request.get("params") or {}
-    views = _read_datasets(request, context)
+    views = _read_views(request, context)
     dataset_id = _select_dataset(views, params)
     view = views[dataset_id]
     methodology = [f"利润表 = {dataset_id}"]
@@ -313,13 +256,13 @@ def analyze(request: dict, context) -> dict:
     methodology.append(f"报告期键 {key_column}；本期 {current_label}")
 
     if not previous_keys:
-        gaps.append(f"没有早于 {current_label} 的报告期：两期归因无法计算")
+        gaps.append(gapvocab.period_conflict(f"没有早于 {current_label} 的报告期：两期归因无法计算"))
         current = rows[current_key]
         nets = (_number(current, "net_profit"), _number(current, "net_profit"), 0.0)
         status = "blocked"
         metrics = {"net_profit_current": _amount(nets[1])}
         payload = {
-            "protocol": "capital.analysis/v1",
+            "protocol": "capital.analysis/v2",
             "module_id": MODULE_ID,
             "module_version": MODULE_VERSION,
             "analysis_id": request.get("analysis_id"),
@@ -357,7 +300,7 @@ def analyze(request: dict, context) -> dict:
     net_cur = _number(current, "net_profit")
     metrics = {}
     if net_prev is None or net_cur is None:
-        gaps.append("两期净利润有空值（或非数字）：差额无法计算")
+        gaps.append(gapvocab.field_missing("两期净利润有空值（或非数字）：差额无法计算"))
         status = "blocked"
         nets = (None, None, None)
     else:
@@ -376,7 +319,7 @@ def analyze(request: dict, context) -> dict:
         revenue_bridge, revenue_gap = _revenue_bridge(previous, current)
         tax_bridge, tax_gap = _tax_bridge(previous, current)
     if revenue_gap:
-        gaps.append(f"收入/净利率分解未执行：{revenue_gap}")
+        gaps.append(gapvocab.field_missing(f"收入/净利率分解未执行：{revenue_gap}"))
     else:
         metrics.update({
             "revenue_previous": revenue_bridge["revenue_previous"],
@@ -394,7 +337,7 @@ def analyze(request: dict, context) -> dict:
             f"三项合计与差额的残差 {revenue_bridge['bridge_residual']}"
         )
     if tax_gap:
-        gaps.append(f"税前/税率分解未执行：{tax_gap}")
+        gaps.append(gapvocab.field_missing(f"税前/税率分解未执行：{tax_gap}"))
     else:
         metrics.update({
             "profit_total_previous": tax_bridge["profit_total_previous"],
@@ -422,7 +365,7 @@ def analyze(request: dict, context) -> dict:
         limitations.append("交互项不是误差项：它同时含两个因子的变化，报告时不要并入收入或净利率")
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

@@ -24,8 +24,8 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 | 读数据事实 | `read_profile` | 只有有界事实（行数、列、缺失、时间事实），**不返回行**；超预算返回小回执 + 收窄提示 |
 | 看模块清单 | `list_analysis_modules` | 只有 registry 里审查过的模块；不要凭记忆假定某个模块存在 |
 | 看模块契约 | `describe_analysis_module` | `input_schema` / `output_schema` / 假设 / `limits`；运行前必看 |
-| 跑模块 | `run_analysis` | `params` 必须合 `input_schema`；同快照同参数同版本会复用（`reused: true`） |
-| 提交产物 | `submit_analysis` | 宿主校验数字锚点、引用、失效条件与体积；被拒返回具名 issue |
+| 跑模块 | `run_analysis` | `params` 必须合 `input_schema`；回执带 `analysis_run_ref`、`module_code_hash`、`methodology`、`output_refs`、`sensitivity`；回测带 `simulation`、事件研究带 `event_study`（窗口/有效样本/因果强度/审计）；同快照同参数同代码同运行时才复用（`reused: true`） |
+| 提交产物 | `submit_analysis` | `calculations` 只填 `analysis_run_ref + metric_key + unit`，值由宿主从 run 取；引用回测时用 `simulation_run_ref`、事件研究用 `event_study_run_ref` 指向同一 run，宿主复制事实块；锚点、引用、失效条件与体积仍硬校验；回执带 `credential`（带版本的 ref、hash、revision、状态、方法、PIT 模式、缺口数、模拟等级） |
 
 `analysis_id` / `analysis_run_ref` / `analysis_artifact:` 都是 opaque 引用，原样使用，不拼接、不猜格式。
 
@@ -33,10 +33,16 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 
 1. 登记输入：标的三要素（谁、期间、as_of）+ 每个 ref 的用途。缺什么问一次，不猜。
 2. 建快照：先读 `capital-analysis-evidence`，再 `create_analysis_snapshot`。**一次任务只建一份快照**；
-   主 Agent 补了新数据要重新建，旧快照不追加。
+   主 Agent 补了新数据要重新建，旧快照不追加。普通分析用默认 `ex_post`；事件研究、历史回测或任何
+   "只用当时可知信息"的问题，显式传 `temporal_mode: as_known_then`。
 3. 选模块：`list_analysis_modules` → `describe_analysis_module` → `run_analysis`。
-4. 看懂结果：`run_analysis` 返回 `metrics` / `assumptions` / `limitations` / `data_gaps` / `status` / `validation`。
+4. 看懂结果：`run_analysis` 返回 `analysis_run_ref` / `metrics` / `module_code_hash` / `methodology` /
+   `output_refs` / `assumptions` / `limitations` / `data_gaps` / `status` / `validation` / `sensitivity`。
    `status=partial` 表示有缺口，`blocked` 表示关键输入缺失——都不是失败，要如实转述。
+   **记下回执**：后面每个 `calculations` 条目只能用回执里的 `analysis_run_ref` 和 `metrics` 键。
+   回测回执还带 `simulation`：转述时先看 `grade`、`cost_basis`、`audit.status` 与未覆盖风险；`signal_replay`
+   必须写明它弱于约束模拟。事件研究回执带 `event_study`：先看 `sample_size`、`window`、`causal_strength`
+   与 `audit`；单事件只写描述，多事件写聚集与多重检验。
 5. 综合：读 `capital-analysis-synthesis`，写 claims、反证、冲突、情景、失效条件。
 6. 提交：读 `capital-analysis-validation`，自检后 `submit_analysis`。
 7. 回执：`send_message` 给 lead 发 `analysis_result` 小回执，然后结束本轮。
@@ -49,20 +55,30 @@ description: Use when acting as the senior analyst in Capital mode — turning a
   两者要写进你的结论局限里，不要忽视。
 - 快照里只有 ref 与证据摘要，**没有原始 rows**；你永远拿不到行级数据，这是设计而不是缺陷。
 - 输入变了（新 Dataset、新证据、改口径）→ 新快照、新指纹、新 run；不要用旧快照解释新数据。
+- PIT 纪律：`as_known_then` 只收 `available_at ≤ as_of` 的输入（否则创建被拒）；只有 `temporal_aware` 模块能跑，
+  未来 bar 被拒、未来披露行被过滤记 `period_conflict`；不要用 `ex_post` 快照得出强因果或策略有效结论。
 
 ## 5. 模块纪律
 
 - 只选 `module_id` + `params`；不改模块代码、不提交脚本、不要求运行时读任意文件。
 - **按输入形状挑模块**：三表 → `financial_quality` / `statement_integrity`；两期利润表 →
   `earnings_bridge`；日线价格 → `returns_risk` / `kline_quality` / `technical_indicators` /
-  `simple_backtest`；peers 横截面 → `comps_valuation`；多持仓+窗口 → `portfolio_stress`；参数型（不读
-  Dataset）→ `scenario_sensitivity` / `valuation_sensitivity`；`hello` 只做环境自检。
+  `simple_backtest`；公告/事件证据 + 标的价格 + 基准 → `event_study`；peers 横截面 → `comps_valuation`；
+  多持仓+窗口 → `portfolio_stress`；参数型（不读 Dataset）→ `scenario_sensitivity` / `valuation_sensitivity`；
+  `hello` 只做环境自检。
   先 `describe_analysis_module` 看 `input_schema`，不要凭记忆填参数。
 - `params` 不合契约会在启动 Python **之前**被拒（`analysis_input_invalid`）：按 `describe_analysis_module`
   的 `input_schema` 填，别自创字段。
 - 模块的 `assumptions` 与 `methodology_log` 是它自己的口径说明，**要引用进你的结论**；不要替模块编造假设。
 - 模块给不出的指标就是缺口：写进 `data_gaps` / `unresolved_gaps`，不自己用记忆补数字。
 - 同一 `run_fingerprint` 会复用上次结果；想重算必须先改参数或重建快照，而不是反复调用等它变。
+- `limits` 只能收紧：manifest 若放宽默认上限或写非法 `required_fields`，模块在加载期就失败——报给 lead，不要改模块。
+- 宿主先按 `input_schema` 校验你提交的原始 `params`（数组/字符串直接拒），再查 `required_fields`；被拒时按具名 issue 改参数。
+
+**Calculation 怎么填**：`{ calculation_id, analysis_run_ref, metric_key, unit }`（可选 `period` / `display` /
+`assumption_source`）。`value` 由宿主从该 run 的 `result.json` 取，模型写不了也不需要写；`metric_key` 必须是
+回执 `metrics` 里真实存在的键；`analysis_run_ref` 原样复制，不要手拼 id；`period` 省略时宿主按 run 的参数补。
+要引用的指标不在回执里 → 换模块或参数重跑，或把它写成缺口，不要编数字。
 
 ## 6. 消息与回执（邻接表）
 
@@ -74,8 +90,10 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 ```json
 { "protocol": "capital.agent.message/v1", "type": "analysis_result", "task_id": "task_...",
   "analysis_id": "analysis_...",
-  "payload": { "analysis_ref": "analysis_artifact:...", "status": "completed",
-               "evidence_level": "limited", "peer_exchanges": [], "headline": "一句话结论" } }
+  "payload": { "analysis_ref": "analysis_artifact:...@2", "status": "partial",
+               "evidence_level": "limited", "peer_exchanges": [], "headline": "一句话结论",
+               "credential": { "revision": 2, "artifact_hash": "...", "validation_status": "warning",
+                               "temporal_mode": "ex_post", "gaps": 1, "limitations": 2 } } }
 ```
 
 - 要新数据 / 新检索 / 扩大范围 → `type: "analysis_data_request"` 发 **lead**，写清标的、字段、期间、用途与为什么现有输入不够。
@@ -83,6 +101,8 @@ description: Use when acting as the senior analyst in Capital mode — turning a
   同一分析任务往返**最多 3 次**，超出就停：不要再发，改用 `analysis_blocked`（reason: `peer_budget_exhausted`）交 lead 裁决。
 - 走不通（关键输入缺失、模块不适用、超预算）→ `type: "analysis_blocked"` 发 lead，点名缺什么、需要谁补。
 - `analysis_result` 的 `peer_exchanges[]` 按实际往返填 `{peer, type, request_id, answered}`；有未回执项就**不能**写 `completed`。
+- `credential` 从 `submit_analysis` 回执**原样转述**（不要自己改写 hash/revision/状态）；每次接受都会生成新
+  revision，旧 ref 带 `@<rev>` 仍可定位。
 - 任何消息不带完整原始 rows；路径只用 opaque ref。兄弟的回执只作证据，不替代工具返回值。
 
 ## 7. 失败处置
@@ -100,6 +120,16 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 | `analysis_result_too_large` | 产物超 30000 字符 | 按错误点名的段落压缩后重发 |
 | `analysis_validation_failed` | Tier 1 硬校验未过 | 按具名 issue 改，不重发同一份 |
 | `analysis_peer_budget_exhausted` | peer 往返超 3 次预算 | 停止补计算：写 `analysis_blocked` 交 lead，不要删记录重发 |
+| `analysis_run_not_found` | 引用的 run 不在索引 | 用回执里的 `analysis_run_ref` 原值；不要手拼 run id |
+| `analysis_run_binding_mismatch` | run 不属于本快照、状态不可引用、结果缺失，或 `methods_used` 没列它 | 换回执里的 run；`methods_used` 补上该模块与版本 |
+| `analysis_metric_undefined` | run 的 `metrics` 没有这个指标（或为 null） | 只引用回执里存在的指标；没有就写进 `data_gaps` |
+| `analysis_metric_binding_invalid` | 指标不是有限数值、`period` 与 run 参数不符、`calculation_id` 重复 | 按回执原值引用；`period` 留空让宿主补 |
+| `analysis_method_version_mismatch` | `methods_used` 的版本与 run 不符，或声称了没跑过的方法 | 用回执的 `module_version`；没跑过的方法删掉 |
+| `analysis_queue_timeout` | 执行槽位占满、排队超时 | 稍后重跑；不要并发堆同类分析 |
+| `analysis_point_in_time_conflict` | as_known_then 下出现未来数据，或模块未声明 temporal_aware | 重建快照/换模块；ex_post 结论不得当 PIT 结论用 |
+| `analysis_event_time_missing` | 输入没有可得时间（无时间轴、无披露日、证据无 published_at） | 补时间/披露日后再建快照，或退回 ex_post 并披露局限 |
+| `analysis_adjustment_unknown` | 同一价格序列混用复权口径 | 取数时统一复权口径后重建快照；不要自己拼两种价格 |
+| `analysis_event_overclaim` | 事件研究写成了因果或确定性影响 | 改成描述性表述 + 有效样本 + 替代解释；claim 强度降到 associational/descriptive |
 
 ## 8. 质量底线
 

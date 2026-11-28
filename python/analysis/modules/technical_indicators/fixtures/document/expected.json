@@ -3,7 +3,7 @@
     "code": "analysis_input_invalid",
     "message_contains": [
       "document 型",
-      "表格价格序列"
+      "表格数据"
     ]
   }
 }

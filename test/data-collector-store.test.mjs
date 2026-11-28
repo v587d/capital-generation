@@ -280,10 +280,11 @@ test('权限失败：sandbox backend 拒绝（FS_SANDBOX_DENIED / FS_PERMISSION_
   }
 })
 
-test('写冲突：createIfAbsent 撞已有文件（FS_NOT_OBSERVED）报 dataset_write_failed，不假装成功', async () => {
+test('写冲突：createIfAbsent 撞已有文件（FS_NOT_OBSERVED）报 workspace_conflict，不假装成功', async () => {
   const { store, fs } = makeStore({ newId: deterministicId() })
   fs.failNextWrite = 'FS_NOT_OBSERVED'
-  await assert.rejects(() => store.save(saveInput()), /dataset_write_failed/)
+  // Dedicated code: artifact revisions need to tell a lost race from a real write failure.
+  await assert.rejects(() => store.save(saveInput()), (error) => error.code === 'workspace_conflict')
 })
 
 test('不可写根：workspaceRoot 非绝对路径报 workspace_not_writable', async () => {

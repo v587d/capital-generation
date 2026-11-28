@@ -7,6 +7,50 @@
 - **第三位（patch）**：不破坏既有工具 / 配置 / 会话的新增与修复（如 2.1.1、2.1.2）。
 - **第二位（minor）**：有需要用户知晓的行为变更，且段内附迁移说明（如 2.1.0 的图表呈现通道重做、2.2.0 的数据源与检索来源扩容、2.4.0 的**必须换宿主版本**、2.9.0 的选择器收敛与质检前置——本插件自己的工具与数据契约没变，所以只抬第二位）。
 
+## [2.32.0] - 2026-11-28
+
+分析层升级：高级分析师给出的每个数可以沿 `Claim → Calculation → ModuleRun → Snapshot → StagedInput → ContentHash`
+逐层回放；历史模拟 2.0 与事件研究 1.0 上线。
+
+### Added
+
+- **事件研究 1.0**（高级分析师第 12 颗模块）：按公告发布时间与交易日历对齐事件日，输出 AR、CAR、多事件平均 CAR、
+  事件前趋势、有效样本、事件日聚集与替代解释；盘前/盘中按当日 bar，盘后与休市按下一交易日，只有日期时保守顺延并标注；
+  停牌/缺 bar 顺延不拼收益；缺基准或有效样本为 0 时明确 `blocked`。只描述历史相对表现，不证明因果。
+- **历史模拟 2.0**：A 股 T+1、涨跌停、停牌、整手、分段费用与滑点，输出逐日成交账本、模拟等级与内建审计；
+  `run_analysis` 回执带 `simulation`，`submit_analysis` 用 `simulation_run_ref` 绑定。
+- 分析快照升级为 V2：只存输入引用与逐份 sha256/字节数，不再嵌 rows；`as_known_then` 做时点可知（PIT）检查。
+- 结论产物升级为 V2：不可变 revision、内容哈希、跨版本 `changes[]`、分析凭据（`methods` / `data_cutoff` /
+  `event_sample_size` 等）。
+- 计算值由宿主从 `result.json` 绑定：模型只能提交 `analysis_run_ref + metric_key`，不能自己写数值；失败、取消、
+  超时的 run 也留终态记录。
+
+### Changed
+
+- 分析子进程环境改为 allowlist，每次运行独立 HOME/TMP；模块执行面固定为 `analyze(request, context)`。
+- 新增错误码（闭集）：`analysis_snapshot_too_large`、`analysis_snapshot_corrupt`、`analysis_snapshot_legacy`、
+  `analysis_input_hash_mismatch`、`analysis_point_in_time_conflict`、`analysis_event_time_missing`、
+  `analysis_adjustment_unknown`、`analysis_calendar_mismatch`、`analysis_run_not_found`、
+  `analysis_run_binding_mismatch`、`analysis_method_version_mismatch`、`analysis_metric_binding_invalid`、
+  `analysis_metric_undefined`、`analysis_artifact_revision_conflict`、`analysis_simulation_insufficient_data`、
+  `analysis_simulation_overclaim`、`analysis_event_insufficient_data`、`analysis_event_overclaim`、
+  `analysis_queue_timeout`。
+
+### Migration
+
+- **升级后 7 天内的旧分析快照只读**：旧版本创建的快照（无 `schema_version`）仍可加载回看，但不能再运行或提交新结论；
+  需要时用新版本重建快照后重跑。V1 结论产物只读可加载，不再参与 revision 系列。
+- 回滚开关 `CG_ANALYSIS_V2=0`（只给支持/运维，不写入设置卡）：关闭后新快照按 V1 形状写，既有 V2 文件保留可读。
+- 工具面变化需要**重建并重启 dsh 进程**：`run_analysis` 回执新增 `simulation` / `event_study` / `sensitivity`，
+  `submit_analysis` 新增 `simulation_run_ref` / `event_study_run_ref` 参数，`credential.event_sample_size` 开始有值。
+
+### Notes
+
+- 回归：`npm test` **2015 pass / 0 fail**；`npm run check:dsh` 40/40；`npm run smoke:boot` 通过。
+- 真实 DSH 会话验收（前视事件研究 / 涨跌停停牌模拟 / 多事件 CAR）通过；离线最终答复审计脚本
+  `npm run audit:answers` 只报告无来源数字率，不作发版门禁。
+- 版本：根包 + 四个随包嵌套包 + `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步 2.32.0。
+
 ## [2.31.8] - 2026-11-28
 
 修复全量契约巡检新暴露的腾讯分笔时间回退与盘中成交额误核对。

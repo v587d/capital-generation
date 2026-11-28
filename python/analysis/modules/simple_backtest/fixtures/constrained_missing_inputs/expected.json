@@ -1,0 +1,14 @@
+{
+  "status": "blocked",
+  "metrics": {},
+  "data_gaps": [
+    "field_missing: constrained_simulation 需要成交量列与交易日历 Dataset：缺这些输入时无法判断停牌与零成交量，未模拟成交"
+  ],
+  "simulation": {
+    "grade": "insufficient_data",
+    "cost_basis": "gross",
+    "audit_status": "FAIL",
+    "limit_prices": "unavailable",
+    "execution_price": "none"
+  }
+}

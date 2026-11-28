@@ -2,6 +2,6 @@
   "status": "blocked",
   "metrics": {},
   "data_gaps": [
-    "有效观测不足 3 个（实际 2）：至少需要 2 个日收益才能计算风险指标"
+    "sample_insufficient: 有效观测不足：2 个观测只有 1 个相邻收益（至少需要 2 个）"
   ]
 }

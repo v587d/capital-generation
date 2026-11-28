@@ -1,6 +1,6 @@
 ---
 name: capital-analysis-synthesis
-description: Use when writing the conclusion layer of a Capital analysis — turning module metrics and evidence into claims (fact / observation / inference / hypothesis), counter-claims, alternative explanations, contradictions, scenarios and invalidation conditions, and assembling the AnalysisArtifact fields around them.
+description: Use when writing the conclusion layer of a Capital analysis — turning module metrics and evidence into claims (fact / inference / assumption / scenario) with an explicit causal strength, counter-claims, alternative explanations, contradictions, scenarios and invalidation conditions, and assembling the AnalysisArtifact fields around them.
 ---
 
 # 结论综合（完整版）
@@ -22,7 +22,7 @@ description: Use when writing the conclusion layer of a Capital analysis — tur
 | `support_claims` / `counter_claims` | 正反论据数组 | 每条 ≤600 字符 |
 | `alternative_explanations` | 还能怎么解释同一组数据 | 空数组会记提示 |
 | `contradictions` | 来源/口径之间的冲突 | 有冲突必须写 |
-| `calculations` | 引用模块指标的计算记录 | id/模块/版本/指标/值/单位 |
+| `calculations` | 引用模块指标的计算记录 | 只填 id / `analysis_run_ref` / `metric_key` / `unit`（值由宿主从 run 取） |
 | `scenarios` | 情景（≤8） | 每个必须有 `assumptions` |
 | `invalidation_conditions` | 能推翻主判断的条件 | 至少一条，且引用 claim_id 或 calculation_id |
 | `unresolved_gaps` | 还没解决的数据缺口 | 与 `data_gaps` 呼应 |
@@ -35,27 +35,41 @@ description: Use when writing the conclusion layer of a Capital analysis — tur
 
 ## 2. claims 怎么写
 
-四类 `type`，按证据强度从高到低：
+四类 `type`（旧词 `observation` / `hypothesis` 已废弃，提交会被 schema 拒）：
 
 - `fact`：可直接核对的事实（"2024 年报披露营业收入 1000 亿元，来源 ev_annual_2024"）。
-- `observation`：从数据里算出来的观察（"毛利率 18.00%，较上期提升 1.33 个百分点"）。
-- `inference`：有依据的推断（"毛利率提升主要来自产品结构，而非成本下降"）。
-- `hypothesis`：待验证的假设（"若原材料价格维持，毛利率有望保持"）。
+- `inference`：从数据里算出来或推出来的观察与判断（"毛利率 18.00%，较上期提升 1.33 个百分点"）。
+- `assumption`：本次分析采用的假设（"若原材料价格维持，毛利率有望保持"），不是证据。
+- `scenario`：情景描述（"若需求下滑，收入承压"），不是预测。
+
+因果强度 `causal_strength`（可选，默认按类型理解）决定这句话能被怎么读：
+
+| 取值 | 允许写在哪 | 含义 |
+|---|---|---|
+| `descriptive` | 任意类型 | 只描述观察到的现象，不声称因果 |
+| `associational` | `inference` | 与某因素相关，不排除其他解释 |
+| `causal_with_assumptions` | `inference`，且必须带 `falsifier` | 在写明假设下成立；缺 `falsifier` 会被硬拒 |
+| `not_supported` | `inference` / `assumption` | 目前没有证据支持因果关系 |
+
+`fact` / `scenario` 只能写 `descriptive`；`assumption` 不能声称 `associational` 或
+`causal_with_assumptions`。单事件、小样本一律不要写 `causal_with_assumptions`。
 
 每条 claim 必填：
 
 ```json
-{ "claim_id": "claim_margin_trend", "type": "observation",
+{ "claim_id": "claim_margin_trend", "type": "inference",
   "statement": "毛利率 18.00%，较上期提升 1.33 个百分点",
   "evidence_refs": ["ev_annual_2024"],
   "number_anchors": [{ "value": 0.18, "unit": "ratio", "period": "2024-4",
                        "source": { "kind": "dataset", "ref": "ds_income" }, "precision": 6 }],
   "confidence": "medium", "confidence_basis": "由利润表直接计算，与现金流量表交叉无矛盾",
+  "causal_strength": "descriptive",
   "falsifier": "若下期毛利率回落至本期以下，该观察不再成立" }
 ```
 
 - `confidence` 必须带 `confidence_basis`（一句话说明依据），否则记警告。
-- `falsifier` 不是必填，但写出来会显著提高可审阅性。
+- `causal_with_assumptions` 必须带 `falsifier`；其余强度下 `falsifier` 不是必填，但写出来会显著
+  提高可审阅性。
 - `claim_id` 起可读的名字（`claim_<主题>`），后面失效条件与回执都要引用它。
 - 一条 claim 只讲一件事；把两个判断塞进一条 `statement`，审阅时无法分别推翻。
 
@@ -95,6 +109,7 @@ description: Use when writing the conclusion layer of a Capital analysis — tur
 | `insufficient` | partial / blocked | 不能写 completed |
 
 - 有任何 Tier 2 警告，宿主会把产物降级为 `partial` 并标 `validation.status = "warning"`。
+- `unresolved_gaps` 非空时 `completed` 会降级为 `partial`：缺口没解决就不要声称完成。
 - `blocked` 是诚实结果：写清缺什么、谁补、补上后能得出什么结论。
 
 ## 8. headline 与 thesis
@@ -104,7 +119,37 @@ description: Use when writing the conclusion layer of a Capital analysis — tur
 - 数字写法与锚点一一对应：写 18.00% 就备好 0.18 的锚点（`capital-analysis-validation`）。
 - 不出现评级、目标价、买入/卖出建议；判断用"财务质量/偿债能力/现金转换"这类可核查的口径词。
 
-## 9. 回执里的 peer_exchanges
+## 9. 历史模拟结论怎么写
+
+回测/模拟结果（`simple_backtest`）不是行情描述，也不是策略背书。写结论时：
+
+- 先读 `run_analysis` 回执的 `simulation`：`grade`、`cost_basis`、`constraints`（T+1/涨跌停/停牌/整手/
+  费用）、`audit.status` 与 `uncovered_risks`。**`grade` 与审计状态必须出现在 headline 或 thesis 里**
+  （如「样本内 constrained_simulation，审计 WARN」），`signal_replay` 要写明它弱于约束模拟。
+- `submit_analysis` 用 `simulation_run_ref` 指向回测 run，让宿主把等级与审计复制进产物；不要自己写
+  `simulation` 字段，也不要引用没跑过的 run。
+- 只描述这段样本内发生了什么：不给概率、目标价、仓位或买卖建议；因果强度最多 `associational`，
+  单标的回测不具备「证明策略有效」的资格。
+- 未覆盖风险至少点一名：容量/冲击成本、停牌与涨跌停不可成交、未复权跳变、样本长度、样本外有效性。
+- 禁止「实盘验证」「已证明可执行」「保证收益」「稳赚」等表述——宿主会硬拒，否定句也别拿来暗示
+  （「不是实盘验证，但基本等价」）。
+
+## 10. 事件研究结论怎么写
+
+事件研究（`event_study`）只回答"这次公告/事件前后，标的相对基准的表现如何"，不是因果证明。写结论时：
+
+- 先读回执的 `event_study`：`method` / `methodology_version`、`window`（−before..+after）、`sample_size`、
+  `excluded_events`、`causal_strength`、`clustering`、`multiple_testing`、`audit.status` 与 `uncovered_risks`。
+  `sample_size`、窗口与 `audit.status` 必须出现在 headline 或 thesis 里（如「单事件，descriptive，审计 WARN」）。
+- `submit_analysis` 用 `event_study_run_ref` 指向该 run，让宿主复制事件窗、样本与因果强度；不要自己写
+  `event_study` 字段，也不要引用没跑过的 run。
+- 单事件（`causal_strength=descriptive`）只写描述：CAR/AR 的数值、方向、事件前趋势，不写"导致""造成"；
+  多事件写平均/中位 CAR 并点明事件日聚集（同一天多个事件）与多重检验未校正，`associational` 是上限。
+- 写清替代解释：同期市场/行业波动、其他公告或事件、预期已部分反映、窗口与基准的选择。不写就按 Tier 2 降级。
+- 失败处置：`sample_size=0` 或审计 FAIL 时不要给事件窗结论，按 `blocked`/`partial` 如实写缺什么；
+  事件时间只有日期、停牌顺延、基准是单一指数都要进 `limitations`。
+
+## 11. 回执里的 peer_exchanges
 
 - 每条往返写 `{ "peer": "data-junior", "type": "analysis_calculation_request", "request_id": "...", "answered": true|false }`。
 - 按实际往返填写，**不得超过 3 条**（超出会被宿主按预算拒）；有 `answered:false` 就不能写 completed。

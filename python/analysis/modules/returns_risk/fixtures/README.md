@@ -18,9 +18,9 @@
 |---|---|---|
 | `normal` | 13 个收盘价 + 同日期基准（200→211）；`price_dataset_id` / `benchmark_dataset_id` 显式指名 | `completed`，12 个收益，beta 1.951821 / 相关 0.999876 |
 | `no_benchmark` | 同一价格序列，不给基准 | `completed`，beta/相关缺席，limitations 披露"未提供基准" |
-| `bad_rows` | 一行缺 close、一行 close=0、一行日期不是 ISO | `partial`，3 行跳过并点名，只用 4 个有效观测 |
+| `bad_rows` | 一行缺 close、一行 close=0、一行日期不是 ISO | `partial`，3 行跳过并点名；跨缺口的收益不计入（4 个观测只有 2 个相邻收益） |
 | `ms_timezone` | `trade_date_ms` + `time_coverage` + `timezone=Asia/Shanghai` | `completed`，窗口 2024-01-02..2024-01-04（当地日期，不是 UTC 前一天） |
-| `too_short` | 只有 2 个价格点 | `blocked`，不写 outputs |
+| `too_short` | 只有 2 个价格点 | `blocked`（`sample_insufficient`），不写 outputs |
 | `duplicate` | 同一日期两行 | 运行前 `analysis_input_invalid`，点名重复日期 |
 
 摘要里的数字必须能直接被锚点命中：百分比 2 位小数（`11.00%` 对应 0.11 的锚点 ×100），

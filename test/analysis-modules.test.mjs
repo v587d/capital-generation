@@ -150,7 +150,7 @@ test('financial_quality 登记在静态 registry，manifest 声明可复算与�
   assert.deepEqual(ids, ['hello', 'financial_quality', 'returns_risk', 'scenario_sensitivity',
     'statement_integrity', 'kline_quality', 'valuation_sensitivity',
     'comps_valuation', 'earnings_bridge',
-    'technical_indicators', 'simple_backtest', 'portfolio_stress'], 'registry 是静态白名单，按登记顺序列出')
+    'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study'], 'registry 是静态白名单，按登记顺序列出')
 
   const entry = analysisModuleById(MODULE)
   assert.equal(entry.manifest.version, '1.0.0')
@@ -199,7 +199,7 @@ test('normal：golden case 逐项对上、缺口为空、审计三件套齐全',
   assert.match(index.runs[0].params_digest, /^[a-f0-9]{64}$/u)
 
   const request = await readJson(join(dir, 'request.json'))
-  assert.equal(request.protocol, 'capital.analysis/v1')
+  assert.equal(request.protocol, 'capital.analysis/v2')
   assert.deepEqual(request.inputs.datasets.map((item) => item.dataset_id).sort(), ['ds_balance', 'ds_cashflow', 'ds_income'])
   assert.equal(request.as_of, SNAPSHOT_INPUT.as_of)
 
@@ -241,7 +241,11 @@ test('normal：golden case 逐项对上、缺口为空、审计三件套齐全',
     params: {},
   })
   assert.equal(again.reused, true)
-  assert.equal((await readJson(join(root, record.paths.dir, 'run.json'))).runs.length, 1, '复用不得追加 run 记录')
+  const reuseIndex = await readJson(join(root, record.paths.dir, 'run.json'))
+  assert.equal(reuseIndex.runs.length, 2, '复用写一条 reused_from 记录，不重新执行')
+  assert.equal(reuseIndex.runs[0].status, 'completed')
+  assert.equal(reuseIndex.runs[1].reused_from, reuseIndex.runs[0].module_run_id, '复用记录必须指回被复用的 run')
+  assert.equal(reuseIndex.runs[1].result_ref, reuseIndex.runs[0].result_ref)
 })
 
 test('缺列（a_share_series）：partial + 缺口点名缺的列，其余指标不动', async (t) => {
@@ -296,7 +300,7 @@ test('period 参数选中较早一期：没有更早数据时趋势记缺口', a
   assert.equal(outcome.metrics.roe, 0.038788)
   assert.equal(outcome.metrics.cash_conversion, 1.40625)
   assert.equal('gross_margin_delta' in outcome.metrics, false)
-  assert.ok(outcome.data_gaps.some((gap) => gap.includes('没有早于 2023-4 的报告期')), '缺口必须点名缺哪一期')
+  assert.ok(outcome.data_gaps.some((gap) => gap.startsWith('period_conflict: ') && gap.includes('没有早于 2023-4 的报告期')), '缺口必须点名缺哪一期')
 })
 
 test('真实数据形状（a_share_annual）：period 文本是常量 annual，报告期标签订正日期、period 参数认 fiscal_year', async (t) => {

@@ -7,6 +7,6 @@
     "close_above_sma_2": true
   },
   "data_gaps": [
-    "ATR(3) 未计算：需要 high / low / close 三列，Dataset 缺 high、low（ATR 要用真实波幅）"
+    "field_missing: ATR(3) 未计算：需要 high / low / close 三列，Dataset 缺 high、low（ATR 要用真实波幅）"
   ]
 }

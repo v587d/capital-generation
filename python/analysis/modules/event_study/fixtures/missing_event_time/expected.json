@@ -1,0 +1,52 @@
+{
+  "status": "blocked",
+  "metrics": {},
+  "data_gaps": [
+    "time_unavailable: 证据 ev_1 没有可用的发布时间（published_at=None）：无法对齐事件日，事件研究未执行"
+  ],
+  "event_study": {
+    "method": "market_adjusted",
+    "methodology_version": "event-study/market-adjust-v1",
+    "sample_size": 0,
+    "requested_events": 1,
+    "excluded_events": 1,
+    "window": {
+      "before": 1,
+      "after": 2
+    },
+    "estimation_window": 120,
+    "estimation_observations": 0,
+    "benchmark": {
+      "dataset_id": "ds_benchmark",
+      "source": "dataset"
+    },
+    "calendar": {
+      "source": "dataset"
+    },
+    "causal_strength": "descriptive",
+    "point_in_time": "ex_post",
+    "clustering": {
+      "event_days": 0,
+      "max_events_per_day": 0,
+      "clustered_days": 0
+    },
+    "multiple_testing": {
+      "comparisons": 1,
+      "correction": "none"
+    },
+    "audit": {
+      "status": "FAIL",
+      "reasons": [
+        "证据 ev_1 没有可用的发布时间：事件日无法确定"
+      ],
+      "evidence": [
+        "benchmark=ds_benchmark",
+        "calendar=dataset"
+      ],
+      "uncovered_risks": [
+        "事件时间缺失：事件窗位置不确定，不能做任何异常收益结论"
+      ]
+    }
+  },
+  "events": []
+}

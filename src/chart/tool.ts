@@ -105,6 +105,7 @@ function normalizeStoreError(error: unknown): ChartError | undefined {
       return new ChartError('chart_source_invalid', detail, { cause: error.code })
     case 'workspace_not_writable':
     case 'dataset_write_failed':
+    case 'workspace_conflict':
       return new ChartError('chart_write_failed', detail, { cause: error.code })
     case 'filesystem_unavailable':
     case 'sandbox_policy_unavailable':

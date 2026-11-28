@@ -1,0 +1,8 @@
+{
+  "rule": "price_above_sma",
+  "fast_window": 2,
+  "initial_capital": 100000,
+  "simulation_mode": "auto",
+  "robustness_enabled": false,
+  "calendar_dataset_id": "ds_calendar"
+}

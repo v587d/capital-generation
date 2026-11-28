@@ -15,8 +15,15 @@ this module only produces reproducible risk figures plus the inputs behind each 
 from __future__ import annotations
 
 import math
-import re
-from datetime import datetime, timezone
+
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import text as _text
+from lib.jsonio import pct as _pct, ratio as _ratio, round_metric as _round, sample_values as _sample
+from lib.metrics import max_drawdown, risk_metrics, variance as _variance
+from lib.prices import candidate as _candidate, pair_returns as _pair_returns, price_column as _price_column, series as prices_series
+from lib.timeaxis import temporal_of as _temporal_of, time_column as _time_column, timezone_of as _timezone, trading_days_from as _trading_days_from
+from lib import frames as _frames
 
 MODULE_ID = "returns_risk"
 MODULE_VERSION = "1.0.0"
@@ -27,12 +34,12 @@ CONFIDENCE_DEFAULT = 0.95
 MIN_RETURNS_FOR_STABLE = 30
 
 ASSUMPTIONS = [
-    "价格口径沿用 Dataset 的取数参数（qfq / hfq / none），本模块不检测也不做复权调整",
+    "价格口径沿用 Dataset 的取数参数（qfq / hfq / none）；同一序列混用复权口径会被拒绝，不做自动换算",
     "年化用参数 periods_per_year（默认 252）与样本内几何收益；日历天数不参与年化",
     "波动率是日收益样本标准差（ddof=1）× sqrt(periods_per_year)",
     "夏普 / 索提诺 =（年化收益 − risk_free_rate）/ 对应年化风险；risk_free_rate 为年化小数，省略时按 0 披露",
     "VaR / CVaR 为历史法单期损失（正数 = 亏损幅度），置信度取参数",
-    "停牌或平盘日的价格重复会形成 0 收益，按原序列计入，不剔除",
+    "被跳过的行与缺失交易日不拼接收益：跨缺口的区间收益不计入日收益序列，单独记为 time_unavailable",
     "beta / 相关按重叠交易日的日收益计算；基准与标的不同复权口径时 beta 有偏",
 ]
 
@@ -44,209 +51,47 @@ LIMITATIONS = [
     "不构成投资建议，也不产生评级、目标价或收益承诺",
 ]
 
-PRICE_COLUMNS = ("close", "adj_close", "close_price", "price", "nav")
-TIME_COLUMNS = ("trade_date_ms", "date_ms", "period_end_ms", "datetime", "date", "trade_date", "time")
-ISO_DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
 
 
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
 
 
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
 
 
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
 
 
-def _text(value):
-    return value if isinstance(value, str) and value.strip() else None
 
 
-def _timezone(name):
-    """IANA zone when the caller names one; UTC otherwise (the dataset tz is not authoritative)."""
-    if name is None:
-        return timezone.utc
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo(name)
-    except Exception as error:  # noqa: BLE001 - any load failure is a caller error
-        raise AnalysisInputError(f"timezone={name!r} 无法加载（需要 IANA 时区名，如 Asia/Shanghai）") from error
 
 
-def _time_column(view, override):
-    names = _columns_of(view)
-    if override is not None:
-        if override not in names:
-            raise AnalysisInputError(f"time_column={override} 不在 Dataset 的列里：可选 {sorted(names)}")
-        return override
-    axis = (view.get("time_axis") or {}).get("column")
-    if isinstance(axis, str) and axis in names:
-        return axis
-    for name in TIME_COLUMNS:
-        if name in names:
-            return name
-    raise AnalysisInputError(
-        "找不到时间列：需要 time_coverage 列，或 trade_date_ms / date_ms / period_end_ms / datetime / date / trade_date 之一"
-    )
 
 
-def _price_column(view, override):
-    names = _columns_of(view)
-    if override is not None:
-        if override not in names:
-            raise AnalysisInputError(f"price_column={override} 不在 Dataset 的列里：可选 {sorted(names)}")
-        return override
-    for name in PRICE_COLUMNS:
-        if name in names:
-            return name
-    raise AnalysisInputError(
-        "找不到价格列：需要 close / adj_close / close_price / price / nav 之一（或用 price_column 指明）"
-    )
 
 
-def _parse_time(value, tz):
-    """Return `(sort_key, day_label)`; `None` when the value is not a usable time."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-        if number != number or number in (float("inf"), float("-inf")):
-            return None
-        stamp = datetime.fromtimestamp(number / 1000.0, tz=tz)
-        return number, stamp.strftime("%Y-%m-%d")
-    if isinstance(value, str):
-        match = ISO_DAY.match(value.strip())
-        if match is None:
-            return None
-        day = match.group(1)
-        try:
-            stamp = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-        return stamp.timestamp() * 1000.0, day
-    return None
 
 
-def _series(view, dataset_id, price_column, time_column, tz):
-    rows = view.get("rows") or []
-    if not rows:
-        raise AnalysisInputError(f"Dataset {dataset_id} 没有数据行：无法计算收益与风险")
-    points, dropped, kind = [], [], None
-    for row in rows:
-        if not isinstance(row, dict):
-            raise AnalysisInputError(f"Dataset {dataset_id} 的数据行不是对象：无法计算")
-        raw_time = row.get(time_column)
-        row_kind = "ms" if isinstance(raw_time, (int, float)) and not isinstance(raw_time, bool) else "date"
-        if kind is None:
-            kind = row_kind
-        elif row_kind != kind:
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 的 {time_column} 列混用了数值时间戳与日期字符串：无法排序，请取数时统一"
-            )
-        parsed = _parse_time(raw_time, tz)
-        price = _number(row, price_column)
-        if parsed is None or price is None or price <= 0:
-            dropped.append(raw_time)
-            continue
-        key, day = parsed
-        points.append({"key": key, "day": day, "price": price})
-    points.sort(key=lambda item: item["key"])
-    seen = set()
-    for point in points:
-        if point["day"] in seen:
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 在 {point['day']} 出现多行：无法判断用哪一行（请先去重）"
-            )
-        seen.add(point["day"])
-    return points, dropped
 
 
-def _quantile(values, q):
-    if not values:
-        return None
-    position = (len(values) - 1) * q
-    lower = int(math.floor(position))
-    upper = int(math.ceil(position))
-    if lower == upper:
-        return values[lower]
-    weight = position - lower
-    return values[lower] * (1.0 - weight) + values[upper] * weight
 
 
-def _variance(values):
-    mean = sum(values) / len(values)
-    return sum((value - mean) ** 2 for value in values) / (len(values) - 1), mean
-
-
-def _risk(points, periods_per_year, risk_free_rate, confidence):
+def _risk(points, pairs, periods_per_year, risk_free_rate, confidence):
     closes = [point["price"] for point in points]
-    returns = [closes[index] / closes[index - 1] - 1.0 for index in range(1, len(closes))]
-    count = len(returns)
-    total_return = closes[-1] / closes[0] - 1.0
-    annualized_return = (1.0 + total_return) ** (periods_per_year / count) - 1.0
-    variance, mean_return = _variance(returns)
-    annualized_volatility = math.sqrt(variance) * math.sqrt(periods_per_year)
-
-    peak, max_drawdown = closes[0], 0.0
-    for close in closes:
-        peak = max(peak, close)
-        max_drawdown = min(max_drawdown, close / peak - 1.0)
-
-    sharpe = (annualized_return - risk_free_rate) / annualized_volatility if annualized_volatility > 0 else None
-    downside = math.sqrt(sum(min(value, 0.0) ** 2 for value in returns) / count) * math.sqrt(periods_per_year)
-    sortino = (annualized_return - risk_free_rate) / downside if downside > 0 else None
-    calmar = annualized_return / abs(max_drawdown) if max_drawdown < 0 else None
-
-    ordered = sorted(returns)
-    quantile = _quantile(ordered, 1.0 - confidence)
-    var = 0.0 if quantile is None or quantile >= 0 else -quantile
-    tail = [value for value in returns if quantile is not None and value <= quantile]
-    cvar = -sum(tail) / len(tail) if tail and quantile is not None and quantile < 0 else 0.0
-
-    metrics = {
-        "observations": len(points),
-        "returns_count": count,
-        "total_return": _round(total_return),
-        "annualized_return": _round(annualized_return),
-        "annualized_volatility": _round(annualized_volatility),
-        "max_drawdown": _round(max_drawdown),
-        "mean_daily_return": _round(mean_return),
-        "best_day": _round(max(returns)),
-        "worst_day": _round(min(returns)),
-        "positive_day_ratio": _round(sum(1 for value in returns if value > 0) / count),
-        "var": _round(var),
-        "cvar": _round(cvar),
+    returns = [value for _previous, _current, value in pairs]
+    metrics = risk_metrics(
+        returns,
+        closes[-1] / closes[0] - 1.0,
+        max_drawdown(closes),
+        periods_per_year,
+        risk_free_rate,
+        confidence,
+    )
+    metrics["observations"] = len(points)
+    metrics.update({
         "confidence": confidence,
         "risk_free_rate": risk_free_rate,
         "annualization": periods_per_year,
-    }
-    for name, value in (("sharpe_ratio", sharpe), ("sortino_ratio", sortino), ("calmar_ratio", calmar)):
-        if value is not None:
-            metrics[name] = _round(value)
+    })
     return metrics, returns
 
 
@@ -278,12 +123,8 @@ def _benchmark(points, bench_day_prices):
     }, None
 
 
-def _pct(value):
-    return f"{value * 100:.2f}%"
 
 
-def _ratio(value):
-    return f"{value:.4f}"
 
 
 def _summary(metrics, start, end, gaps):
@@ -328,42 +169,18 @@ def _result(status, summary, metrics, methodology, limitations, gaps, outputs):
     }
 
 
-def _sample(values):
-    """First few raw time values in a gap message; enough to locate the bad rows, not a data dump."""
-    shown = "、".join(str(value) for value in values[:5])
-    return shown if len(values) <= 5 else f"{shown} 等 {len(values)} 行"
 
 
 def _read_views(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：先取价格序列再建快照")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：returns_risk 只吃表格数据，"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
+    return _frames.read_views(
+        request, context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：先取价格序列再建快照",
+    )
 
 
-def _candidate(views, price_override, time_override):
-    """Dataset ids that look like a price series (a time column plus a price column)."""
-    candidates = []
-    for dataset_id, view in sorted(views.items()):
-        try:
-            time_column = _time_column(view, time_override)
-            _price_column(view, price_override)
-        except AnalysisInputError:
-            continue
-        candidates.append((dataset_id, time_column))
-    return candidates
+def _series(view, dataset_id, price_column_name, time_column_name, tz, request):
+    return prices_series(view, dataset_id, price_column_name, time_column_name, tz, request=request)
 
 
 def analyze(request: dict, context) -> dict:
@@ -395,7 +212,16 @@ def analyze(request: dict, context) -> dict:
     time_column = _time_column(price_view, time_override)
     price_column = _price_column(price_view, price_override)
     tz = _timezone(_text(params.get("timezone")))
-    points, dropped = _series(price_view, price_dataset_id, price_column, time_column, tz)
+    temporal = _temporal_of(request)
+    points, dropped = _series(price_view, price_dataset_id, price_column, time_column, tz, request)
+    calendar_dataset_id = _text(params.get("calendar_dataset_id"))
+    if calendar_dataset_id is not None:
+        if calendar_dataset_id not in views:
+            raise AnalysisInputError(f"calendar_dataset_id={calendar_dataset_id} 不在本次快照的 Dataset 里")
+        trading_days = _trading_days_from(views[calendar_dataset_id])
+    else:
+        trading_days = None
+    pairs, holes = _pair_returns(points, trading_days)
 
     periods_per_year = params.get("periods_per_year", PERIODS_PER_YEAR_DEFAULT)
     if isinstance(periods_per_year, bool) or not isinstance(periods_per_year, int) or not 1 <= periods_per_year <= 366:
@@ -416,13 +242,16 @@ def analyze(request: dict, context) -> dict:
     limitations = list(LIMITATIONS)
     gaps = []
 
-    if len(points) < 3:
-        gaps.append(f"有效观测不足 3 个（实际 {len(points)}）：至少需要 2 个日收益才能计算风险指标")
+    if len(points) < 3 or len(pairs) < 2:
+        gaps.append(gapvocab.sample_insufficient(
+            f"有效观测不足：{len(points)} 个观测只有 {len(pairs)} 个相邻收益（至少需要 2 个）"
+            + ("；缺口未拼接，见 time_unavailable" if holes else "")
+        ))
         if dropped:
-            gaps.append(f"跳过 {len(dropped)} 行（时间无法解析或价格非正）：{_sample(dropped)}")
+            gaps.append(gapvocab.field_missing(f"跳过 {len(dropped)} 行（时间无法解析或价格非正）：{_sample(dropped)}"))
         return _result(
             "blocked",
-            "价格序列有效观测不足 3 个：无法计算收益与风险。",
+            "价格序列有效观测或相邻收益不足：无法计算收益与风险（缺口不拼接）。",
             {},
             methodology + ["未计算任何指标：有效价格点不足"],
             limitations,
@@ -431,11 +260,14 @@ def analyze(request: dict, context) -> dict:
         )
 
     if dropped:
-        gaps.append(
+        gaps.append(gapvocab.field_missing(
             f"价格列 {price_column} 有 {len(dropped)} 行不是正数或时间无法解析（已跳过）：{_sample(dropped)}"
-        )
+        ))
+    gaps.extend(holes)
+    if holes:
+        limitations.append(f"系列有 {len(holes)} 处缺口：跨缺口的收益未计入，年化按实际收益个数计算")
 
-    metrics, returns = _risk(points, periods_per_year, risk_free_rate, confidence)
+    metrics, returns = _risk(points, pairs, periods_per_year, risk_free_rate, confidence)
     if metrics["returns_count"] < MIN_RETURNS_FOR_STABLE:
         limitations.append(f"只有 {metrics['returns_count']} 个收益观测：年化指标不稳定，只能作方向性参考")
     limitations.append(f"年化因子取 {periods_per_year}；换因子会改变年化收益、波动与夏普")
@@ -448,11 +280,11 @@ def analyze(request: dict, context) -> dict:
         bench_view = views[benchmark_dataset_id]
         bench_time = _time_column(bench_view, None)
         bench_price = _price_column(bench_view, None)
-        bench_points, bench_dropped = _series(bench_view, benchmark_dataset_id, bench_price, bench_time, tz)
+        bench_points, bench_dropped = _series(bench_view, benchmark_dataset_id, bench_price, bench_time, tz, request)
         bench_day_prices = {point["day"]: point["price"] for point in bench_points}
         benchmark, benchmark_gap = _benchmark(points, bench_day_prices)
         if benchmark_gap is not None:
-            gaps.append(benchmark_gap)
+            gaps.append(gapvocab.sample_insufficient(benchmark_gap))
         else:
             metrics.update(benchmark)
             benchmark_payload = {
@@ -474,10 +306,15 @@ def analyze(request: dict, context) -> dict:
     methodology.append(
         f"计算 {len([key for key in metrics if isinstance(metrics[key], (int, float))])} 项数值指标；{len(gaps)} 项缺口"
     )
+    if temporal.get("mode") == "as_known_then":
+        methodology.append(f"temporal_mode=as_known_then（as_of {temporal.get('as_of')}）：bar 与披露时间不晚于 as_of")
+    if trading_days is not None:
+        methodology.append(f"用交易日历对齐缺 bar：{len(trading_days)} 个交易日")
 
+    pair_returns_by_row = {current["row_index"]: value for _previous, current, value in pairs}
     start_day, end_day = points[0]["day"], points[-1]["day"]
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),
@@ -497,9 +334,13 @@ def analyze(request: dict, context) -> dict:
             {
                 "date": point["day"],
                 "close": point["price"],
-                **({"return": _round(returns[index - 1])} if index > 0 else {}),
+                **(
+                    {"return": _round(pair_returns_by_row[point["row_index"]])}
+                    if point["row_index"] in pair_returns_by_row
+                    else {}
+                ),
             }
-            for index, point in enumerate(points)
+            for point in points
         ],
         "data_gaps": gaps,
     }

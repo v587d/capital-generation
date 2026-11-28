@@ -188,7 +188,7 @@ export interface ProfilePayload {
     validation?: ProfileValidation;
     warnings: string[];
 }
-export type DatasetStoreErrorCode = 'workspace_not_writable' | 'session_unavailable' | 'session_cwd_unavailable' | 'sandbox_policy_unavailable' | 'filesystem_unavailable' | 'dataset_write_failed' | 'dataset_id_invalid' | 'dataset_not_found' | 'dataset_expired' | 'dataset_session_mismatch' | 'dataset_manifest_invalid' | 'dataset_format_unsupported' | 'dataset_not_row_readable' | 'dataset_too_large' | 'profile_invalid' | 'profile_not_found' | 'profile_expired' | 'profile_too_large' | 'profile_dataset_mismatch' | 'workspace_path_invalid' | 'workspace_file_invalid';
+export type DatasetStoreErrorCode = 'workspace_not_writable' | 'session_unavailable' | 'session_cwd_unavailable' | 'sandbox_policy_unavailable' | 'filesystem_unavailable' | 'dataset_write_failed' | 'dataset_id_invalid' | 'dataset_not_found' | 'dataset_expired' | 'dataset_session_mismatch' | 'dataset_manifest_invalid' | 'dataset_format_unsupported' | 'dataset_not_row_readable' | 'dataset_too_large' | 'profile_invalid' | 'profile_not_found' | 'profile_expired' | 'profile_too_large' | 'profile_dataset_mismatch' | 'workspace_path_invalid' | 'workspace_file_invalid' | 'workspace_conflict';
 export declare class DatasetStoreError extends Error {
     readonly code: DatasetStoreErrorCode;
     constructor(code: DatasetStoreErrorCode, detail: string);
@@ -393,6 +393,12 @@ export declare class WorkspaceDatasetStore {
         path: string;
         signal?: AbortSignal;
         maxBytes?: number;
+    }): Promise<string>;
+    /** Absolute workspace path for a relative path; analysis snapshots resolve `inputs/` through this. */
+    resolveWorkspacePath(input: {
+        session: SessionLike;
+        path: string;
+        signal?: AbortSignal;
     }): Promise<string>;
     /**
      * Host-internal raw-byte read (local PDF/images). maxBytes is mandatory and fails loudly; never

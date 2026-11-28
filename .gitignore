@@ -93,6 +93,9 @@ docs/dev/*
 .tmp-boot/
 .tmp-debug/
 
+# 真实会话验收的 scratch profile / 工作区（含会话日志与合成样本，绝不入库）
+.tmp-session/
+
 # ── 一次性复核/复现脚本的暂存目录（含内部安全复核内容，不随仓库发布）──
 .review/
 

@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_2",
+  "kind": "filing",
+  "title": "窗口正常的事件",
+  "source": "fixture://event-study",
+  "published_at": "2024-03-14T11:00:00+08:00",
+  "excerpt": "窗口正常的事件（fixture 事件）",
+  "verification": "verified_official"
+}

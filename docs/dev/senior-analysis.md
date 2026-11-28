@@ -76,64 +76,10 @@ guard 拒绝，能力上仍可互发——**这是路由纪律不是安全边界
 每册正文 ≤7680（`正文 + 512 ≤ 8192` 剪枝阈值）；只点名不加载等于规则永不生效，
 `test/persona.test.mjs` 逐册钉住"文件存在 + duty 点名 + 体积"。persona 只放每轮硬规则，细则全在册子里。
 
-### 产物布局与保留期
+### 契约与校验（迁出）
 
-```text
-capital-analysis/runs/<analysis_id>/
-  snapshot.json  run.json  artifact.json
-  inputs/{datasets,profiles,evidence}/     # 宿主授权副本，只供固定 worker 读
-  modules/<module_run_id>/{request,result}.json + outputs/ + logs/
-```
-
-- `snapshot.json` 只存引用、覆盖范围、限制与 `input_fingerprint`，**不存原始 rows**。
-- 两层指纹：`input_fingerprint`（建快照时算）与 `run_fingerprint`（再加模块版本 + 参数摘要）；
-  同快照内同 `run_fingerprint` 可复用，**跨快照不复用**。
-- `expires_at = min(创建 + 7d, 最早输入保留期)`；过期后 `inputs/` 不再被读取，`artifact.json` /
-  `run.json` 长期保留（审计与复算靠这两份摘要，不靠副本）。**过期是逻辑失效，不删任何文件**。
-- 复用：`run.json` 是本次分析的 run 索引（每行带 `run_fingerprint`）；同快照内同指纹的已完成 run
-  直接复用，不重复起进程。`result.json` 同时记录 python 版本与耗时。
-- **纳入存储统计、不提供删除**：`capital-analysis/runs/` 计入设置卡片「分析结果 → 分析产物」
-  （`automation/storage.js` 的 `analysis.categories.runs`），但「清除数据缓存」只作用于 `capital-data`。
-  **不要给分析产物加删除按钮或清理 API**——保留期是逻辑过期（`expires_at`），审计要能一直读到
-  `artifact.json` / `run.json`；`test/automation-storage.test.mjs` 钉住了这条（服务面只允许 `stats` / `clear`）。
-- `capital-analysis/runs/` 在族行首次写入时按需创建；此前只是存储统计里的预留类别。
-
-### 模块协议要点
-
-- 静态 registry（`src/analysis/registry.ts` 的 id 白名单），不扫目录；只跑仓库内审查过的 12 颗：
-  `hello`（自检）、`financial_quality`（三表比率）、`statement_integrity`（三表勾稽）、
-  `earnings_bridge`（两期利润表归因）、`returns_risk`（序列收益/风险）、`kline_quality`（日 K 清洗）、
-  `technical_indicators` / `simple_backtest`（序列指标与样本内回测）、`comps_valuation`（peers 倍数）、
-  `portfolio_stress`（权重+窗口回放）、`scenario_sensitivity`（参数网格）、`valuation_sensitivity`（DCF 网格）。
-- 输入形状三种：三表/两期报表、价格序列/持仓组合、参数型（不读 Dataset）。三表按列签名识别、按
-  `period_end_ms`（缺则 `period`）对齐；缺报表/缺列/分母无意义写 `data_gaps`，不写 0；参数型只吃显式假设。
-- 报告期标签取报告期键（`period_end_ms` → 日期），**不取数据源的 `period` 列**：fuyao A 股三表那列实测是常量
-  `"annual"`，当成标签会让所有报告期同名、`period` 参数不可用（2026-11-24 真实会话踩到，11 次重试全被拒）。
-- 每颗模块的 `fixtures/`（正常 / 边界 / 失败 + **手算** golden）随仓库、**不进发布包**（`fixtures/.npmignore`）；
-  `test/packaging.test.mjs` 按 registry 逐模块断言 `module.json` / entrypoint / `LICENSE` 进包、`fixtures/` 不进包。
-- manifest 的 `capabilities` 是**强制白名单**：未声明 `dataset.read` 就不能 `context.read_dataset`。
-- `read_dataset` 的行数组位置由 Dataset manifest 的 `row_key` 决定（同 §1.5）；超 `max_input_rows` 置
-  `truncated=true`，模块必须写进 limitations；document 型 Dataset 在建快照时就被拒
-  （`analysis_input_invalid`），走不到模块里。
-- 结果必须无损 JSON（无 `undefined` / `NaN` / 空洞）、未知字段拒绝、大输出只进 `outputs/`；`assumptions` 与
-  `methodology_log` 必须非空（宿主硬校验：缺了不可复算）。
-- 模块可以在异常上声明 `analysis_code`（如 `analysis_input_invalid`）：worker 透传 → `manager` 带出 → `runtime`
-  只认 `ANALYSIS_ERROR_CODES` 里的码。没声明的异常一律 `MODULE_ERROR` → `analysis_output_invalid`；模块不能
-  借这条冒充宿主侧失败。
-- 可复算：模块把每个指标的公式与输入值写进 `outputs/<name>.json`，`result.json` 记 Python 版本与耗时；评测集与观测口径见 `docs/design/senior-analyst-eval.md`（Phase 6 / D8）。
-- **"不提供"不等于"不可能"**：Python 进程内仍可 `import socket`；首版的真实控制是随包发布 +
-  代码审查 + registry 白名单，不是运行时拦截，别写成安全边界。
-
-### 校验分级
-
-- **Tier 1 硬拒**（不落盘）：结论性字段的数字无锚点（按显示精度四舍五入匹配；证券代码与结构性计数豁免）、
-  refs 不存在、缺失效条件、schema 不符或非无损 JSON。
-  `submit_analysis` 先按 artifact schema 校验（未知字段、每侧 claims > 20、场景 > 8 都算 schema 不符），
-  再跑语义分级；体积 > 30000 字符单独报 `analysis_result_too_large` 并点名超的是哪一段。
-- **Tier 2 警告**（落盘但 `validation.status = "warning"`，artifact 最多 `partial`）：`metrics` /
-  `calculations` 的数字无锚点、`confidence` 缺 basis、`limitations` 为空、peer 有未回执项。
-- **Tier 3** 只计数，不改状态。
-- 数字溯源只保证"结论里的数字有锚点"，**不要**声称能证明全文无编造。
+快照/Run/Artifact 落盘契约、模块代码哈希、PIT 与校验分级见 `docs/dev/analysis-contract.md`
+（§1.10–§1.12）；本文只保留角色边界、工具面、直连与 skill 路由。
 
 ### 授权与错误码（实现口径）
 

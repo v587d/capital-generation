@@ -11,8 +11,8 @@
     "subject_available": false
   },
   "data_gaps": [
-    "P/B 未计算：peers 表没有可用的 P/B 样本（缺列、分母 ≤ 0 或全被剔除）",
-    "P/S 未计算：peers 表没有可用的 P/S 样本（缺列、分母 ≤ 0 或全被剔除）",
-    "EV/EBITDA 未计算：peers 表没有可用的 EV/EBITDA 样本（缺列、分母 ≤ 0 或全被剔除）"
+    "field_missing: P/B 未计算：peers 表没有可用的 P/B 样本（缺列、分母 ≤ 0 或全被剔除）",
+    "field_missing: P/S 未计算：peers 表没有可用的 P/S 样本（缺列、分母 ≤ 0 或全被剔除）",
+    "field_missing: EV/EBITDA 未计算：peers 表没有可用的 EV/EBITDA 样本（缺列、分母 ≤ 0 或全被剔除）"
   ]
 }

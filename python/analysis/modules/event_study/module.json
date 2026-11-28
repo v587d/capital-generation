@@ -1,0 +1,217 @@
+{
+  "id": "event_study",
+  "version": "1.0.0",
+  "entrypoint": "module.py",
+  "runtime": "python",
+  "description": "事件研究：按证据条目的发布时间对齐事件日，用调用方指定的基准行情算事件窗异常收益（market_adjusted 取基准同日收益作预期，market_model 用事件前估计窗 OLS 拟合 alpha/beta），输出逐事件对齐/AR/CAR 明细、样本量与因果边界；只描述历史价格相对基准的表现，不证明因果、不预测、不评级",
+  "roles": [
+    "senior_analyst"
+  ],
+  "capabilities": [
+    "dataset.read",
+    "evidence.read"
+  ],
+  "required_fields": [
+    "inputs.evidence"
+  ],
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "price_dataset_id": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "标的行情 Dataset id；只有一份像日线价格序列时可省略"
+      },
+      "price_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "价格列名；省略优先 adj_close（复权）再 close / close_price / price / nav"
+      },
+      "time_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "时间列名；省略优先用 time_coverage 列，再按 trade_date_ms / date 等识别"
+      },
+      "timezone": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "IANA 时区：解析事件发布时间与数值时间轴的日历日，默认 Asia/Shanghai"
+      },
+      "price_basis": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "adjusted",
+          "unadjusted"
+        ],
+        "description": "价格复权口径；auto 按列名推断（adj_close 视为复权），显式值覆盖推断"
+      },
+      "benchmark_dataset_id": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "基准行情 Dataset（时间列 + 价格列）；必需，缺省时 blocked 并点名缺少的输入"
+      },
+      "benchmark_price_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "基准价格列名；省略优先 adj_close 再 close / close_price / price / nav"
+      },
+      "benchmark_time_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "基准 Dataset 的时间列名；省略自动识别"
+      },
+      "calendar_dataset_id": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "交易日历 Dataset（日期列）；省略时以价格序列日期代替并记缺口"
+      },
+      "event_window_before": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20,
+        "description": "事件窗前段交易日数，默认 1：AR 序列覆盖 −before..+after"
+      },
+      "event_window_after": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "description": "事件窗后段交易日数，默认 5：CAR = ΣAR(0..+after)"
+      },
+      "estimation_window": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 250,
+        "description": "估计窗交易日数，默认 120；只 market_model 用，仍写进事实块"
+      },
+      "benchmark_model": {
+        "type": "string",
+        "enum": [
+          "market_adjusted",
+          "market_model"
+        ],
+        "description": "预期收益模型：market_adjusted 取基准同日收益；market_model 用估计窗 OLS 拟合 alpha/beta"
+      },
+      "min_estimation_observations": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 250,
+        "description": "market_model 最少有效配对观测数，默认 60；不足则排除该事件"
+      },
+      "market_open": {
+        "type": "string",
+        "maxLength": 5,
+        "description": "交易时段起点 HH:MM，默认 09:30；早于它的发布时间算盘前"
+      },
+      "market_close": {
+        "type": "string",
+        "maxLength": 5,
+        "description": "交易时段终点 HH:MM，默认 15:00；不早于它的发布时间算盘后"
+      },
+      "evidence_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 20,
+        "description": "指定参与研究的事件证据 source_id；省略表示快照里的全部证据"
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "partial",
+          "blocked",
+          "failed"
+        ]
+      },
+      "summary": {
+        "type": "string"
+      },
+      "metrics": {
+        "type": "object"
+      },
+      "claims": {
+        "type": "array"
+      },
+      "assumptions": {
+        "type": "array"
+      },
+      "methodology_log": {
+        "type": "array"
+      },
+      "sensitivity": {
+        "type": "object"
+      },
+      "limitations": {
+        "type": "array"
+      },
+      "data_gaps": {
+        "type": "array"
+      },
+      "outputs": {
+        "type": "array"
+      },
+      "event_study": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "status",
+      "summary",
+      "metrics",
+      "claims",
+      "assumptions",
+      "methodology_log",
+      "sensitivity",
+      "limitations",
+      "data_gaps",
+      "outputs",
+      "event_study"
+    ],
+    "additionalProperties": false
+  },
+  "assumptions": [
+    "事件时间取自证据条目的 published_at：盘前与盘中按当日对齐，盘后顺延到下一交易日，只有日期时按严格晚于该日期的第一个交易日对齐（保守）",
+    "日收益只在相邻交易日且有相邻 bar 时计算：停牌、缺 bar 或坏行处不拼接收益，事件窗需要该日收益时该事件排除",
+    "market_adjusted 用基准同日收益作预期收益（不拟合 beta）；market_model 用事件前估计窗的 OLS 拟合 alpha/beta，估计窗与事件窗不重叠",
+    "CAR 为事件日及之后 event_window_after 个交易日异常收益之和；pre_event_car 为事件日之前 event_window_before 个交易日异常收益之和；数字按 6 位小数舍入",
+    "没有交易日历 Dataset 时用价格序列日期代替交易日并记缺口：无法区分停牌与节假日",
+    "基准由调用方指定（benchmark_dataset_id）：缺基准时模块不虚构基准，直接 blocked 并点名缺少的输入",
+    "结果只描述历史价格相对基准的表现；统计关联不等于因果影响，也不构成评级或收益预测"
+  ],
+  "applicability": [
+    "需要至少一条带 published_at 的证据条目作为事件来源；事件时间须能解析成日期或日期时间",
+    "需要标的行情 Dataset（时间列 + 价格列）与基准行情 Dataset（benchmark_dataset_id）；日频及更低频价格序列均可",
+    "适用于公告/财报/政策等有明确发布时间的单标的日频事件研究：盘前、盘中、盘后与只有日期的发布时间按固定规则对齐",
+    "支持 market_adjusted 与 market_model 两种预期收益模型；market_model 需要事件前有足够估计窗（默认 120 个交易日、最少 60 个有效配对）",
+    "不适用于分钟级事件反应、多标的组合事件、事件日密集重叠的短期事件研究，也不用于证明因果关系"
+  ],
+  "limits": {
+    "timeout_ms": 30000,
+    "max_input_rows": 200000,
+    "max_output_bytes": 1048576,
+    "max_log_bytes": 65536
+  },
+  "provenance": {
+    "source_type": "original",
+    "license": "MIT"
+  },
+  "display_name": "事件研究",
+  "temporal_aware": true,
+  "limitations": [
+    "日频 bar 无法区分盘中路径：盘中事件只能用收盘收益近似，无法估计事件时点前后的分钟级反应",
+    "只支持单标的、单窗口、单基准模型：没有多窗口/多基准/多因子对照，也没有做多重检验校正",
+    "事件样本少时统计量不稳定：1 个事件只有描述性意义，事件日聚集时 CAR 之间不独立",
+    "估计窗、事件窗与基准的选择会影响结果：模块按调用方参数计算，不做参数寻优，也不宣称窗口最优",
+    "停牌与缺 bar 会让收益无法对齐：这类事件会被排除，样本可能因此向数据完整的事件倾斜",
+    "未建模交易成本、涨跌停与流动性约束：异常收益是价格层面的统计，不等于可实现的策略收益"
+  ]
+}

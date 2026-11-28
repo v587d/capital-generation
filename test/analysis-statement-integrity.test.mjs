@@ -26,7 +26,7 @@ test('statement_integrity 登记在静态 registry，manifest 声明三表勾稽
     'hello', 'financial_quality', 'returns_risk', 'scenario_sensitivity',
     'statement_integrity', 'kline_quality', 'valuation_sensitivity',
     'comps_valuation', 'earnings_bridge',
-    'technical_indicators', 'simple_backtest', 'portfolio_stress',
+    'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study',
   ], 'registry 是静态白名单，按登记顺序列出')
 
   const entry = analysisModuleById(MODULE)

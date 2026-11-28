@@ -14,8 +14,18 @@ this module only produces the cleaned series plus the evidence behind every reje
 """
 from __future__ import annotations
 
-import re
-from datetime import datetime, timezone
+from lib import frames as _frames
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of
+from lib.frames import number as _number
+from lib.frames import text as _text
+from lib.jsonio import fmt6 as _fmt6
+from lib.jsonio import pct as _pct
+from lib.jsonio import round_metric as _round
+from lib.timeaxis import parse_time as _parse_time
+from lib.timeaxis import time_column as _time_column
+from lib.timeaxis import timezone_of as _timezone
 
 MODULE_ID = "kline_quality"
 MODULE_VERSION = "1.0.0"
@@ -23,8 +33,6 @@ OUTPUT_NAME = "kline_quality"
 
 JUMP_THRESHOLD_DEFAULT = 0.5
 OHLC_COLUMNS = ("open", "high", "low", "close")
-TIME_COLUMNS = ("trade_date_ms", "date_ms", "period_end_ms", "datetime", "date", "trade_date", "time")
-ISO_DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
 REJECT_TIME = "time_unparseable"
 REJECT_PRICE = "price_invalid"
@@ -52,86 +60,6 @@ LIMITATIONS = [
 ]
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _fmt6(value):
-    """Six decimals, trailing zeros trimmed: readable in prose, still the stored precision."""
-    text = f"{_round(value):.6f}".rstrip("0").rstrip(".")
-    return text if text not in ("", "-0") else "0"
-
-
-def _pct(value):
-    return f"{value * 100:.2f}%"
-
-
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _columns_of(view):
-    """Declared columns plus the keys of every row: a sampled schema can miss a late volume column."""
-    names = set()
-    for item in view.get("columns") or []:
-        if isinstance(item, dict):
-            name = item.get("name")
-            if isinstance(name, str):
-                names.add(name)
-    for row in view.get("rows") or []:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _text(value):
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def _timezone(name):
-    """IANA zone when the caller names one; UTC otherwise (the dataset tz is not authoritative)."""
-    if name is None:
-        return timezone.utc
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo(name)
-    except Exception as error:  # noqa: BLE001 - any load failure is a caller error
-        raise AnalysisInputError(f"timezone={name!r} 无法加载（需要 IANA 时区名，如 Asia/Shanghai）") from error
-
-
-def _time_column(view, override):
-    names = _columns_of(view)
-    if override is not None:
-        if override not in names:
-            raise AnalysisInputError(f"time_column={override} 不在 Dataset 的列里：可选 {sorted(names)}")
-        return override
-    axis = (view.get("time_axis") or {}).get("column")
-    if isinstance(axis, str) and axis in names:
-        return axis
-    for name in TIME_COLUMNS:
-        if name in names:
-            return name
-    raise AnalysisInputError(
-        "找不到时间列：需要 time_coverage 列，或 trade_date_ms / date_ms / period_end_ms / datetime / date / trade_date / time 之一"
-    )
-
-
 def _require_ohlc(view, dataset_id):
     names = _columns_of(view)
     missing = [name for name in OHLC_COLUMNS if name not in names]
@@ -151,32 +79,6 @@ def _threshold(value):
     if number != number or number in (float("inf"), float("-inf")) or number < 0:
         raise AnalysisInputError(f"jump_threshold={value!r} 必须是非负有限数字（小数，0.5 = 50%）")
     return number
-
-
-def _parse_time(value, tz):
-    """Return `(sort_key, day_label)`; `None` when the value is not a usable time."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-        if number != number or number in (float("inf"), float("-inf")):
-            return None
-        try:
-            stamp = datetime.fromtimestamp(number / 1000.0, tz=tz)
-        except (OverflowError, OSError, ValueError):
-            return None
-        return number, stamp.strftime("%Y-%m-%d")
-    if isinstance(value, str):
-        match = ISO_DAY.match(value.strip())
-        if match is None:
-            return None
-        day = match.group(1)
-        try:
-            stamp = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-        return stamp.timestamp() * 1000.0, day
-    return None
 
 
 def _raw_values(row, names):
@@ -351,22 +253,12 @@ def _result(status, summary, metrics, methodology, limitations, gaps, outputs):
 
 
 def _read_views(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：先取一份日 K 行情再建快照")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：kline_quality 只吃表格数据，"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
+    return _frames.read_views(
+        request,
+        context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：先取一份日 K 行情再建快照",
+    )
 
 
 def _candidates(views, time_override):
@@ -469,17 +361,19 @@ def analyze(request: dict, context) -> dict:
 
     gaps = []
     if not bars:
-        gaps.append(
+        gaps.append(gapvocab.sample_insufficient(
             f"清洗后没有合法 bar：{len(rows)} 行全部被拒绝（{_breakdown(counts)}）："
             f"明细见 outputs/{OUTPUT_NAME}.json"
-        )
+        ))
     elif rejected:
-        gaps.append(f"硬校验拒绝 {len(rejected)} 行（{_breakdown(counts)}）：明细见 outputs/{OUTPUT_NAME}.json")
+        gaps.append(gapvocab.field_missing(
+            f"硬校验拒绝 {len(rejected)} 行（{_breakdown(counts)}）：明细见 outputs/{OUTPUT_NAME}.json"
+        ))
     if suspects:
-        gaps.append(
+        gaps.append(gapvocab.assumption_missing(
             f"相邻收盘涨跌幅超过阈值 {_pct(threshold)} 的 bar {len(suspects)} 行"
             f"（最大 {_pct(max_change)}）：已标 suspect_jump，保留在清洗序列"
-        )
+        ))
 
     if not bars:
         status = "blocked"
@@ -489,7 +383,7 @@ def analyze(request: dict, context) -> dict:
         status = "completed"
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

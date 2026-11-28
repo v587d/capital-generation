@@ -10,7 +10,7 @@
  * Number traceability only covers numbers it can extract. It does NOT prove the prose is unembellished;
  * do not describe it as such.
  */
-import type { AnalysisArtifact, AnalysisSnapshot, ModuleManifest, ValidationIssue } from './types.js';
+import type { AnalysisArtifact, AnalysisErrorCode, AnalysisSnapshot, Calculation, CalculationV2, ModuleManifest, ModuleResult, ModuleRunRecordV2, ValidationIssue } from './types.js';
 type Json = Record<string, unknown>;
 /** Subset of JSON Schema used by the protocol: types, properties, required, items, enum, bounds. */
 export declare function validateAgainstSchema(value: unknown, schema: Json | undefined, path?: string): string[];
@@ -41,4 +41,40 @@ export declare function numberTokens(text: string): NumberToken[];
  * `partial`, Tier 3 is advisory). Returns issues; persistence is the caller's decision.
  */
 export declare function validateArtifact(artifact: AnalysisArtifact, snapshot: AnalysisSnapshot): ArtifactValidation;
+/**
+ * Calculate V2: the model names a `ModuleRun` plus a `metric_key`; the host reads the authoritative
+ * value from that run's `result.json`. A number the model types itself cannot be replayed, so it is
+ * not accepted — this is the replacement for "calculation values are whatever the prose says".
+ */
+export interface RunRequestFacts {
+    readonly params?: Readonly<Record<string, unknown>>;
+    readonly inputs?: {
+        readonly datasets?: readonly {
+            readonly dataset_id?: string;
+        }[];
+        readonly profiles?: readonly {
+            readonly profile_id?: string;
+        }[];
+    };
+}
+export interface RunBindingContext {
+    readonly analysis_id: string;
+    readonly runs: readonly ModuleRunRecordV2[];
+    readResult(record: ModuleRunRecordV2): Promise<ModuleResult | undefined>;
+    readRequest(record: ModuleRunRecordV2): Promise<RunRequestFacts | undefined>;
+}
+export interface CalculationBindingIssue {
+    readonly code: AnalysisErrorCode;
+    readonly detail: string;
+}
+export interface CalculationBinding {
+    readonly calculations: readonly Calculation[];
+    readonly issues: readonly CalculationBindingIssue[];
+}
+/** Parse `analysis_run:<analysis_id>/<module_run_id>`; the binding code is the only parser. */
+export declare function parseRunRef(ref: string): {
+    analysisId: string;
+    moduleRunId: string;
+} | undefined;
+export declare function bindCalculations(raw: readonly CalculationV2[], context: RunBindingContext, methodsUsed: AnalysisArtifact['methods_used']): Promise<CalculationBinding>;
 export {};

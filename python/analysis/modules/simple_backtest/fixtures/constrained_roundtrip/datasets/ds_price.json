@@ -1,0 +1,77 @@
+{
+  "dataset_id": "ds_price",
+  "rows": [
+    {
+      "date": "2024-04-01",
+      "close": 10.0,
+      "adj_close": 10.0,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-02",
+      "close": 10.5,
+      "adj_close": 10.5,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-03",
+      "close": 10.8,
+      "adj_close": 10.8,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-08",
+      "close": 11.5,
+      "adj_close": 11.5,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-09",
+      "close": 11.9,
+      "adj_close": 11.9,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-10",
+      "close": 11.2,
+      "adj_close": 11.2,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-11",
+      "close": 11.5,
+      "adj_close": 11.5,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-12",
+      "close": 12.0,
+      "adj_close": 12.0,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-15",
+      "close": 11.6,
+      "adj_close": 11.6,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-16",
+      "close": 11.3,
+      "adj_close": 11.3,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-17",
+      "close": 11.8,
+      "adj_close": 11.8,
+      "volume": 10000
+    },
+    {
+      "date": "2024-04-18",
+      "close": 12.1,
+      "adj_close": 12.1,
+      "volume": 10000
+    }
+  ]
+}

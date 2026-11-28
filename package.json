@@ -1,6 +1,6 @@
 {
   "name": "@v587d/capital-generation",
-  "version": "2.31.8",
+  "version": "2.32.0",
   "description": "Capital Generation：面向中国散户的 AI 投资助手插件",
   "icon": "assets/cg-icon.png",
   "author": "v587d",
@@ -175,6 +175,7 @@
     "docs:capabilities": "npm run build && node scripts/gen-capability-table.mjs",
     "verify:sessions": "node scripts/verify-sessions.mjs",
     "audit:tool-errors": "node scripts/audit-tool-errors.mjs",
+    "audit:answers": "node scripts/audit-final-answers.mjs",
     "ptc:report": "node scripts/ptc-session-report.mjs",
     "report:skill-usage": "node scripts/skill-usage-report.mjs"
   },

@@ -11,6 +11,12 @@ this module only produces reproducible multiples plus the input values behind ea
 """
 from __future__ import annotations
 
+from lib import frames as _frames
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of, number as _number
+from lib.jsonio import plain as _plain, round_metric as _round
+
 MODULE_ID = "comps_valuation"
 MODULE_VERSION = "1.0.0"
 OUTPUT_NAME = "comps"
@@ -42,59 +48,12 @@ MULTIPLES = (
 )
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _plain(value):
-    return int(value) if isinstance(value, float) and value.is_integer() else value
-
-
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _read_datasets(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：comps_valuation 需要同行同期的 peers 横截面")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：comps_valuation 只吃表格数据，"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
+def _read_views(request, context):
+    return _frames.read_views(
+        request, context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：comps_valuation 需要同行同期的 peers 横截面",
+    )
 
 
 def _select_datasets(views, params):
@@ -232,7 +191,7 @@ def _summary(peer_medians, subject_values, subject_premiums, excluded, gaps, sub
 
 def analyze(request: dict, context) -> dict:
     params = request.get("params") or {}
-    views = _read_datasets(request, context)
+    views = _read_views(request, context)
     peers_id, subject_id = _select_datasets(views, params)
     methodology = [f"peers = {peers_id}" + (f"；subject = {subject_id}" if subject_id else "；未提供 subject")]
     limitations = list(LIMITATIONS)
@@ -260,7 +219,9 @@ def analyze(request: dict, context) -> dict:
         label = str(ticker) if ticker is not None else f"row_{index + 1}"
         values, inputs = _multiples_of(row)
         if not values:
-            gaps.append(f"{label} 没有可计算的倍数（market_cap / net_profit 或对应分母缺失或不可用）")
+            gaps.append(gapvocab.field_missing(
+                f"{label} 没有可计算的倍数（market_cap / net_profit 或对应分母缺失或不可用）"
+            ))
         for code, _, numerator, denominator in MULTIPLES:
             if code in values:
                 peer_values[code].append(values[code])
@@ -277,7 +238,9 @@ def analyze(request: dict, context) -> dict:
     for code, label, _, _ in MULTIPLES:
         values = peer_values[code]
         if not values:
-            gaps.append(f"{label} 未计算：peers 表没有可用的 {_multiple_name(code)} 样本（缺列、分母 ≤ 0 或全被剔除）")
+            gaps.append(gapvocab.field_missing(
+                f"{label} 未计算：peers 表没有可用的 {_multiple_name(code)} 样本（缺列、分母 ≤ 0 或全被剔除）"
+            ))
             metrics[f"{code}_count"] = 0
             continue
         median = _round(_median(values))
@@ -295,7 +258,9 @@ def analyze(request: dict, context) -> dict:
             raise AnalysisInputError(f"subject Dataset 必须只有一行（当前 {len(subject_rows)} 行）：横截面口径一次只比一只标的")
         subject_values, subject_inputs = _multiples_of(subject_rows[0])
         if not subject_values:
-            gaps.append("subject 没有可计算的倍数：缺 market_cap / net_profit 或分母不可用")
+            gaps.append(gapvocab.field_missing(
+                "subject 没有可计算的倍数：缺 market_cap / net_profit 或分母不可用"
+            ))
         for code, label, _, _ in MULTIPLES:
             if code in subject_values:
                 metrics[f"{code}_subject"] = _round(subject_values[code])
@@ -305,7 +270,9 @@ def analyze(request: dict, context) -> dict:
                     metrics[f"{code}_premium"] = premium
                     methodology.append(f"{label}：标的 {_ratio_text(subject_values[code])}，较中位数 {premium * 100:+.2f}%")
                 else:
-                    gaps.append(f"{label} 的相对位置未计算：peers 侧没有可用中位数")
+                    gaps.append(gapvocab.field_missing(
+                        f"{label} 的相对位置未计算：peers 侧没有可用中位数"
+                    ))
         methodology.append("subject 倍数：" + "、".join(f"{label} {_ratio_text(subject_values[code])}" for code, label, _, _ in MULTIPLES if code in subject_values))
         subject_payload = {
             "ticker": str(subject_rows[0].get(ticker_column)) if ticker_column and subject_rows[0].get(ticker_column) is not None else "subject",
@@ -328,7 +295,7 @@ def analyze(request: dict, context) -> dict:
         limitations.append("剔除的样本：" + "、".join(f"{label} {count} 家" for label, count in excluded.items()))
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

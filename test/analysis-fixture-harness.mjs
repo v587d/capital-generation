@@ -85,6 +85,16 @@ export function fixtureStore(root, caseDir) {
   }
 }
 
+async function evidenceOf(caseDir) {
+  try {
+    const files = (await readdir(join(caseDir, 'evidence'))).filter((file) => file.endsWith('.json')).sort()
+    return await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(caseDir, 'evidence', file), 'utf8'))))
+  } catch {
+    // Modules that read no evidence have no evidence directory.
+    return []
+  }
+}
+
 export async function setupCase({ caseDir, moduleId, snapshotInput = {}, input = {} }) {
   const root = await mkdtemp(join(tmpdir(), `cg-${moduleId}-`))
   const store = fixtureStore(root, caseDir)
@@ -107,7 +117,7 @@ export async function setupCase({ caseDir, moduleId, snapshotInput = {}, input =
       as_of: '2025-06-30',
       dataset_refs: datasetIds.map((dataset_id) => ({ dataset_id })),
       profile_refs: [],
-      evidence: [],
+      evidence: await evidenceOf(caseDir),
       prior_analysis_refs: [],
       constraints: {},
       ...snapshotInput,

@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_1",
+  "kind": "filing",
+  "title": "盘中披露",
+  "source": "fixture://event-study",
+  "published_at": "2024-03-14T11:00:00+08:00",
+  "excerpt": "盘中披露（fixture 事件）",
+  "verification": "verified_official"
+}

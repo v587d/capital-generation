@@ -12,7 +12,12 @@ this module only produces reproducible residuals plus the input values behind ea
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from lib import frames as _frames
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of, number as _number, row_at as _row_at
+from lib.jsonio import round_metric as _round
+from lib.timeaxis import iso_date as _iso_date
 
 MODULE_ID = "statement_integrity"
 MODULE_VERSION = "1.0.0"
@@ -58,22 +63,6 @@ DIVIDEND_COLUMNS = ("dividends_paid", "dividends_declared")
 DEFAULT_TOLERANCE_RATIO = 0.001
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _plain(value):
-    """Integral floats as ints: the audit file then shows 100000000000, not 100000000000.0."""
-    return int(value) if isinstance(value, float) and value.is_integer() else value
-
-
 def _amount(value):
     """Money keeps the source's integer form when it has one; otherwise 6 decimals."""
     if value is None:
@@ -83,44 +72,12 @@ def _amount(value):
     return _round(value)
 
 
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _read_datasets(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：先取齐三张报表再建快照")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：statement_integrity 只吃表格数据，"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
+def _read_views(request, context):
+    return _frames.read_views(
+        request, context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：先取齐三张报表再建快照",
+    )
 
 
 def _resolve_roles(views, params):
@@ -159,30 +116,15 @@ def _resolve_roles(views, params):
 
 
 def _join_key(roles, views):
-    for column in PERIOD_KEYS:
-        if all(column in _columns_of(views[dataset_id]) for dataset_id in roles.values()):
-            return column
-    raise AnalysisInputError(
-        "三张报表缺少共同的报告期键：需要 period_end_ms 或 period 列，否则无法对齐同一报告期"
+    return _frames.join_key(
+        views, roles,
+        period_keys=PERIOD_KEYS,
+        hint="三张报表缺少共同的报告期键：需要 period_end_ms 或 period 列，否则无法对齐同一报告期",
     )
 
 
 def _index_rows(view, column, role):
-    indexed = {}
-    for row in view.get("rows") or []:
-        if not isinstance(row, dict):
-            raise AnalysisInputError(f"{LABELS[role]}的数据行不是对象：无法计算")
-        key = row.get(column)
-        if isinstance(key, bool) or not isinstance(key, (int, float, str)) or key == "":
-            raise AnalysisInputError(f"{LABELS[role]}的 {column} 列有空值：无法对齐报告期")
-        if key in indexed:
-            raise AnalysisInputError(f"{LABELS[role]}在报告期 {key} 出现多行：无法判断用哪一行（请先去重）")
-        indexed[key] = row
-    return indexed
-
-
-def _iso_date(ms):
-    return datetime.fromtimestamp(float(ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    return _frames.index_rows(view, column, LABELS[role])
 
 
 def _period_text_is_informative(rows_by_role):
@@ -203,11 +145,6 @@ def _period_text_is_informative(rows_by_role):
     # A bare periodicity word (`annual`, `FY`) does not identify a period even when only one row
     # exists: labels derived from it ("annual 缺 ...") are not something a reader can check.
     return len(texts) == len(keys) and len(texts) > 0 and all(any(ch.isdigit() for ch in text) for text in texts)
-
-
-def _row_at(rows_by_role, key, role):
-    row = rows_by_role.get(role, {}).get(key)
-    return row if isinstance(row, dict) else None
 
 
 def _label(rows_by_role, key, key_column):
@@ -324,6 +261,17 @@ def _skipped(name, reason):
 
 def _skip_pair(name, reason):
     return _skipped(name, reason), {f"{name}_checked": False}
+
+
+def _skip_gap(name, reason):
+    """Classify a skipped check by what is actually missing: a whole statement is an unavailable
+    source, a row absent for the selected period is a period conflict, the rest is a missing field."""
+    text = f"{CHECK_LABELS[name]}未校验：{reason}"
+    if "数据集" in reason:
+        return gapvocab.source_unavailable(text)
+    if "数据行" in reason or "没有早于" in reason:
+        return gapvocab.period_conflict(text)
+    return gapvocab.field_missing(text)
 
 
 def _money_text(value):
@@ -475,7 +423,7 @@ def _retained_earnings_check(rows_by_role, key, label, tolerance_ratio, toleranc
         surplus_delta = _number(current, "surplus_reserve") - _number(previous, "surplus_reserve")
     else:
         surplus_note = f"{label} 资产负债表没有可比的 surplus_reserve 列：留存收益滚动未扣除盈余公积变动，差异可能包含该部分"
-        gaps.append(surplus_note)
+        gaps.append(gapvocab.field_missing(surplus_note))
     inputs = {
         "retained_earnings_end": re_end,
         "retained_earnings_previous": re_prev,
@@ -496,7 +444,7 @@ def analyze(request: dict, context) -> dict:
     params = request.get("params") or {}
     tolerance_ratio = _param_number(params, "tolerance_ratio", DEFAULT_TOLERANCE_RATIO)
     tolerance_abs = _param_number(params, "tolerance_abs", 0.0)
-    views = _read_datasets(request, context)
+    views = _read_views(request, context)
     roles = _resolve_roles(views, params)
 
     methodology = [
@@ -520,7 +468,7 @@ def analyze(request: dict, context) -> dict:
 
     for role in ("balance", "cashflow", "income"):
         if role not in roles:
-            gaps.append(f"缺少{LABELS[role]}数据集：相关勾稽未校验")
+            gaps.append(gapvocab.source_unavailable(f"缺少{LABELS[role]}数据集：相关勾稽未校验"))
 
     key_column = _join_key(roles, views)
     if key_column == "period":
@@ -537,7 +485,7 @@ def analyze(request: dict, context) -> dict:
         check, check_metrics = _skip_pair("balance", "缺少资产负债表数据集")
     metrics.update(check_metrics)
     if check["status"] == "skipped":
-        gaps.append(f"{CHECK_LABELS['balance']}未校验：{check['reason']}")
+        gaps.append(_skip_gap("balance", check["reason"]))
     else:
         methodology.append(
             f"资产负债恒等式差异 {check['residual']}，基准 {check['scale']}，{'通过' if check['status'] == 'pass' else '未通过'}"
@@ -550,7 +498,7 @@ def analyze(request: dict, context) -> dict:
         check, check_metrics = _skip_pair("cash", "缺少现金流量表数据集")
     metrics.update(check_metrics)
     if check["status"] == "skipped":
-        gaps.append(f"{CHECK_LABELS['cash']}未校验：{check['reason']}")
+        gaps.append(_skip_gap("cash", check["reason"]))
     else:
         methodology.append(
             f"现金流对账差异 {check['residual']}，基准 {check['scale']}，{'通过' if check['status'] == 'pass' else '未通过'}"
@@ -564,7 +512,7 @@ def analyze(request: dict, context) -> dict:
     check, check_metrics = _retained_earnings_check(rows_by_role, selected, label, tolerance_ratio, tolerance_abs, gaps)
     metrics.update(check_metrics)
     if check["status"] == "skipped":
-        gaps.append(f"{CHECK_LABELS['retained_earnings']}未校验：{check['reason']}")
+        gaps.append(_skip_gap("retained_earnings", check["reason"]))
     else:
         methodology.append(
             f"留存收益滚动（上一期 {check['previous_period']}）差异 {check['residual']}，"
@@ -591,7 +539,7 @@ def analyze(request: dict, context) -> dict:
     methodology.append(f"执行 {len(ran)} 项勾稽，{len(failures)} 项未通过；{len(gaps)} 项缺口")
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

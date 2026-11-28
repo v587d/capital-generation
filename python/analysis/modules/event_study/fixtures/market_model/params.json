@@ -1,0 +1,9 @@
+{
+  "benchmark_dataset_id": "ds_benchmark",
+  "calendar_dataset_id": "ds_calendar",
+  "event_window_before": 1,
+  "event_window_after": 2,
+  "estimation_window": 20,
+  "min_estimation_observations": 10,
+  "benchmark_model": "market_model"
+}

@@ -15,17 +15,18 @@
 |---|---|
 | 角色边界、Dataset 消息 / 返回边界、capability 目录预算 | `docs/dev/data-roles.md`（§1.1 §1.2 §1.4 §1.5 §1.7 §1.8）|
 | senior 边界、直连邻接表、分析产物布局 | `docs/dev/senior-analysis.md`（§1.9）|
+| 分析快照 / Run / Artifact 契约、代码哈希、PIT、校验分级 | `docs/dev/analysis-contract.md`（§1.10–§1.12）|
 | 时间轴、日期归一、session 读取 | `docs/dev/time-axis.md`（§1.3）|
 | shell 闸门、PTC 执行面、fs 写口与挂载 | `docs/dev/bash-gate.md`（§1.6）|
-| web_retriever、本地回退、十一个具名来源、文档解析 `ocr` | `docs/dev/web-retriever.md`（§4.1 §4.2 §4.3）|
+| web_retriever、本地回退、具名来源、文档解析 `ocr` | `docs/dev/web-retriever.md`（§4.1 §4.2 §4.3）|
 | settings 卡片（host 平面嵌套包，座位在「插件」页） | `docs/dev/settings-config.md`（§5.1–§5.4）|
 | `render_chart` 准入与呈现 | `docs/dev/chart-presentation.md`（§6.1 §6.2）|
 | 交付登记与会话事件类型 | `docs/dev/chart-delivery-events.md`（§6.3）|
-| preset 现状、人设落点、「不许改」全表、新增角色七处齐改 | `docs/dev/preset-persona.md`（§8.1 §8.2 §8.4 §8.5）|
+| preset 现状、人设落点、不许改全表、新增角色齐改 | `docs/dev/preset-persona.md`（§8.1 §8.2 §8.4 §8.5）|
 | 外部 Skills 接入 | `docs/dev/selected-skills.md`（§8.6）|
-| 精选 Skill 角色路由、触发条件、注册边界与使用反馈 | `docs/dev/selected-skill-index.md`（§8.7）|
+| 精选 Skill 角色路由、触发、注册与反馈 | `docs/dev/selected-skill-index.md`（§8.7）|
 | 工具 schema 全表、数据源验收全表 | `docs/dev/tool-schema.md`（§9.1–§9.6 §10.1–§10.9）|
-| 投研自动化任务（host bundle / 固定域 / 调度 / 运行） | `docs/dev/automation.md`（§12.1–§12.5）|
+| 投研自动化任务（host bundle / 调度 / 运行） | `docs/dev/automation.md`（§12.1–§12.5）|
 | UI/UX 控件、视觉与回归自查 | `docs/dev/ui-design.md`（§13.1 §13.2）|
 | 插件页详情文档（索引页、`meta.detail`、徽章） | `docs/dev/plugin-page.md`（§14.1–§14.5）|
 
@@ -48,7 +49,7 @@
 
 一句话版：**原始 rows 永不出工具层**，Agent 间只传引用与聚合；主 Agent 一律委派、自己不出图；
 角色按邻接表直连，取数检索仍经主 Agent；data_junior
-只跑 PTC `run_code`，程序只调度工具与算术；委派后 `wait_for_agents` 等子树收敛，不以等待行结束回合。
+只跑 PTC `run_code`；委派后 `wait_for_agents` 等子树收敛，不以等待行结束回合。
 ## 2. 项目结构
 ```text
 capital-generation/
@@ -77,7 +78,7 @@ capital-analysis/runs/<analysis_id>/          # 分析产物（senior）
 
 ## 4. web_retriever 纪律
 
-模型侧纪律在主 / 子 persona 与 skill `capital-web-protocol`；三类工作面、本地回退、输出预算与 job 生命周期在 `docs/dev/web-retriever.md`。
+三类工作面、本地回退、输出预算与 job 生命周期在 `docs/dev/web-retriever.md`。
 
 ## 5. settings 配置纪律（`capital-config`，host 平面）
 

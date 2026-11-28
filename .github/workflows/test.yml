@@ -61,3 +61,32 @@ jobs:
       - name: DSH 扩展面账本
         if: matrix.os == 'ubuntu-latest'
         run: npm run check:dsh
+
+  python-golden:
+    name: ubuntu / python golden（禁止静默 skip）
+    runs-on: ubuntu-latest
+    env:
+      DSH_HOME: ${{ runner.temp }}/cg-dsh
+      CG_REQUIRE_PYTHON: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+      # Base pack ships as a fixed-version npm package; install it through the same manager CLI the
+      # plugin uses, then run every analysis golden with skips turned into failures (sentinel test).
+      - name: 安装固定版本 Python base pack
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@9
+          tarball="$(npm pack @v587d/cg-py-base-linux-x64@1.0.0 --silent)"
+          node scripts/python-runtime.mjs prepare --pack base --tarball "$PWD/$tarball" \
+            --dsh-home "$DSH_HOME" --pnpm-cli "$(npm root -g)/pnpm/bin/pnpm.cjs"
+          node scripts/python-runtime.mjs status
+
+      - name: Python golden（CG_REQUIRE_PYTHON=1）
+        run: node --test test/analysis-*.test.mjs

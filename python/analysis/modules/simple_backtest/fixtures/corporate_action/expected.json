@@ -1,0 +1,215 @@
+{
+  "status": "partial",
+  "metrics": {
+    "observations": 6,
+    "trading_days": 6,
+    "total_return": 0.008162,
+    "annualized_return": 0.506375,
+    "benchmark_return": 0.07,
+    "excess_return": -0.061838,
+    "annualized_volatility": 0.11115,
+    "max_drawdown": -0.00511,
+    "max_drawdown_duration": 2,
+    "sharpe_ratio": 4.555773,
+    "sortino_ratio": 14.794013,
+    "calmar_ratio": 99.104501,
+    "tracking_error": 0.177569,
+    "information_ratio": -5.405949,
+    "exposure_ratio": 0.5,
+    "turnover": 3.006579,
+    "trade_count": 1,
+    "win_rate": 1.0,
+    "profit_factor": null,
+    "payoff_ratio": null,
+    "total_fees": 143.7782,
+    "slippage_cost": 0.0,
+    "cost_drag": 0.001438,
+    "final_equity": 100816.2218
+  },
+  "data_gaps": [
+    "sample_insufficient: 没有可用于该统计的已平仓交易：profit_factor 无定义（不写 0）",
+    "sample_insufficient: 没有可用于该统计的已平仓交易：payoff_ratio 无定义（不写 0）"
+  ],
+  "simulation": {
+    "grade": "constrained_simulation",
+    "cost_basis": "net",
+    "audit_status": "PASS",
+    "limit_prices": "rule_derived",
+    "execution_price": "close"
+  },
+  "ledger": {
+    "columns": [
+      "date",
+      "close",
+      "position",
+      "shares",
+      "sellable",
+      "cash",
+      "equity",
+      "fees",
+      "benchmark"
+    ],
+    "days": [
+      [
+        "2024-05-06",
+        20.0,
+        0,
+        0,
+        0,
+        100000.0,
+        100000.0,
+        0.0,
+        null
+      ],
+      [
+        "2024-05-07",
+        20.5,
+        0,
+        0,
+        0,
+        100000.0,
+        100000.0,
+        0.0,
+        null
+      ],
+      [
+        "2024-05-08",
+        20.8,
+        1,
+        4800,
+        0,
+        129.0496,
+        99969.0496,
+        30.9504,
+        null
+      ],
+      [
+        "2024-05-09",
+        20.7,
+        1,
+        4800,
+        4800,
+        129.0496,
+        99489.0496,
+        0.0,
+        null
+      ],
+      [
+        "2024-05-10",
+        21.0,
+        0,
+        0,
+        0,
+        100847.4016,
+        100847.4016,
+        81.648,
+        null
+      ],
+      [
+        "2024-05-13",
+        21.4,
+        1,
+        4700,
+        0,
+        236.2218,
+        100816.2218,
+        31.1798,
+        null
+      ]
+    ],
+    "orders": [
+      {
+        "signal_date": "2024-05-07",
+        "date": "2024-05-08",
+        "side": "buy",
+        "status": "filled",
+        "reason": null,
+        "price": 20.8,
+        "close": 20.8,
+        "quantity": 4800,
+        "amount": 99840.0,
+        "fees": {
+          "commission": 29.952,
+          "transfer_fee": 0.9984,
+          "stamp_duty": 0.0,
+          "total": 30.9504,
+          "stamp_duty_rate": 0.0,
+          "stamp_duty_effective": "sell_side_only",
+          "transfer_fee_rate": 1e-05,
+          "transfer_fee_effective": "2022-04-29"
+        }
+      },
+      {
+        "signal_date": "2024-05-09",
+        "date": "2024-05-10",
+        "side": "sell",
+        "status": "filled",
+        "reason": null,
+        "price": 21.0,
+        "close": 21.0,
+        "quantity": 4800,
+        "amount": 100800.0,
+        "fees": {
+          "commission": 30.24,
+          "transfer_fee": 1.008,
+          "stamp_duty": 50.4,
+          "total": 81.648,
+          "stamp_duty_rate": 0.0005,
+          "stamp_duty_effective": "2023-08-28",
+          "transfer_fee_rate": 1e-05,
+          "transfer_fee_effective": "2022-04-29"
+        }
+      },
+      {
+        "signal_date": "2024-05-10",
+        "date": "2024-05-13",
+        "side": "buy",
+        "status": "filled",
+        "reason": null,
+        "price": 21.4,
+        "close": 21.4,
+        "quantity": 4700,
+        "amount": 100580.0,
+        "fees": {
+          "commission": 30.174,
+          "transfer_fee": 1.0058,
+          "stamp_duty": 0.0,
+          "total": 31.1798,
+          "stamp_duty_rate": 0.0,
+          "stamp_duty_effective": "sell_side_only",
+          "transfer_fee_rate": 1e-05,
+          "transfer_fee_effective": "2022-04-29"
+        }
+      }
+    ],
+    "trades": [
+      {
+        "open": false,
+        "entry_date": "2024-05-08",
+        "entry_close": 20.8,
+        "entry_price": 20.8,
+        "exit_date": "2024-05-10",
+        "exit_close": 21.0,
+        "exit_price": 21.0,
+        "shares": 4800,
+        "bars": 2,
+        "price_return": 0.009615,
+        "net_return": 0.008474,
+        "fees": 112.5984,
+        "win": true
+      },
+      {
+        "open": true,
+        "entry_date": "2024-05-13",
+        "entry_close": 21.4,
+        "entry_price": 21.4,
+        "last_date": "2024-05-13",
+        "last_close": 21.4,
+        "shares": 4700,
+        "bars": 1,
+        "price_return": 0.0,
+        "fees": 31.1798
+      }
+    ]
+  }
+}

@@ -20,7 +20,7 @@ const ANCHOR = { value: 0.18, unit: 'ratio', source: { kind: 'dataset', ref: 'ds
 function claim(overrides = {}) {
   return {
     claim_id: 'claim_1',
-    type: 'observation',
+    type: 'inference',
     statement: '毛利率 18%',
     evidence_refs: [],
     number_anchors: [ANCHOR],

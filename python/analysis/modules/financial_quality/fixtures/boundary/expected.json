@@ -18,11 +18,11 @@
     "receivable_days": 109.5
   },
   "data_gaps": [
-    "roe 未计算：2024-4 期末净资产 ≤ 0，ROE 无经济含义",
-    "equity_multiplier 未计算：2024-4 期末净资产 ≤ 0，权益乘数无经济含义",
-    "cash_conversion 未计算：2024-4 净利润 ≤ 0，现金转换倍数无意义",
-    "debt_to_equity 未计算：2024-4 期末净资产 ≤ 0，产权比率无经济含义",
-    "interest_coverage 未计算：2024-4 利息费用 ≤ 0，利息保障倍数无意义",
-    "未计算趋势：这批数据集没有早于 2024-4 的报告期"
+    "field_missing: roe 未计算：2024-4 期末净资产 ≤ 0，ROE 无经济含义",
+    "field_missing: equity_multiplier 未计算：2024-4 期末净资产 ≤ 0，权益乘数无经济含义",
+    "field_missing: cash_conversion 未计算：2024-4 净利润 ≤ 0，现金转换倍数无意义",
+    "field_missing: debt_to_equity 未计算：2024-4 期末净资产 ≤ 0，产权比率无经济含义",
+    "field_missing: interest_coverage 未计算：2024-4 利息费用 ≤ 0，利息保障倍数无意义",
+    "period_conflict: 未计算趋势：这批数据集没有早于 2024-4 的报告期"
   ]
 }

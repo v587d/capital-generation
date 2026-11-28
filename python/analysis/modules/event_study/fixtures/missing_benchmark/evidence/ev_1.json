@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_1",
+  "kind": "filing",
+  "title": "缺少基准的公告",
+  "source": "fixture://event-study",
+  "published_at": "2024-03-15T18:30:00+08:00",
+  "excerpt": "缺少基准的公告（fixture 事件）",
+  "verification": "verified_official"
+}

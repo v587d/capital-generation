@@ -18,6 +18,11 @@ from __future__ import annotations
 import itertools
 import math
 
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import require_text as _text
+from lib.jsonio import fmt6 as _fmt6, require_number, round_metric as _round
+
 MODULE_ID = "scenario_sensitivity"
 MODULE_VERSION = "1.0.0"
 OUTPUT_NAME = "scenarios"
@@ -44,44 +49,6 @@ LIMITATIONS = [
 ]
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _number(value, label):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise AnalysisInputError(f"{label} 必须是数字，实际是 {value!r}")
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        raise AnalysisInputError(f"{label} 必须是有限数字，实际是 {value!r}")
-    return number
-
-
-def _fmt6(value):
-    """Six decimals, trailing zeros trimmed: the same shape the metrics are rounded to."""
-    text = f"{_round(value):.6f}".rstrip("0").rstrip(".")
-    return text if text not in ("", "-0") else "0"
-
-
-def _pct(value):
-    return f"{value * 100:.2f}%"
-
-
-def _text(value, label, *, required=False):
-    if value is None and not required:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise AnalysisInputError(f"{label} 必须是非空字符串")
-    return value.strip()
-
-
 def _factors(params):
     raw = params.get("factors")
     if not isinstance(raw, list) or not raw:
@@ -96,8 +63,8 @@ def _factors(params):
         if name in seen:
             raise AnalysisInputError(f"因子名重复：{name}；同一因子只能出现一次")
         seen.add(name)
-        base = _number(item.get("base"), f"factors[{index}].base")
-        exponent = _number(item.get("exponent", 1.0), f"factors[{index}].exponent")
+        base = require_number(item.get("base"), f"factors[{index}].base")
+        exponent = require_number(item.get("exponent", 1.0), f"factors[{index}].exponent")
         unit = _text(item.get("unit"), f"factors[{index}].unit")
         factors.append({"name": name, "base": base, "unit": unit, "exponent": exponent})
     return factors
@@ -165,7 +132,7 @@ def _grid(params, factors, model, base_values, base_target):
             raise AnalysisInputError(f"grid[{index}].values 必须是非空数组")
         if len(values) > MAX_GRID_VALUES:
             raise AnalysisInputError(f"grid[{index}].values 最多 {MAX_GRID_VALUES} 个值，实际 {len(values)} 个")
-        entries.append({"factor": name, "values": [_number(value, f"grid[{index}].values") for value in values]})
+        entries.append({"factor": name, "values": [require_number(value, f"grid[{index}].values") for value in values]})
     mode = params.get("grid_mode", "oat")
     if mode not in ("oat", "full"):
         raise AnalysisInputError(f"grid_mode 只能是 oat 或 full，实际是 {mode!r}")
@@ -231,7 +198,7 @@ def _scenarios(params, factors, model, base_values, base_target):
         for key, value in overrides.items():
             if key not in known:
                 raise AnalysisInputError(f"scenarios[{index}].values 里的 {key!r} 不是已声明的因子")
-            values[key] = _number(value, f"scenarios[{index}].values.{key}")
+            values[key] = require_number(value, f"scenarios[{index}].values.{key}")
         for factor in factors:
             if factor["name"] not in overrides:
                 inherited.append(factor["name"])
@@ -289,7 +256,7 @@ def analyze(request: dict, context) -> dict:
 
     gaps = []
     if base_target == 0:
-        gaps.append("基准目标值为 0：变化率（delta_pct）无定义，只给绝对值")
+        gaps.append(gapvocab.field_missing("基准目标值为 0：变化率（delta_pct）无定义，只给绝对值"))
     metrics = {"base_target": _round(base_target), "factor_count": len(factors)}
     if scenario_rows:
         metrics.update({
@@ -345,7 +312,7 @@ def analyze(request: dict, context) -> dict:
         },
     }
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

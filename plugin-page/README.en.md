@@ -23,7 +23,7 @@ Auto never fetches data or draws charts directly; every number needs a source an
 
 ## Senior analyst
 
-Questions that need judgement (financial quality, returns and risk, event impact, trends, valuation, scenarios) are handed to the **senior analyst** inside Auto: it runs fixed analysis modules and writes the conclusion with numbers that trace back to the data, plus counter-arguments and invalidation conditions. It does not fetch data, draw charts or write the final answer, and gives no buy/sell, position-size or target-price advice.
+Questions that need judgement (financial quality, returns and risk, event impact, trends, valuation, scenarios) are handed to the **senior analyst** inside Auto: it runs fixed analysis modules and writes the conclusion with numbers that trace back to the data, plus counter-arguments and invalidation conditions; artifacts carry a version and content hash, old versions are read-only, and pre-upgrade analysis snapshots must be rebuilt. It does not fetch data, draw charts or write the final answer, and gives no buy/sell, position-size or target-price advice.
 
 See [README senior analyst](https://github.com/v587d/capital-generation#senior-analyst) for the modules, example questions and limits.
 

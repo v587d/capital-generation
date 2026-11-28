@@ -1,4 +1,10 @@
 {
   "rule": "price_above_sma",
-  "fast_window": 2
+  "fast_window": 2,
+  "simulation_mode": "signal_replay",
+  "commission_rate": 0,
+  "min_commission": 0,
+  "robustness_enabled": false,
+  "stamp_duty_rate": 0,
+  "transfer_fee_rate": 0
 }

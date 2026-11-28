@@ -1,60 +1,255 @@
 {
   "id": "simple_backtest",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entrypoint": "module.py",
   "runtime": "python",
-  "description": "单标的均线规则的历史回测：按下一根收盘执行、默认含手续费，输出净值曲线、交易记录与区间统计；只说明历史上发生了什么，不预测、不评级",
-  "roles": ["senior_analyst"],
-  "capabilities": ["dataset.read"],
+  "description": "单标的均线规则的历史模拟：数据齐全时按 A 股规则约束成交（T+1、涨跌停、停牌、整手、分段费用与滑点），输出可复算的成交账本、模拟等级与内建审计；信号在收盘算出、下一根收盘成交，只说明历史发生了什么，不预测、不评级",
+  "roles": [
+    "senior_analyst"
+  ],
+  "capabilities": [
+    "dataset.read"
+  ],
   "required_fields": [],
   "input_schema": {
     "type": "object",
     "properties": {
-      "price_dataset_id": { "type": "string", "maxLength": 128, "description": "价格序列 Dataset；只有一份像日线序列时可省略" },
-      "price_column": { "type": "string", "maxLength": 64, "description": "价格列名；省略按 close / adj_close / close_price / price 识别" },
-      "time_column": { "type": "string", "maxLength": 64, "description": "时间列名；省略优先用 time_coverage 列，再按 trade_date_ms / date 等识别" },
-      "timezone": { "type": "string", "maxLength": 64, "description": "数值时间轴（epoch 毫秒）标注日期用的 IANA 时区；省略按 UTC" },
-      "rule": { "type": "string", "enum": ["sma_cross", "price_above_sma"], "description": "sma_cross = 快线上穿慢线持有、下穿空仓；price_above_sma = 收盘价高于均线持有、否则空仓" },
-      "fast_window": { "type": "integer", "minimum": 2, "description": "快线 / 单均线窗口（如 5）" },
-      "slow_window": { "type": "integer", "minimum": 2, "description": "慢线窗口（仅 sma_cross 需要，如 20；必须大于 fast_window）" },
-      "initial_capital": { "type": "number", "minimum": 1, "description": "初始资金（原币），默认 1；只影响金额规模，不影响收益率" },
-      "fee_rate": { "type": "number", "minimum": 0, "description": "单边手续费率（小数，0.001 = 0.1%），默认 0 并在结果里披露" }
+      "price_dataset_id": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "价格序列 Dataset；只有一份像日线序列时可省略"
+      },
+      "price_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "价格列名；省略优先 adj_close（复权）再 close / close_price / price / nav"
+      },
+      "time_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "时间列名；省略优先用 time_coverage 列，再按 trade_date_ms / date 等识别"
+      },
+      "timezone": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "数值时间轴（epoch 毫秒）标注日期用的 IANA 时区；省略按 UTC"
+      },
+      "calendar_dataset_id": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "交易日历 Dataset（日期列）：constrained_simulation 必需，用于识别停牌/节假日缺失日"
+      },
+      "benchmark_dataset_id": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "可选基准 Dataset（时间列 + 价格列）；省略时基准为同标的买入持有"
+      },
+      "benchmark_time_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "基准 Dataset 的时间列名；省略自动识别"
+      },
+      "volume_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "成交量列名；省略自动识别 volume/vol/turnover_volume 等"
+      },
+      "high_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "最高价列名；省略自动识别 high/high_price"
+      },
+      "low_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "最低价列名；省略自动识别 low/low_price"
+      },
+      "limit_up_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "涨停价列名；省略时按前收盘 × (1 + limit_pct) 推导并标注 rule_derived"
+      },
+      "limit_down_column": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "跌停价列名；省略时按前收盘 × (1 − limit_pct) 推导并标注 rule_derived"
+      },
+      "rule": {
+        "type": "string",
+        "enum": [
+          "sma_cross",
+          "price_above_sma"
+        ],
+        "description": "sma_cross = 快线上穿慢线持有、下穿空仓；price_above_sma = 收盘价高于均线持有、否则空仓"
+      },
+      "fast_window": {
+        "type": "integer",
+        "minimum": 2,
+        "description": "快线 / 单均线窗口（如 5）"
+      },
+      "slow_window": {
+        "type": "integer",
+        "minimum": 2,
+        "description": "慢线窗口（仅 sma_cross 需要，如 20；必须大于 fast_window）"
+      },
+      "initial_capital": {
+        "type": "number",
+        "minimum": 1,
+        "description": "初始资金（原币），默认 100000；constrained_simulation 下按整手与费用扣减"
+      },
+      "simulation_mode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "constrained",
+          "signal_replay"
+        ],
+        "description": "auto = 有成交量与日历就约束模拟、否则降级；constrained = 缺关键数据直接拒绝；signal_replay = 只重放信号"
+      },
+      "price_basis": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "adjusted",
+          "unadjusted"
+        ],
+        "description": "价格复权口径；auto 按列名推断（adj_close 视为复权）"
+      },
+      "limit_pct": {
+        "type": "number",
+        "minimum": 0.001,
+        "maximum": 0.999,
+        "description": "没有涨跌停列时用于推导涨跌停价的单边幅度，默认 0.10"
+      },
+      "lot_size": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "每手股数，默认 100（A 股）；signal_replay 不生效"
+      },
+      "commission_rate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 0.999,
+        "description": "佣金费率，默认 0.0003；券商惯例，按调用方给出的值披露"
+      },
+      "min_commission": {
+        "type": "number",
+        "minimum": 0,
+        "description": "最低佣金（原币），默认 5；signal_replay 不生效"
+      },
+      "slippage_bps": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 500,
+        "description": "单边滑点（基点），默认 0"
+      },
+      "stamp_duty_rate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 0.999,
+        "description": "印花税率覆盖值（卖出单边）；省略按生效日规则表"
+      },
+      "transfer_fee_rate": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 0.999,
+        "description": "过户费率覆盖值（双边）；省略按生效日规则表"
+      },
+      "risk_free_rate": {
+        "type": "number",
+        "minimum": 0,
+        "description": "年化无风险利率，用于 Sharpe / Sortino，默认 0"
+      },
+      "periods_per_year": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "年化周期数，默认 252（日频）"
+      },
+      "robustness_enabled": {
+        "type": "boolean",
+        "description": "是否计算参数邻域/起始日期/成本压力/滚动窗口，默认 true"
+      }
     },
-    "required": ["rule", "fast_window"],
+    "required": [
+      "rule",
+      "fast_window"
+    ],
     "additionalProperties": false
   },
   "output_schema": {
     "type": "object",
     "properties": {
-      "status": { "type": "string", "enum": ["completed", "partial", "blocked", "failed"] },
-      "summary": { "type": "string" },
-      "metrics": { "type": "object" },
-      "claims": { "type": "array" },
-      "assumptions": { "type": "array" },
-      "methodology_log": { "type": "array" },
-      "sensitivity": { "type": "object" },
-      "limitations": { "type": "array" },
-      "data_gaps": { "type": "array" },
-      "outputs": { "type": "array" }
+      "status": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "partial",
+          "blocked",
+          "failed"
+        ]
+      },
+      "summary": {
+        "type": "string"
+      },
+      "metrics": {
+        "type": "object"
+      },
+      "claims": {
+        "type": "array"
+      },
+      "assumptions": {
+        "type": "array"
+      },
+      "methodology_log": {
+        "type": "array"
+      },
+      "sensitivity": {
+        "type": "object"
+      },
+      "limitations": {
+        "type": "array"
+      },
+      "data_gaps": {
+        "type": "array"
+      },
+      "outputs": {
+        "type": "array"
+      },
+      "simulation": {
+        "type": "object"
+      }
     },
     "required": [
-      "status", "summary", "metrics", "claims", "assumptions", "methodology_log",
-      "sensitivity", "limitations", "data_gaps", "outputs"
+      "status",
+      "summary",
+      "metrics",
+      "claims",
+      "assumptions",
+      "methodology_log",
+      "sensitivity",
+      "limitations",
+      "data_gaps",
+      "outputs",
+      "simulation"
     ],
     "additionalProperties": false
   },
   "assumptions": [
-    "信号在第 t 根收盘算出、按第 t+1 根收盘执行：不使用未来数据，也不假设盘中成交",
-    "只做多、空仓二态：持有期收益按收盘价到收盘价，卖出后空仓收益为 0",
-    "手续费按单边 fee_rate 从每次买入与卖出金额中扣除；默认 0 时必须原样披露“未扣手续费”",
-    "回测使用样本内价格：参数是调用方给的，模块不做参数寻优、不选择最佳窗口，也不做样本外检验",
-    "结果只描述这段历史上该规则发生了什么；不构成策略推荐、收益预测或评级"
+    "信号在第 t 根收盘算出、按第 t+1 根收盘成交；不使用未来数据，也不假设盘中成交或收盘集合竞价成交",
+    "只做多、空仓二态：持有期按收盘价标记，空仓日收益为 0；不做空、杠杆、组合或仓位管理",
+    "constrained_simulation 按 A 股规则约束成交：T+1 可卖、整手、涨跌停不成交、停牌/零成交量不成交；A 股费用规则按生效日分段（印花税 2023-08-28 起 0.05%，此前 0.1%；过户费 2022-04-29 起 0.001%，此前 0.002%）",
+    "signal_replay 只按收盘价重放信号并扣固定比例成本：不模拟涨跌停、停牌、T+1、整手与最低佣金，等级会如实标注",
+    "佣金费率与最低佣金是券商惯例而不是法规：由调用方给出并在结果里披露，未给出时按默认值并标注为假设",
+    "复权价沿用 Dataset 的取数口径；未复权价格里的除权跳变会计入收益，公司行为不单独建模",
+    "回测使用样本内价格：参数由调用方给定，模块不做参数寻优、不选择最佳窗口，也不做样本外检验",
+    "结果只描述这段历史上该规则在给定假设下发生了什么；不构成策略推荐、收益预测或评级"
   ],
   "applicability": [
-    "单只标的的日频或周频价格序列：一行一个时间点，价格为正数；有效观测至少为 max(窗口) + 2",
-    "只支持 sma_cross 与 price_above_sma 两条规则；需要其他规则时本模块不适用",
-    "A 股、港股、美股与指数均可；复权口径由调用方选定，跨口径比较不适用",
-    "不适用于高频、做空、杠杆、组合层回测或需要交易成本模型的场景"
+    "单标的日频或周频价格序列：一行一个时间点，价格为正数；有效观测至少为 max(窗口) + 2",
+    "constrained_simulation 需要成交量列与交易日历 Dataset：两者齐备才模拟 T+1、整手、涨跌停与停牌约束；缺一时按 simulation_mode 降级或拒绝",
+    "只支持 sma_cross 与 price_above_sma 两条规则；需要其他规则或组合层模拟时本模块不适用",
+    "A 股、港股、美股与指数均可：A 股费用规则按生效日分段；港股/美股费用口径不同，只按调用方给的成本参数近似",
+    "不适用于高频、盘中成交、做空、杠杆、组合层回测或需要订单队列/盘口撮合的场景"
   ],
   "limits": {
     "timeout_ms": 30000,
@@ -62,5 +257,18 @@
     "max_output_bytes": 1048576,
     "max_log_bytes": 65536
   },
-  "provenance": { "source_type": "original", "license": "MIT" }
+  "provenance": {
+    "source_type": "original",
+    "license": "MIT"
+  },
+  "display_name": "历史模拟",
+  "temporal_aware": true,
+  "limitations": [
+    "历史模拟不是实盘验证：没有真实订单队列、盘口优先权、券源、融券或券商特殊规则，成交是收盘价上的规则化判断",
+    "涨跌停价优先取 Dataset 的涨跌停列；没有该列时按前收盘 × (1 ± limit_pct) 推导并标注 rule_derived，不保证与交易所精确到分一致",
+    "停牌与零成交量只在有成交量列或交易日历时可识别；两者都没有时降级为 signal_replay 并列入审计未覆盖风险",
+    "公司行为（分红、送转、拆股）不单独建模：复权价视为已处理；未复权价格里的除权跳变会原样进入净值",
+    "容量与冲击成本未建模：没有按分钟成交量或盘口深度约束成交数量，只按整手与现金约束",
+    "只支持单标的日频序列；多标的组合、分钟级、做空与杠杆不适用；历史结果不预测未来"
+  ]
 }

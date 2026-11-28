@@ -21,6 +21,6 @@
     "last_close": 108
   },
   "data_gaps": [
-    "硬校验拒绝 6 行（time_unparseable 1、price_invalid 1、high_below_max 2、low_above_min 1、duplicate_date 1）：明细见 outputs/kline_quality.json"
+    "field_missing: 硬校验拒绝 6 行（time_unparseable 1、price_invalid 1、high_below_max 2、low_above_min 1、duplicate_date 1）：明细见 outputs/kline_quality.json"
   ]
 }

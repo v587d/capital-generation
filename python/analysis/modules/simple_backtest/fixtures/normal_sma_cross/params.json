@@ -2,5 +2,9 @@
   "rule": "sma_cross",
   "fast_window": 2,
   "slow_window": 3,
-  "fee_rate": 0.001
+  "commission_rate": 0.001,
+  "min_commission": 0,
+  "stamp_duty_rate": 0,
+  "transfer_fee_rate": 0,
+  "robustness_enabled": false
 }

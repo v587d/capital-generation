@@ -179,12 +179,17 @@ test('hello 模块端到端：跑通、结果合 schema、同指纹复用、run.
 
   const again = await runModuleOnSnapshot({ writer: store, runtime, session: SESSION, snapshot: record, module: hello, params: { note: 'smoke' } })
   assert.equal(again.reused, true, '同一快照 + 同一参数 + 同一模块版本必须复用，不重复执行')
-  assert.equal(again.analysis_run_ref, outcome.analysis_run_ref)
+  assert.notEqual(again.analysis_run_ref, outcome.analysis_run_ref, '复用也会写一条带 reused_from 的记录（新 run id）')
 
   const runIndex = JSON.parse(await readFile(join(root, record.paths.dir, 'run.json'), 'utf8'))
-  assert.equal(runIndex.runs.length, 1, '复用不应追加新的 run 记录')
-  assert.equal(runIndex.runs[0].module_id, 'hello')
-  assert.match(runIndex.runs[0].run_fingerprint, /^[a-f0-9]{64}$/u)
+  assert.equal(runIndex.runs.length, 2, '一次执行 + 一次复用记录')
+  const [executed, reused] = runIndex.runs
+  assert.equal(executed.module_id, 'hello')
+  assert.equal(executed.status, 'completed')
+  assert.match(executed.run_fingerprint, /^[a-f0-9]{64}$/u)
+  assert.equal(reused.reused_from, executed.module_run_id, '复用记录必须指向被复用的 run')
+  assert.equal(reused.status, executed.status)
+  assert.equal(reused.result_ref, executed.result_ref, '复用不复制结果，只记指针')
 })
 
 test('模块结果不合契约：NaN 与未声明能力都被宿主拒绝', async (t) => {

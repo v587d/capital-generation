@@ -254,6 +254,7 @@ export type DatasetStoreErrorCode =
   | 'profile_dataset_mismatch'
   | 'workspace_path_invalid'
   | 'workspace_file_invalid'
+  | 'workspace_conflict'
 
 export class DatasetStoreError extends Error {
   readonly code: DatasetStoreErrorCode
@@ -825,6 +826,15 @@ export class WorkspaceDatasetStore {
     return text
   }
 
+  /** Absolute workspace path for a relative path; analysis snapshots resolve `inputs/` through this. */
+  async resolveWorkspacePath(input: { session: SessionLike; path: string; signal?: AbortSignal }): Promise<string> {
+    const root = this.readRoot(input.session)
+    if (!root || !this.fs) throw new DatasetStoreError('filesystem_unavailable', 'workspace filesystem is unavailable')
+    const relative = normalizeWorkspaceRelativePath(input.path)
+    const target = await this.resolveContained(relative, root, input.signal)
+    return target.displayPath
+  }
+
   /**
    * Host-internal raw-byte read (local PDF/images). maxBytes is mandatory and fails loudly; never
    * fall back to readText, which would corrupt binary data.
@@ -1015,6 +1025,11 @@ export class WorkspaceDatasetStore {
     const code = errorCodeOf(error)
     if (code === 'FS_SANDBOX_DENIED' || code === 'FS_PERMISSION_DENIED') {
       throw new DatasetStoreError('workspace_not_writable', `${action} denied by the DSH file sandbox (${code})`)
+    }
+    // createIfAbsent collisions are a different fact from a failed write: callers that need
+    // revision semantics (artifact revisions) decide whether it is a retry or a conflict.
+    if (code === 'FS_NOT_OBSERVED') {
+      throw new DatasetStoreError('workspace_conflict', `${action} failed: the target already exists (${code})`)
     }
     throw new DatasetStoreError('dataset_write_failed', `${action} failed${code ? ` (${code})` : ''}`)
   }

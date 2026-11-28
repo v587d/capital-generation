@@ -1,0 +1,51 @@
+{
+  "status": "blocked",
+  "metrics": {},
+  "data_gaps": [
+    "field_missing: 缺少基准行情 Dataset（benchmark_dataset_id）：没有基准就无法定义事件窗的异常收益，本次未做事件研究"
+  ],
+  "event_study": {
+    "method": "market_adjusted",
+    "methodology_version": "event-study/market-adjust-v1",
+    "sample_size": 0,
+    "requested_events": 1,
+    "excluded_events": 1,
+    "window": {
+      "before": 1,
+      "after": 2
+    },
+    "estimation_window": 120,
+    "estimation_observations": 0,
+    "benchmark": {
+      "dataset_id": null,
+      "source": "missing"
+    },
+    "calendar": {
+      "source": "price_axis"
+    },
+    "causal_strength": "descriptive",
+    "point_in_time": "ex_post",
+    "clustering": {
+      "event_days": 0,
+      "max_events_per_day": 0,
+      "clustered_days": 0
+    },
+    "multiple_testing": {
+      "comparisons": 1,
+      "correction": "none"
+    },
+    "audit": {
+      "status": "FAIL",
+      "reasons": [
+        "缺少基准行情 Dataset：无法计算异常收益"
+      ],
+      "evidence": [
+        "benchmark=missing"
+      ],
+      "uncovered_risks": [
+        "缺少基准：不能做任何事件窗的异常收益结论"
+      ]
+    }
+  },
+  "events": []
+}

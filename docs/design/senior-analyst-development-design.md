@@ -1,6 +1,6 @@
 # Capital Generation `senior_analyst` 开发设计文档
 
-**状态：**设计稿 v2（已按 2026-11-24 评审拍板修订），未实施
+**状态：**设计稿 v2（已按 2026-11-24 评审拍板修订），Phase 0–6 已实现；本文自 2026-11-28 起作为历史设计记录，研发基线见 [`data-calculation-conclusion-engineering-plan.md`](./data-calculation-conclusion-engineering-plan.md)
 **目标：**交付一个可用、可验证、可审计的 `senior_analyst`，首版不引入社区模块安装、公共 catalog 或任意第三方代码执行。
 **适用 Agent：**后续负责 preset、角色通信、分析运行时、Python 模块、Skill 与测试的研发 Agent。
 

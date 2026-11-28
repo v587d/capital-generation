@@ -19,6 +19,6 @@
     "currency": "CNY"
   },
   "data_gaps": [
-    "留存收益滚动未校验：2024-12-31 资产负债表没有 retained_earnings 列，无法核对留存收益滚动"
+    "field_missing: 留存收益滚动未校验：2024-12-31 资产负债表没有 retained_earnings 列，无法核对留存收益滚动"
   ]
 }

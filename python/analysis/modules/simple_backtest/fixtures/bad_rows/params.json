@@ -1,4 +1,5 @@
 {
   "rule": "price_above_sma",
-  "fast_window": 2
+  "fast_window": 2,
+  "robustness_enabled": false
 }

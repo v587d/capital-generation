@@ -100,7 +100,12 @@
 
 ```bash
 node scripts/analysis-eval-metrics.mjs --home "$PWD/.tmp-session/home-<label>" --cwd "$PWD/.tmp-session/<label>/ws"
+node scripts/audit-final-answers.mjs --home "$PWD/.tmp-session/home-<label>" --cwd "$PWD/.tmp-session/<label>/ws"
 ```
+
+`audit-final-answers` 复用宿主的 `numberTokens`，把最终答复里的数量 token 与
+`capital-analysis/runs/*/artifact.json` 的锚点/计算/claim 文本比对，报告“无来源数字率”；它只作趋势观察，
+不作发版门禁（E3）。
 
 `--cwd` 必须传绝对路径：DSH 用 cwd 的编码定位 session 目录，相对路径会找不到会话（脚本会以可见
 skip + 退出码 1 报出来，不会打印 0 指标）。

@@ -8,6 +8,6 @@
     "scenario_max": 200
   },
   "data_gaps": [
-    "基准目标值为 0：变化率（delta_pct）无定义，只给绝对值"
+    "field_missing: 基准目标值为 0：变化率（delta_pct）无定义，只给绝对值"
   ]
 }

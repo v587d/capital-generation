@@ -17,6 +17,11 @@ from __future__ import annotations
 
 import math
 
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import require_text as _text
+from lib.jsonio import fmt6 as _fmt6, pct as _pct, require_number, round_metric as _round
+
 MODULE_ID = "valuation_sensitivity"
 MODULE_VERSION = "1.0.0"
 OUTPUT_NAME = "dcf_sensitivity"
@@ -48,30 +53,8 @@ LIMITATIONS = [
 ]
 
 
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), VALUE_DECIMALS)
-    if rounded == 0:
-        return 0
-    return int(rounded) if float(rounded).is_integer() else rounded
-
-
 def _maybe(value):
     return None if value is None else _round(value)
-
-
-def _number(value, label):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise AnalysisInputError(f"{label} 必须是数字，实际是 {value!r}")
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        raise AnalysisInputError(f"{label} 必须是有限数字，实际是 {value!r}")
-    return number
 
 
 def _finite(value, label):
@@ -81,43 +64,25 @@ def _finite(value, label):
     return number
 
 
-def _fmt6(value):
-    """Six decimals with trailing zeros trimmed: the display shape of every rounded number."""
-    text = f"{_round(value):.6f}".rstrip("0").rstrip(".")
-    return text if text not in ("", "-0") else "0"
-
-
-def _pct(value):
-    return f"{value * 100:.2f}%"
-
-
-def _text(value, label):
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise AnalysisInputError(f"{label} 必须是非空字符串")
-    return value.strip()
-
-
 def _projections(params):
     raw = params.get("projections")
     if not isinstance(raw, list) or not raw:
         raise AnalysisInputError("projections 必须是非空数组：至少给出 1 期预测期自由现金流（模块不估计 FCF）")
     if len(raw) > MAX_PROJECTION_YEARS:
         raise AnalysisInputError(f"projections 最多 {MAX_PROJECTION_YEARS} 期，实际 {len(raw)} 期")
-    return [_number(item, f"projections[{index}]") for index, item in enumerate(raw)]
+    return [require_number(item, f"projections[{index}]") for index, item in enumerate(raw)]
 
 
 def _required_number(params, name, note):
     if params.get(name) is None:
         raise AnalysisInputError(f"{name} 缺失：{note}")
-    return _number(params.get(name), name)
+    return require_number(params.get(name), name)
 
 
 def _optional_number(params, name):
     if params.get(name) is None:
         return None
-    return _number(params.get(name), name)
+    return require_number(params.get(name), name)
 
 
 def _capm(params):
@@ -128,7 +93,7 @@ def _capm(params):
             f"未给 wacc，CAPM 推导缺少 {'、'.join(missing)}；"
             f"要么直接给 wacc，要么把 {' / '.join(CAPM_FIELDS)} 六个参数给全"
         )
-    values = {name: _number(params[name], f"CAPM {name}") for name in CAPM_FIELDS}
+    values = {name: require_number(params[name], f"CAPM {name}") for name in CAPM_FIELDS}
     if not 0.0 <= values["debt_weight"] <= 1.0:
         raise AnalysisInputError(f"CAPM debt_weight 必须在 0..1，实际是 {values['debt_weight']!r}")
     if not 0.0 <= values["tax_rate"] <= 1.0:
@@ -154,7 +119,7 @@ def _resolve_wacc(params):
     wacc_raw = params.get("wacc")
     capm_given = any(params.get(name) is not None for name in CAPM_FIELDS)
     if wacc_raw is not None:
-        return _number(wacc_raw, "wacc"), "param", None, capm_given
+        return require_number(wacc_raw, "wacc"), "param", None, capm_given
     wacc, capm = _capm(params)
     return wacc, "capm", capm, False
 
@@ -170,7 +135,7 @@ def _axis(params, key, *, floor, inclusive):
         raise AnalysisInputError(f"{key} 最多 {MAX_GRID_VALUES} 个值，实际 {len(raw)} 个")
     values = []
     for index, item in enumerate(raw):
-        value = _round(_number(item, f"{key}[{index}]"))
+        value = _round(require_number(item, f"{key}[{index}]"))
         if inclusive:
             if value < floor:
                 raise AnalysisInputError(f"{key} 里的值必须 ≥ {_fmt6(floor)}，实际是 {_fmt6(value)}")
@@ -273,10 +238,10 @@ def _grid(projections, wacc_axis, growth_axis, net_debt, minority_interest, shar
         for wacc in wacc_axis:
             value = None
             if wacc <= terminal_growth:
-                gaps.append(
+                gaps.append(gapvocab.field_missing(
                     f"敏感性网格格点无定义：wacc={_fmt6(wacc)} ≤ terminal_growth={_fmt6(terminal_growth)}，"
                     "Gordon 终值分母 ≤ 0，该格写 null"
-                )
+                ))
             else:
                 if net_debt is None or shares_outstanding is None:
                     # The bridge-level gap already explains why every cell is null here.
@@ -287,9 +252,9 @@ def _grid(projections, wacc_axis, growth_axis, net_debt, minority_interest, shar
                         equity = _equity_value(model, net_debt, minority_interest)
                         value = _finite(equity / shares_outstanding, "每股模型值")
                     except AnalysisInputError as error:
-                        gaps.append(
+                        gaps.append(gapvocab.field_missing(
                             f"敏感性网格格点无法计算：wacc={_fmt6(wacc)}、terminal_growth={_fmt6(terminal_growth)}：{error}"
-                        )
+                        ))
             cells.append({
                 "wacc": _round(wacc),
                 "terminal_growth": _round(terminal_growth),
@@ -314,28 +279,28 @@ def _sensitivity(wacc_axis, growth_axis, rows, center_wacc, center_growth, gaps)
     wacc_plus = growth_plus = None
     wacc_delta = growth_delta = None
     if center_column is None or center_row is None:
-        gaps.append(
+        gaps.append(gapvocab.field_missing(
             f"敏感性摘要未计算：网格里没有中心格（wacc={_fmt6(center_wacc)}、"
             f"terminal_growth={_fmt6(center_growth)}）"
-        )
+        ))
     else:
         center_value = rows[center_row][center_column]
         center["value_per_share"] = None if center_value is None else _round(center_value)
         wacc_column = _fit(wacc_axis, _round(center_wacc + DEFAULT_GRID_STEP))
         if wacc_column is None:
-            gaps.append(
+            gaps.append(gapvocab.field_missing(
                 f"敏感性摘要未计算：网格没有 wacc+1pp 标准点（wacc={_fmt6(center_wacc + DEFAULT_GRID_STEP)}），"
                 "wacc_1pp_value_per_share 写 null"
-            )
+            ))
         elif center_value is not None and rows[center_row][wacc_column] is not None:
             wacc_plus = _round(rows[center_row][wacc_column])
             wacc_delta = _round(rows[center_row][wacc_column] - center_value)
         growth_row = _fit(growth_axis, _round(center_growth + DEFAULT_GRID_STEP))
         if growth_row is None:
-            gaps.append(
+            gaps.append(gapvocab.field_missing(
                 f"敏感性摘要未计算：网格没有 g+1pp 标准点（g={_fmt6(center_growth + DEFAULT_GRID_STEP)}），"
                 "growth_1pp_value_per_share 写 null"
-            )
+            ))
         elif center_value is not None and rows[growth_row][center_column] is not None:
             growth_plus = _round(rows[growth_row][center_column])
             growth_delta = _round(rows[growth_row][center_column] - center_value)
@@ -416,16 +381,20 @@ def analyze(request: dict, context) -> dict:
     if equity_value is not None and shares_outstanding is not None:
         value_per_share = _finite(equity_value / shares_outstanding, "每股模型值")
     if net_debt is None:
-        gaps.append("net_debt 缺失：只算到企业价值，股权价值与每股模型值未计算（不按 0 处理）")
+        gaps.append(gapvocab.field_missing(
+            "net_debt 缺失：只算到企业价值，股权价值与每股模型值未计算（不按 0 处理）"
+        ))
     if shares_outstanding is None:
-        gaps.append("shares_outstanding 缺失：每股模型值与敏感性网格未计算（不猜股本）")
+        gaps.append(gapvocab.field_missing(
+            "shares_outstanding 缺失：每股模型值与敏感性网格未计算（不猜股本）"
+        ))
     terminal_share = None
     if enterprise_value > 0:
         terminal_share = model["terminal_present_value"] / enterprise_value
     else:
-        gaps.append(
+        gaps.append(gapvocab.field_missing(
             f"企业价值非正（{_fmt6(enterprise_value)}）：终值占比无定义，terminal_value_share 写 null"
-        )
+        ))
 
     cells, rows, null_cells = _grid(
         projections, wacc_axis, growth_axis, net_debt, minority_interest, shares_outstanding, mid_year, gaps
@@ -516,7 +485,7 @@ def analyze(request: dict, context) -> dict:
     summary += "这是给定假设下的模型值，不是目标价、不是预测。"
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

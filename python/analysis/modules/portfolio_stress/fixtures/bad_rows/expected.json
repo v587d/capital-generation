@@ -10,6 +10,6 @@
     "best_window_return": 0.04
   },
   "data_gaps": [
-    "Dataset ds_equity：跳过 3 行（时间无法解析、价格缺失或非正）：2024-04-02、2024-04-03、<缺失>"
+    "field_missing: Dataset ds_equity：跳过 3 行（时间无法解析、价格缺失或非正）：2024-04-02、2024-04-03、<缺失>"
   ]
 }

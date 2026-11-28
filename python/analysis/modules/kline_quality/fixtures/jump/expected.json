@@ -21,6 +21,6 @@
     "last_close": 158
   },
   "data_gaps": [
-    "相邻收盘涨跌幅超过阈值 50.00% 的 bar 1 行（最大 60.00%）：已标 suspect_jump，保留在清洗序列"
+    "assumption_missing: 相邻收盘涨跌幅超过阈值 50.00% 的 bar 1 行（最大 60.00%）：已标 suspect_jump，保留在清洗序列"
   ]
 }

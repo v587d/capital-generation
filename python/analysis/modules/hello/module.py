@@ -8,6 +8,8 @@ Protocol: `docs/dev/senior-analysis.md` §1.9. Do not add conclusions here; add 
 """
 from __future__ import annotations
 
+from lib.version import LIB_VERSION
+
 
 def analyze(request: dict, context) -> dict:
     datasets = []
@@ -38,6 +40,7 @@ def analyze(request: dict, context) -> dict:
         "status": "completed",
         "summary": "分析环境自检通过：模块协议、输入读取与结果回写均可用（本模块不产出结论）。",
         "metrics": {
+            "lib_version": LIB_VERSION,
             "dataset_count": len(datasets),
             "profile_count": len(profiles),
             "dataset_rows": sum(item["row_count"] for item in datasets),
@@ -47,6 +50,7 @@ def analyze(request: dict, context) -> dict:
         "methodology_log": [
             "读取 request.inputs 里声明的 Dataset 与 profile",
             "按 §8.5 的视图形状回显行数、列数与时间轴",
+            f"共享原语包版本 {LIB_VERSION}（打包完整性自检）",
             "回写结果，交由宿主校验",
         ],
         "sensitivity": {},

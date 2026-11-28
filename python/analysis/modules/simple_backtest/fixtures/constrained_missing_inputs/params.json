@@ -1,0 +1,6 @@
+{
+  "rule": "price_above_sma",
+  "fast_window": 2,
+  "simulation_mode": "constrained",
+  "robustness_enabled": false
+}

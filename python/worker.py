@@ -221,6 +221,11 @@ def analysis(
             log_line(message)
 
     try:
+        # The shared primitives live next to this worker, not next to the module (test fixtures and
+        # packaged modules must resolve the same `lib`).
+        analysis_root = Path(__file__).resolve().parent / "analysis"
+        if (analysis_root / "lib").is_dir() and str(analysis_root) not in sys.path:
+            sys.path.insert(0, str(analysis_root))
         request = json.loads((run_dir / "request.json").read_text(encoding="utf-8"))
         module_path = (module_dir / entrypoint).resolve()
         if not inside(module_dir, module_path) or not module_path.is_file():

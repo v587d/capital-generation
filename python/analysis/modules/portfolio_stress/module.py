@@ -14,7 +14,19 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime
+
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of
+from lib.frames import number as _number
+from lib.frames import require_text as _text
+from lib.jsonio import fmt6_fixed as _fmt6, pct as _pct
+from lib.jsonio import ratio as _ratio
+from lib.jsonio import require_number as _finite_number
+from lib.jsonio import round_metric as _round
+from lib.timeaxis import parse_time as _parse_time
+from lib.timeaxis import timezone_of as _timezone
 
 MODULE_ID = "portfolio_stress"
 MODULE_VERSION = "1.0.0"
@@ -43,49 +55,7 @@ LIMITATIONS = [
 
 PRICE_COLUMNS = ("close", "adj_close", "close_price", "price", "nav")
 TIME_COLUMNS = ("trade_date_ms", "date_ms", "period_end_ms", "datetime", "date", "trade_date", "time")
-ISO_DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    rounded = round(float(value), 6)
-    return 0.0 if rounded == 0 else rounded
-
-
-def _finite_number(value, label):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise AnalysisInputError(f"{label} 必须是数字，实际是 {value!r}")
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        raise AnalysisInputError(f"{label} 必须是有限数字，实际是 {value!r}")
-    return number
-
-
-def _number(row, name):
-    """A finite positive/negative price cell; `None` means "not usable" (the row is skipped)."""
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _text(value, label, *, required=False):
-    if value is None and not required:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise AnalysisInputError(f"{label} 必须是非空字符串")
-    return value.strip()
 
 
 def _day(value, label):
@@ -97,39 +67,6 @@ def _day(value, label):
     except ValueError as error:
         raise AnalysisInputError(f"{label} 不是合法日期：{value!r}") from error
     return text
-
-
-def _pct(value):
-    return f"{value * 100:.2f}%"
-
-
-def _ratio(value):
-    return f"{value:.4f}"
-
-
-def _fmt6(value):
-    return f"{value:.6f}"
-
-
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _timezone(name):
-    """IANA zone when the caller names one; UTC otherwise (the dataset tz is not authoritative)."""
-    if name is None:
-        return timezone.utc
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo(name)
-    except Exception as error:  # noqa: BLE001 - any load failure is a caller error
-        raise AnalysisInputError(f"timezone={name!r} 无法加载（需要 IANA 时区名，如 Asia/Shanghai）") from error
 
 
 def _time_column(view, dataset_id, override):
@@ -167,32 +104,6 @@ def _price_column(view, dataset_id, override):
         f"Dataset {dataset_id} 找不到价格列：需要 close / adj_close / close_price / price / nav 之一"
         "（或用 price_column 指明）"
     )
-
-
-def _parse_time(value, tz):
-    """Return `(sort_key, day_label)`; `None` when the value is not a usable time."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-        if number != number or number in (float("inf"), float("-inf")):
-            return None
-        try:
-            stamp = datetime.fromtimestamp(number / 1000.0, tz=tz)
-        except (OverflowError, OSError, ValueError):
-            return None
-        return number, stamp.strftime("%Y-%m-%d")
-    if isinstance(value, str):
-        match = ISO_DAY.match(value.strip())
-        if match is None:
-            return None
-        day = match.group(1)
-        try:
-            stamp = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-        return stamp.timestamp() * 1000.0, day
-    return None
 
 
 def _series(view, dataset_id, time_column, price_column, tz):
@@ -319,21 +230,25 @@ def _evaluate_window(window, positions, series_by_id):
             "return": None,
             "contribution": None,
         }
-        reason = None
+        reason, gap_of = None, None
         if not points:
-            reason = f"{dataset_id} 没有可用价格"
+            gap_of, reason = gapvocab.field_missing, f"{dataset_id} 没有可用价格"
         elif window["start"] < points[0]["day"]:
+            gap_of = gapvocab.period_conflict
             reason = f"{dataset_id} 起点 {window['start']} 早于序列覆盖（首日 {points[0]['day']}）"
         elif window["end"] > points[-1]["day"]:
+            gap_of = gapvocab.period_conflict
             reason = f"{dataset_id} 终点 {window['end']} 晚于序列覆盖（末日 {points[-1]['day']}）"
         else:
             inside = [point for point in points if window["start"] <= point["day"] <= window["end"]]
             if len(inside) < 2:
+                gap_of = gapvocab.sample_insufficient
                 reason = f"{dataset_id} 窗口内只有 {len(inside)} 个可用价格（至少 2 个才能算收益）"
             else:
                 first, last = inside[0], inside[-1]
                 exact = last["price"] / first["price"] - 1.0
                 if not math.isfinite(exact):
+                    gap_of = gapvocab.field_missing
                     reason = f"{dataset_id} 的区间收益不是有限数：检查价格量级"
                 else:
                     entry.update({
@@ -347,7 +262,7 @@ def _evaluate_window(window, positions, series_by_id):
                     })
                     weighted.append(position["weight"] * exact)
         if reason is not None:
-            reasons.append(reason)
+            reasons.append((gap_of, reason))
         rows.append(entry)
     if reasons:
         return rows, reasons, None, None
@@ -425,9 +340,9 @@ def analyze(request: dict, context) -> dict:
         points, dropped = _series(view, dataset_id, time_column, price_column, tz)
         series_by_id[dataset_id] = {"points": points}
         if dropped:
-            gaps.append(
+            gaps.append(gapvocab.field_missing(
                 f"Dataset {dataset_id}：跳过 {len(dropped)} 行（时间无法解析、价格缺失或非正）：{_sample(dropped)}"
-            )
+            ))
         coverage = None
         if points:
             coverage = {
@@ -455,13 +370,13 @@ def analyze(request: dict, context) -> dict:
     for window in windows:
         rows, reasons, portfolio_return, contribution_sum = _evaluate_window(window, positions, series_by_id)
         prefix = f"窗口 {window['name']}（{window['start']}..{window['end']}）"
-        for reason in reasons:
-            gaps.append(f"{prefix}：{reason}")
+        for gap_of, reason in reasons:
+            gaps.append(gap_of(f"{prefix}：{reason}"))
         if reasons:
-            gaps.append(
+            gaps.append(gapvocab.field_missing(
                 f"{prefix}：{len(reasons)}/{len(positions)} 个持仓缺区间收益，"
                 "组合收益未计算（不按剩余权重重归一化）"
-            )
+            ))
         window_rows.append({
             "name": window["name"],
             "start": window["start"],
@@ -509,7 +424,7 @@ def analyze(request: dict, context) -> dict:
         return _result(status, summary, metrics, methodology, limitations, gaps, [])
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

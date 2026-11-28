@@ -41,6 +41,10 @@ description: Use when freezing or reviewing the inputs of a Capital analysis —
 - `excerpt` 是摘要，不是全文；正文留在检索侧，快照不存大段文本。
 - refs 逐份校验：任意一份读不到、过期或不属于本会话，整次建快照失败并点名是哪一份——先修 ref，不要删掉它硬建。
 - 同一任务重跑要**重建**快照；旧快照不会因为主 Agent 补了新数据而更新。
+- **事件研究（`event_study`）的证据与输入**：每个事件一条 evidence，`published_at` 写公告实际发布时间（ISO 时间戳
+  带时区最好）；只有日期时可以研究，但模块会按下一交易日保守对齐并在缺口里点名。事件研究还需要标的行情、
+  基准行情（指数或可比序列）与交易日历（可选）；缺基准会直接 `blocked`。证据的 `title` 要能分辨事件类型，
+  首次披露/更正/实施分开列；`verification` 按实际来源填，媒体转述不能写成官方核实。
 
 ## 3. 读 profile 的纪律
 
@@ -104,8 +108,17 @@ description: Use when freezing or reviewing the inputs of a Capital analysis —
 - `technical_indicators`：同一价格序列 + 指标窗口（`sma_windows`/`ema_windows`/`rsi_period`/`macd_*`/
   `boll_*`/`atr_period`，至少给一组）；窗口不足的指标写缺口。指标是复盘条件，不是方向预测。
 - `simple_backtest`：价格序列 + `rule`（`sma_cross`/`price_above_sma`）+ `fast_window`（`sma_cross` 另给
-  `slow_window`）+ `fee_rate`；信号 t 根收盘、t+1 根收盘执行；样本内、参数由你给，不做寻优，结果不许
-  写成策略推荐。
+  `slow_window`）+ 成本参数（`commission_rate`/`min_commission`/`slippage_bps`，可选 `stamp_duty_rate`/
+  `transfer_fee_rate`）、`simulation_mode`（`auto`/`constrained`/`signal_replay`）、可选成交量列与
+  `calendar_dataset_id`；信号 t 根收盘、t+1 根收盘执行；样本内、参数由你给，不做寻优；结果带模拟等级与
+  审计，不许写成策略推荐。
+
+**事件证据**
+
+- `event_study`：标的行情 + 基准行情（必需）+ 交易日历（可选）+ 快照 evidence（每个事件一条，`published_at`
+  写发布时间）；`params` `evidence_ids`、`event_window_before`/`event_window_after`、`estimation_window`、
+  `benchmark_model`（`market_adjusted`/`market_model`）、`benchmark_dataset_id`、`timezone`。窗口必须先声明、
+  不事后挑选；缺基准或发布时间 → `blocked`，样本不足 → `partial`/`blocked`；输出带有效样本与因果强度，只描述。
 
 **横截面 / 组合**
 

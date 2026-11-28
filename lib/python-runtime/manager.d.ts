@@ -93,6 +93,14 @@ export declare class PythonRuntimeManager {
     verify(packs?: unknown): Promise<ProbeReport>;
     /** Base pack must be installed and intact; a missing runtime is a call-time failure, never a boot gate. */
     private resolveDataRuntime;
+    /**
+     * Interpreter identity for the analysis run fingerprint. Resolving here is deliberate: a run that
+     * reused a result computed under another pack would otherwise hide the pack change.
+     */
+    analysisRuntimeIdentity(): Promise<{
+        python_version: string;
+        packs: Record<string, string>;
+    }>;
     /** Quote a JSON value for a script's `input.json`: no `undefined`, no non-finite numbers. */
     private static serializeParams;
     /**

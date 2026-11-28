@@ -1,0 +1,41 @@
+{
+  "dataset_id": "ds_price",
+  "rows": [
+    {
+      "date": "2024-05-06",
+      "close": 20.0,
+      "adj_close": 20.0,
+      "volume": 10000
+    },
+    {
+      "date": "2024-05-07",
+      "close": 20.5,
+      "adj_close": 20.5,
+      "volume": 10000
+    },
+    {
+      "date": "2024-05-08",
+      "close": 20.8,
+      "adj_close": 20.8,
+      "volume": 10000
+    },
+    {
+      "date": "2024-05-09",
+      "close": 10.35,
+      "adj_close": 20.7,
+      "volume": 10000
+    },
+    {
+      "date": "2024-05-10",
+      "close": 10.5,
+      "adj_close": 21.0,
+      "volume": 10000
+    },
+    {
+      "date": "2024-05-13",
+      "close": 10.7,
+      "adj_close": 21.4,
+      "volume": 10000
+    }
+  ]
+}

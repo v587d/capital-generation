@@ -37,7 +37,7 @@ const anchor = (value, ref = 'ds_1', kind = 'dataset') => ({
 function claim(overrides = {}) {
   return {
     claim_id: 'claim_1',
-    type: 'observation',
+    type: 'inference',
     statement: '毛利率 18.23%，高于去年同期',
     evidence_refs: ['ev_1'],
     number_anchors: [anchor(0.1823), anchor(0.15)],
@@ -78,7 +78,7 @@ test('模块 registry：hello 与 financial_quality 显式登记，manifest 字�
   assert.deepEqual(modules.map((entry) => entry.manifest.id), ['hello', 'financial_quality', 'returns_risk', 'scenario_sensitivity',
     'statement_integrity', 'kline_quality', 'valuation_sensitivity',
     'comps_valuation', 'earnings_bridge',
-    'technical_indicators', 'simple_backtest', 'portfolio_stress'], 'registry 是静态白名单：新增模块必须改这里')
+    'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study'], 'registry 是静态白名单：新增模块必须改这里')
   for (const entry of modules) {
     // `roles` uses the semantic key, never the preset id.
     assert.equal(entry.manifest.roles.includes('senior_analyst'), true, `${entry.manifest.id} 的 roles 必须是语义键`)

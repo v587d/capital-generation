@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_1",
+  "kind": "filing",
+  "title": "只有日期的公告",
+  "source": "fixture://event-study",
+  "published_at": "2024-03-15",
+  "excerpt": "只有日期的公告（fixture 事件）",
+  "verification": "verified_official"
+}

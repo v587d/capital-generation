@@ -1,0 +1,101 @@
+{
+  "status": "completed",
+  "metrics": {
+    "event_count": 1,
+    "valid_sample_size": 1,
+    "excluded_events": 0,
+    "mean_car": -0.002654,
+    "median_car": -0.002654,
+    "std_car": null,
+    "min_car": -0.002654,
+    "max_car": -0.002654,
+    "positive_share": null,
+    "mean_ar_0": -0.000614,
+    "mean_pre_event_car": 0.001251,
+    "mean_window_return": 0.015829,
+    "mean_window_benchmark_return": 0.012401
+  },
+  "data_gaps": [],
+  "event_study": {
+    "method": "market_model",
+    "methodology_version": "event-study/market-model-v1",
+    "sample_size": 1,
+    "requested_events": 1,
+    "excluded_events": 0,
+    "window": {
+      "before": 1,
+      "after": 2
+    },
+    "estimation_window": 20,
+    "estimation_observations": 11,
+    "benchmark": {
+      "dataset_id": "ds_benchmark",
+      "source": "dataset"
+    },
+    "calendar": {
+      "source": "dataset"
+    },
+    "causal_strength": "descriptive",
+    "point_in_time": "ex_post",
+    "clustering": {
+      "event_days": 1,
+      "max_events_per_day": 1,
+      "clustered_days": 0
+    },
+    "multiple_testing": {
+      "comparisons": 1,
+      "correction": "none"
+    },
+    "audit": {
+      "status": "WARN",
+      "reasons": [
+        "ex_post 快照：事后研究，不是事件当时可得的判断",
+        "只有 1 个有效事件：只做描述性统计"
+      ],
+      "evidence": [
+        "alignment=intraday:2024-03-21->2024-03-21",
+        "window=-1..+2",
+        "benchmark=ds_benchmark",
+        "calendar=dataset"
+      ],
+      "uncovered_risks": [
+        "日频 bar 无法区分盘中：事件时点前后的分钟级反应不可识别",
+        "单窗口单模型未做多重检验校正：多窗口/多基准结论需另行披露",
+        "单事件只做描述性统计：不能外推到其它事件",
+        "ex_post 是事后研究：不是事件当时可得的判断"
+      ]
+    }
+  },
+  "events": [
+    {
+      "source_id": "ev_1",
+      "status": "included",
+      "event_day": "2024-03-21",
+      "car": -0.002654,
+      "pre_event_car": 0.001251,
+      "window_return": 0.015829,
+      "ar": [
+        {
+          "t": -1,
+          "day": "2024-03-20",
+          "ar": 0.001251
+        },
+        {
+          "t": 0,
+          "day": "2024-03-21",
+          "ar": -0.000614
+        },
+        {
+          "t": 1,
+          "day": "2024-03-22",
+          "ar": -0.000364
+        },
+        {
+          "t": 2,
+          "day": "2024-03-25",
+          "ar": -0.001676
+        }
+      ]
+    }
+  ]
+}

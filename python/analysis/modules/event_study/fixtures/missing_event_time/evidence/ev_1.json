@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_1",
+  "kind": "filing",
+  "title": "没有发布时间的公告",
+  "source": "fixture://event-study",
+  "published_at": null,
+  "excerpt": "缺发布时间（fixture）",
+  "verification": "verified_official"
+}

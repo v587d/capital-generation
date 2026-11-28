@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_1",
+  "kind": "filing",
+  "title": "周六发布会",
+  "source": "fixture://event-study",
+  "published_at": "2024-03-16T12:00:00+08:00",
+  "excerpt": "周六发布会（fixture 事件）",
+  "verification": "verified_official"
+}

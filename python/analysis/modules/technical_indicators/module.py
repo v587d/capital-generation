@@ -14,8 +14,19 @@ Protocol: `docs/dev/senior-analysis.md` §1.9.
 from __future__ import annotations
 
 import math
-import re
-from datetime import datetime, timezone
+
+from lib import frames as _frames
+from lib import gaps as gapvocab
+from lib.errors import AnalysisInputError
+from lib.frames import columns_of as _columns_of
+from lib.frames import number as _number
+from lib.frames import text as _text
+from lib.jsonio import round_or_none as _round
+from lib.prices import candidate as _candidate
+from lib.prices import price_column as _price_column
+from lib.timeaxis import parse_time as _parse_time
+from lib.timeaxis import time_column as _time_column
+from lib.timeaxis import timezone_of as _timezone
 
 MODULE_ID = "technical_indicators"
 MODULE_VERSION = "1.0.0"
@@ -43,32 +54,14 @@ LIMITATIONS = [
     "不构成投资建议，也不产生评级、目标价或收益承诺",
 ]
 
-PRICE_COLUMNS = ("close", "adj_close", "close_price", "price", "nav")
-TIME_COLUMNS = ("trade_date_ms", "date_ms", "period_end_ms", "datetime", "date", "trade_date", "time")
 OHLC_COLUMNS = ("high", "low")
-ISO_DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})")
-
-
-class AnalysisInputError(Exception):
-    """The input cannot be used at all; the host maps `analysis_code` to the stable protocol code."""
-
-    analysis_code = "analysis_input_invalid"
-
-
-def _round(value):
-    """Six decimals; `None` for a non-finite value so the JSON boundary never sees NaN/Infinity."""
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    rounded = round(number, 6)
-    return 0.0 if rounded == 0 else rounded
 
 
 def _publish(metrics, computed, gaps, key, label, value):
     """Publish one latest indicator value; a non-finite one is a gap, not a NaN."""
     rounded = _round(value)
     if rounded is None:
-        gaps.append(f"{label} 最新值不是有限数字（价格量级导致数值溢出）：未输出")
+        gaps.append(gapvocab.field_missing(f"{label} 最新值不是有限数字（价格量级导致数值溢出）：未输出"))
         return
     metrics[key] = rounded
     computed.append(key)
@@ -76,97 +69,6 @@ def _publish(metrics, computed, gaps, key, label, value):
 
 def _fmt4(value):
     return f"{value:.4f}"
-
-
-def _number(row, name):
-    if row is None:
-        return None
-    value = row.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return number
-
-
-def _columns_of(view):
-    columns = view.get("columns") or []
-    names = {item.get("name") for item in columns if isinstance(item, dict)}
-    for row in (view.get("rows") or [])[:1]:
-        if isinstance(row, dict):
-            names |= set(row)
-    return names
-
-
-def _text(value):
-    return value if isinstance(value, str) and value.strip() else None
-
-
-def _timezone(name):
-    """IANA zone when the caller names one; UTC otherwise (the dataset tz is not authoritative)."""
-    if name is None:
-        return timezone.utc
-    try:
-        from zoneinfo import ZoneInfo
-
-        return ZoneInfo(name)
-    except Exception as error:  # noqa: BLE001 - any load failure is a caller error
-        raise AnalysisInputError(f"timezone={name!r} 无法加载（需要 IANA 时区名，如 Asia/Shanghai）") from error
-
-
-def _time_column(view, override):
-    names = _columns_of(view)
-    if override is not None:
-        if override not in names:
-            raise AnalysisInputError(f"time_column={override} 不在 Dataset 的列里：可选 {sorted(names)}")
-        return override
-    axis = (view.get("time_axis") or {}).get("column")
-    if isinstance(axis, str) and axis in names:
-        return axis
-    for name in TIME_COLUMNS:
-        if name in names:
-            return name
-    raise AnalysisInputError(
-        "找不到时间列：需要 time_coverage 列，或 trade_date_ms / date_ms / period_end_ms / datetime / date / trade_date 之一"
-    )
-
-
-def _price_column(view, override):
-    names = _columns_of(view)
-    if override is not None:
-        if override not in names:
-            raise AnalysisInputError(f"price_column={override} 不在 Dataset 的列里：可选 {sorted(names)}")
-        return override
-    for name in PRICE_COLUMNS:
-        if name in names:
-            return name
-    raise AnalysisInputError(
-        "找不到价格列：需要 close / adj_close / close_price / price / nav 之一（或用 price_column 指明）"
-    )
-
-
-def _parse_time(value, tz):
-    """Return `(sort_key, day_label)`; `None` when the value is not a usable time."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-        if number != number or number in (float("inf"), float("-inf")):
-            return None
-        stamp = datetime.fromtimestamp(number / 1000.0, tz=tz)
-        return number, stamp.strftime("%Y-%m-%d")
-    if isinstance(value, str):
-        match = ISO_DAY.match(value.strip())
-        if match is None:
-            return None
-        day = match.group(1)
-        try:
-            stamp = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-        return stamp.timestamp() * 1000.0, day
-    return None
 
 
 def _series(view, dataset_id, price_column, time_column, tz):
@@ -409,7 +311,7 @@ def _indicators(points, groups, names):
                 "formula": f"SMA({window}) = 最近 {window} 个收盘价的算术平均",
             })
             if count < window:
-                gaps.append(_window_gap(f"SMA({window})", f"{window} 根收盘价", count))
+                gaps.append(gapvocab.sample_insufficient(_window_gap(f"SMA({window})", f"{window} 根收盘价", count)))
                 continue
             _publish(metrics, computed, gaps, key, f"SMA({window})", values[-1])
 
@@ -426,7 +328,7 @@ def _indicators(points, groups, names):
                 "formula": f"EMA({window}) = 前值 + 2/({window}+1)×(收盘 − 前值)，首值取前 {window} 个收盘价均值",
             })
             if count < window:
-                gaps.append(_window_gap(f"EMA({window})", f"{window} 根收盘价", count))
+                gaps.append(gapvocab.sample_insufficient(_window_gap(f"EMA({window})", f"{window} 根收盘价", count)))
                 continue
             _publish(metrics, computed, gaps, key, f"EMA({window})", values[-1])
 
@@ -446,7 +348,7 @@ def _indicators(points, groups, names):
             ),
         })
         if count < period + 1:
-            gaps.append(_window_gap(f"RSI({period})", f"{period + 1} 根（周期 + 1）", count))
+            gaps.append(gapvocab.sample_insufficient(_window_gap(f"RSI({period})", f"{period + 1} 根（周期 + 1）", count)))
         else:
             _publish(metrics, computed, gaps, key, f"RSI({period})", values[-1])
 
@@ -480,7 +382,7 @@ def _indicators(points, groups, names):
             },
         ])
         if count < slow + signal:
-            gaps.append(_window_gap(f"MACD({fast}/{slow}/{signal})", f"{slow + signal} 根（slow + signal）", count))
+            gaps.append(gapvocab.sample_insufficient(_window_gap(f"MACD({fast}/{slow}/{signal})", f"{slow + signal} 根（slow + signal）", count)))
         else:
             _publish(metrics, computed, gaps, "macd", "MACD", macd_values[-1])
             _publish(metrics, computed, gaps, "macd_signal", "MACD signal", signal_values[-1])
@@ -517,7 +419,7 @@ def _indicators(points, groups, names):
             },
         ])
         if count < period:
-            gaps.append(_window_gap(f"BOLL({period})", f"{period} 根收盘价", count))
+            gaps.append(gapvocab.sample_insufficient(_window_gap(f"BOLL({period})", f"{period} 根收盘价", count)))
         else:
             _publish(metrics, computed, gaps, "boll_upper", "BOLL 上轨", upper[-1])
             _publish(metrics, computed, gaps, "boll_middle", "BOLL 中轨", middle[-1])
@@ -541,15 +443,17 @@ def _indicators(points, groups, names):
         invalid = sum(1 for point in points if point["high"] is None or point["low"] is None)
         if missing:
             series_values[key] = [None] * count
-            gaps.append(
+            gaps.append(gapvocab.field_missing(
                 f"ATR({period}) 未计算：需要 high / low / close 三列，Dataset 缺 {'、'.join(missing)}（ATR 要用真实波幅）"
-            )
+            ))
         elif invalid:
             series_values[key] = [None] * count
-            gaps.append(f"ATR({period}) 未计算：有 {invalid} 行 high/low 不是有限数字（按缺口处理，不填默认值）")
+            gaps.append(gapvocab.field_missing(
+                f"ATR({period}) 未计算：有 {invalid} 行 high/low 不是有限数字（按缺口处理，不填默认值）"
+            ))
         elif count < period + 1:
             series_values[key] = [None] * count
-            gaps.append(_window_gap(f"ATR({period})", f"{period + 1} 根（周期 + 1）", count))
+            gaps.append(gapvocab.sample_insufficient(_window_gap(f"ATR({period})", f"{period + 1} 根（周期 + 1）", count)))
         else:
             values = _atr_series(points, period)
             series_values[key] = values
@@ -684,35 +588,12 @@ def _result(status, summary, metrics, methodology, limitations, gaps, outputs):
 
 
 def _read_views(request, context):
-    items = (request.get("inputs") or {}).get("datasets") or []
-    if not items:
-        raise AnalysisInputError("快照里没有任何 Dataset：先取价格序列再建快照")
-    views = {}
-    for item in items:
-        dataset_id = (item or {}).get("dataset_id")
-        if not isinstance(dataset_id, str) or not dataset_id:
-            raise AnalysisInputError("request.inputs.datasets 里有缺失 dataset_id 的条目")
-        views[dataset_id] = context.read_dataset(dataset_id)
-    for dataset_id, view in views.items():
-        if view.get("shape") != "rows":
-            raise AnalysisInputError(
-                f"Dataset {dataset_id} 是 {view.get('shape')} 型：technical_indicators 只吃表格价格序列（rows），"
-                "文档型输入请先走 profile 或证据"
-            )
-    return views
-
-
-def _candidate(views, price_override, time_override):
-    """Dataset ids that look like a price series (a time column plus a price column)."""
-    candidates = []
-    for dataset_id, view in sorted(views.items()):
-        try:
-            time_column = _time_column(view, time_override)
-            _price_column(view, price_override)
-        except AnalysisInputError:
-            continue
-        candidates.append((dataset_id, time_column))
-    return candidates
+    return _frames.read_views(
+        request,
+        context,
+        module_id=MODULE_ID,
+        empty_message="快照里没有任何 Dataset：先取价格序列再建快照",
+    )
 
 
 def analyze(request: dict, context) -> dict:
@@ -755,7 +636,7 @@ def analyze(request: dict, context) -> dict:
     names = _columns_of(price_view)
     metrics, series_values, metadata, gaps, computed = _indicators(points, groups, names)
     if dropped:
-        gaps.insert(0, _skipped_gap(price_column, dropped))
+        gaps.insert(0, gapvocab.field_missing(_skipped_gap(price_column, dropped)))
     _states(points, metrics, groups, series_values)
 
     methodology = [
@@ -821,7 +702,7 @@ def analyze(request: dict, context) -> dict:
         series_rows = series_rows[-MAX_SERIES_BARS:]
 
     payload = {
-        "protocol": "capital.analysis/v1",
+        "protocol": "capital.analysis/v2",
         "module_id": MODULE_ID,
         "module_version": MODULE_VERSION,
         "analysis_id": request.get("analysis_id"),

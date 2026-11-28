@@ -15,7 +15,7 @@
     "shares_outstanding": 100
   },
   "data_gaps": [
-    "敏感性网格格点无定义：wacc=0.03 ≤ terminal_growth=0.03，Gordon 终值分母 ≤ 0，该格写 null"
+    "field_missing: 敏感性网格格点无定义：wacc=0.03 ≤ terminal_growth=0.03，Gordon 终值分母 ≤ 0，该格写 null"
   ],
   "sensitivity": {
     "center": {

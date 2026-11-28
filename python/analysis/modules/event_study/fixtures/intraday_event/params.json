@@ -1,0 +1,5 @@
+{
+  "benchmark_dataset_id": "ds_benchmark",
+  "event_window_before": 1,
+  "event_window_after": 2
+}

@@ -1,0 +1,9 @@
+{
+  "source_id": "ev_2",
+  "kind": "filing",
+  "title": "周二盘前公告",
+  "source": "fixture://event-study",
+  "published_at": "2024-03-12T08:00:00+08:00",
+  "excerpt": "周二盘前公告（fixture 事件）",
+  "verification": "verified_official"
+}

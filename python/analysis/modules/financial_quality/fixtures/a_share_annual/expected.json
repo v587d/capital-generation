@@ -26,7 +26,7 @@
     "debt_ratio_delta": 0.0
   },
   "data_gaps": [
-    "current_ratio 未计算：2023-12-30 缺 total_current_liabilities",
-    "quick_ratio 未计算：2023-12-30 缺 inventory、total_current_liabilities"
+    "field_missing: current_ratio 未计算：2023-12-30 缺 total_current_liabilities",
+    "field_missing: quick_ratio 未计算：2023-12-30 缺 inventory、total_current_liabilities"
   ]
 }

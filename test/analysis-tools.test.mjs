@@ -205,7 +205,7 @@ const CALL = {
   evidence: [{ source_id: 'ev_annual_report', kind: 'filing', title: '2024 年年度报告', verification: 'verified_official' }],
 }
 
-function artifactFrom(snapshot) {
+function artifactFrom(snapshot, run) {
   return {
     analysis_id: snapshot.analysis_id,
     task_id: CALL.task_id,
@@ -216,7 +216,7 @@ function artifactFrom(snapshot) {
     thesis: '收入增长带动利润，现金转换说明利润有现金支撑；但净资产回报偏低，需要看下一期趋势。',
     support_claims: [{
       claim_id: 'claim_fq_quality',
-      type: 'observation',
+      type: 'inference',
       statement: '毛利率 18.00%，较上期提升',
       evidence_refs: [],
       number_anchors: [
@@ -229,7 +229,7 @@ function artifactFrom(snapshot) {
     }],
     counter_claims: [{
       claim_id: 'claim_fq_caveat',
-      type: 'observation',
+      type: 'inference',
       statement: '现金转换 1.5 倍中含营运资本变动，需核对',
       evidence_refs: [],
       number_anchors: [{ value: 1.5, unit: 'ratio', period: '2024-4', source: { kind: 'dataset', ref: 'ds_cashflow' }, precision: 6 }],
@@ -238,7 +238,7 @@ function artifactFrom(snapshot) {
     }],
     alternative_explanations: ['收入确认时点变化也可能抬高毛利率'],
     contradictions: [],
-    calculations: [{ calculation_id: 'calc_fq_roe', module_id: 'financial_quality', module_version: '1.0.0', metric: 'roe', value: 0.044444, unit: 'ratio' }],
+    calculations: [{ calculation_id: 'calc_fq_roe', analysis_run_ref: run.analysis_run_ref, metric_key: 'roe', unit: 'ratio' }],
     scenarios: [],
     invalidation_conditions: ['若下一期毛利率回落至本期以下且现金转换低于一倍，claim_fq_quality 与 calc_fq_roe 不再成立'],
     unresolved_gaps: [],
@@ -268,7 +268,7 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
   assert.deepEqual(listed.modules.map((item) => item.id), ['hello', 'financial_quality', 'returns_risk', 'scenario_sensitivity',
     'statement_integrity', 'kline_quality', 'valuation_sensitivity',
     'comps_valuation', 'earnings_bridge',
-    'technical_indicators', 'simple_backtest', 'portfolio_stress'])
+    'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study'])
   const described = await execute('describe_analysis_module', { module_id: 'financial_quality' })
   assert.equal(described.version, '1.0.0')
   assert.ok(described.input_schema.properties.period, 'describe 必须给出真实输入契约')
@@ -283,7 +283,7 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
   assert.equal(run.metrics.gross_margin, 0.18)
   assert.equal(run.reused, false)
 
-  const submitted = await execute('submit_analysis', artifactFrom(snapshot))
+  const submitted = await execute('submit_analysis', artifactFrom(snapshot, run))
   assert.equal(submitted.status, 'accepted')
   assert.equal(submitted.validation.status, 'pass')
 
@@ -291,16 +291,19 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
   const persisted = JSON.parse(await readFile(join(dir, 'artifact.json'), 'utf8'))
   assert.equal(persisted.status, 'completed')
   assert.equal(persisted.validation.status, 'pass')
+  assert.equal(persisted.calculations[0].value, run.metrics.roe, 'Calculation 的权威值来自 run 的 result.json，不是模型文本')
+  assert.equal(persisted.calculations[0].analysis_run_ref, run.analysis_run_ref)
+  assert.match(persisted.calculations[0].params_digest, /^[a-f0-9]{64}$/u, '物理上可回放到 run 的参数摘要')
   assert.ok(existsSync(join(dir, 'snapshot.json')), '审计要能读到快照引用与指纹')
   assert.ok(existsSync(join(dir, 'run.json')), '审计要能读到 run 索引与两层指纹')
   assert.equal(JSON.parse(await readFile(join(dir, 'run.json'), 'utf8')).runs[0].module_id, 'financial_quality')
 
   // Tier 2 warning: lands, but the artifact may not claim `completed` any more.
-  const downgraded = await execute('submit_analysis', artifactFrom(snapshot))
+  const downgraded = await execute('submit_analysis', artifactFrom(snapshot, run))
   assert.equal(downgraded.status, 'accepted')
   const warned = await execute('submit_analysis', {
-    ...artifactFrom(snapshot),
-    support_claims: [{ ...artifactFrom(snapshot).support_claims[0], confidence_basis: '' }],
+    ...artifactFrom(snapshot, run),
+    support_claims: [{ ...artifactFrom(snapshot, run).support_claims[0], confidence_basis: '' }],
   })
   assert.equal(warned.validation.status, 'warning')
   const downgradedArtifact = JSON.parse(await readFile(join(dir, 'artifact.json'), 'utf8'))
@@ -309,7 +312,7 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
 
   // Tier 1: a conclusion number with no anchor is rejected and must not overwrite the last good artifact.
   await assert.rejects(
-    () => execute('submit_analysis', { ...artifactFrom(snapshot), headline: '毛利率 31.4%' }),
+    () => execute('submit_analysis', { ...artifactFrom(snapshot, run), headline: '毛利率 31.4%' }),
     (error) => error.code === 'analysis_validation_failed' && /number_without_anchor/u.test(error.message),
   )
   assert.equal(JSON.parse(await readFile(join(dir, 'artifact.json'), 'utf8')).status, 'partial', '被拒的提交不得覆盖已落盘产物')
@@ -319,12 +322,12 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
     peer: 'data-junior', type: 'analysis_calculation_request', request_id: `peer_${index}`, answered: true,
   })
   await assert.rejects(
-    () => execute('submit_analysis', { ...artifactFrom(snapshot), peer_exchanges: [1, 2, 3, 4].map(peerExchange) }),
+    () => execute('submit_analysis', { ...artifactFrom(snapshot, run), peer_exchanges: [1, 2, 3, 4].map(peerExchange) }),
     (error) => error.code === 'analysis_peer_budget_exhausted' && /4 条.*超过 3 次预算/u.test(error.message),
   )
 
   // Artifact schema: an over-long claim list is a schema mismatch, not a silent truncation.
-  const tooManyClaims = { ...artifactFrom(snapshot), support_claims: Array.from({ length: 21 }, (_item, index) => ({ ...artifactFrom(snapshot).support_claims[0], claim_id: `claim_${index}` })) }
+  const tooManyClaims = { ...artifactFrom(snapshot, run), support_claims: Array.from({ length: 21 }, (_item, index) => ({ ...artifactFrom(snapshot, run).support_claims[0], claim_id: `claim_${index}` })) }
   await assert.rejects(
     () => execute('submit_analysis', tooManyClaims),
     (error) => error.code === 'analysis_validation_failed' && /超过 20 条上限/u.test(error.message),
@@ -332,13 +335,13 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
 
   // 体积超限：超过上限即拒，错误里点名是哪一段（上限由 schemas 模块单一维护）。
   const longClaim = (index) => ({
-    ...artifactFrom(snapshot).support_claims[0],
+    ...artifactFrom(snapshot, run).support_claims[0],
     claim_id: `claim_bulk_${index}`,
     statement: '毛'.repeat(600),
     number_anchors: [],
   })
   const oversized = {
-    ...artifactFrom(snapshot),
+    ...artifactFrom(snapshot, run),
     support_claims: Array.from({ length: 20 }, (_item, index) => longClaim(index)),
     counter_claims: Array.from({ length: 20 }, (_item, index) => longClaim(index)),
   }
