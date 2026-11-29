@@ -24,15 +24,37 @@ import {
   type JsonRecord,
 } from './tencent-public-core.js'
 
-const TICK_URL = 'https://stock.gtimg.cn/data/index.php'
+const TICK_URL = 'https://web.ifzq.gtimg.cn/appstock/app/dealinfo/getMingxiV2'
 const KLINE_MINUTES = new Set(['m1', 'm5', 'm15', 'm30', 'm60'])
 const KLINE_PERIODS = new Set(['day', 'week', 'month', 'm1', 'm5', 'm15', 'm30', 'm60'])
 const KLINE_SPAN_DAYS: Record<string, number> = { day: 700, week: 3650, month: 18250 }
-const MAX_TICK_PAGES = 300
+// Tencent serves the tick list from several copies that split/merge trades differently, so seq is only
+// comparable inside one batch. Page backwards from the newest print and splice copies only at a whole
+// second whose trades match byte for byte (upstream v3.10.5). Copies differ by 3-8 sequence numbers.
+const TICK_BATCH = 100
+const TICK_OVERLAP = 20
+const TICK_ANCHOR = 5
+const TICK_RETRIES = 5
+const TICK_MAX_CALLS = 400
 const TICK_SESSION_END = '15:00:59'
 
 type Params = Record<string, unknown>
 type FetchLike = typeof globalThis.fetch
+
+interface TickRow {
+  seq: number
+  time: string
+  price: number
+  change: number
+  volume: number
+  amount: number
+  side: 'B' | 'S' | 'M'
+}
+
+/** `step` is the source sequence delta to the previous row of the same copy; kept across splices to renumber. */
+interface StagedTick extends TickRow {
+  step: number
+}
 
 const quoteOutput = {
   type: 'array',
@@ -112,18 +134,18 @@ const ticksOutput = {
       items: {
         type: 'object',
         properties: {
-          time: { type: 'string' },
-          seq: { type: 'integer' },
+          time: { type: 'string', description: '北京时间 HH:MM:SS' },
+          seq: { type: 'integer', description: '本次调用从 0 起重新编的序号；腾讯各份明细的原始编号不可比（连续竞价缺号会失败，盘后缺号见 missing_seq）' },
           price: { type: 'number' },
-          change: { type: 'number' },
-          volume: { type: 'number' },
-          amount: { type: 'number' },
+          change: { type: 'number', description: '较上一笔的价差' },
+          volume: { type: 'number', description: '成交量，单位手（科创板也是手，与 tencent_kline 的 volume_unit 不同）' },
+          amount: { type: 'number', description: '成交额，单位元' },
           side: { enum: ['B', 'S', 'M'] },
         },
         additionalProperties: true,
       },
     },
-    missing_seq: { type: 'array', items: { type: 'integer' } },
+    missing_seq: { type: 'array', items: { type: 'integer' }, description: '盘后定价段跳过的序号（按本能力的 seq 编号）；末尾缺的从序号看不出来' },
   },
   required: ['date', 'code', 'tencent_symbol', 'rows', 'missing_seq'],
   additionalProperties: true,
@@ -381,54 +403,202 @@ function parseSnapshot(text: string, symbol: string): { date: string; clock: str
   return { date, clock: fields[30].slice(8), amount: requiredNumber(parts[2], 'amount') }
 }
 
+function tickTradeDate(value: unknown, symbol: string): string {
+  const text = String(value ?? '').trim()
+  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(text) ?? /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  if (!match) throw sourceError(`Tencent ticks ${symbol} returned an unreadable trade date ${JSON.stringify(value)}`, 'tencent_invalid_response')
+  const date = `${match[1]}-${match[2]}-${match[3]}`
+  const parsed = new Date(`${date}T00:00:00Z`)
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) throw sourceError(`Tencent ticks ${symbol} returned an invalid trade date ${JSON.stringify(value)}`, 'tencent_invalid_response')
+  return date
+}
+
+/** One page of the tick feed: up to 100 prints with source sequence <= cursor (newest page when cursor is null). */
+async function fetchTickBatch(symbol: string, cursor: number | null, signal: AbortSignal): Promise<{ day: string | null; rows: TickRow[] }> {
+  const url = new URL(TICK_URL)
+  url.searchParams.set('code', symbol)
+  url.searchParams.set('limit', String(TICK_BATCH))
+  url.searchParams.set('direction', '1')
+  if (cursor !== null) url.searchParams.set('id', String(cursor))
+  const text = await getText(url.toString(), signal)
+  let payload: unknown
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    throw sourceError(`Tencent ticks ${symbol} returned non-JSON, probably an error page`, 'tencent_invalid_response')
+  }
+  // `code` must be the integer 0: the source sends JSON false for bad requests and false would pass `== 0`.
+  if (!isRecord(payload) || payload.code !== 0 || !isRecord(payload.data)) throw sourceError(`Tencent ticks ${symbol} returned an unexpected payload`, 'tencent_invalid_response')
+  const data = payload.data
+  const items = data.data
+  if (!Array.isArray(items) || !items.every((item) => typeof item === 'string')) throw sourceError(`Tencent ticks ${symbol} data.data is not a string list`, 'tencent_invalid_response')
+  const rows: TickRow[] = []
+  for (const raw of [...items].reverse() as string[]) { // the endpoint lists the newest print first
+    const fields = raw.split('/')
+    if (fields.length !== 7 || !/^\d+$/.test(fields[0]) || !/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(fields[1]) || !['B', 'S', 'M'].includes(fields[6])) {
+      throw sourceError(`Tencent ticks ${symbol} row shape changed: ${JSON.stringify(raw).slice(0, 80)}`, 'tencent_invalid_response')
+    }
+    const seq = Number(fields[0])
+    if (!Number.isSafeInteger(seq)) throw sourceError(`Tencent ticks ${symbol} has an unusable sequence ${fields[0]}`, 'tencent_invalid_response')
+    rows.push({
+      seq,
+      time: fields[1],
+      price: requiredNumber(fields[2], 'price'),
+      change: requiredNumber(fields[3], 'change'),
+      volume: requiredNumber(fields[4], 'volume'),
+      amount: requiredNumber(fields[5], 'amount'),
+      side: fields[6] as TickRow['side'],
+    })
+  }
+  for (let index = 1; index < rows.length; index += 1) {
+    if (rows[index].seq <= rows[index - 1].seq || rows[index].time < rows[index - 1].time) {
+      throw sourceError(`Tencent ticks ${symbol} batch has sequence or time going backwards`, 'tencent_invalid_response')
+    }
+  }
+  if (cursor !== null && rows.length > 0 && rows[rows.length - 1].seq > cursor) {
+    throw sourceError(`Tencent ticks ${symbol} asked for sequences up to ${cursor} but got ${rows[rows.length - 1].seq}; the interface may have changed`, 'tencent_invalid_response')
+  }
+  return { day: rows.length === 0 ? null : tickTradeDate(data.date, symbol), rows }
+}
+
+function stageTicks(rows: TickRow[]): StagedTick[] {
+  return rows.map((row, index) => ({ ...row, step: index === 0 ? 1 : row.seq - rows[index - 1].seq }))
+}
+
+/** First whole-second boundary in a batch: index of the first print of a later second, or null if all prints share one second. */
+function tickBoundary(rows: readonly TickRow[]): number | null {
+  for (let index = 1; index < rows.length; index += 1) if (rows[index].time > rows[index - 1].time) return index
+  return null
+}
+
+/** End of the join anchor, exclusive: from the boundary, at least TICK_ANCHOR prints and cut at the next whole second. */
+function tickAnchorEnd(rows: readonly TickRow[], boundary: number): number | null {
+  for (let index = boundary + TICK_ANCHOR; index < rows.length; index += 1) if (rows[index].time > rows[index - 1].time) return index
+  return null
+}
+
+function tickTradeKey(row: TickRow): string {
+  return `${row.time}/${row.price}/${row.change}/${row.volume}/${row.amount}/${row.side}`
+}
+
+interface TickJunction {
+  boundary: number
+  start: number
+  count: number
+}
+
+/**
+ * How an older batch joins in front of `rows`: result is `batch.slice(0, start + count)` followed by
+ * `rows.slice(boundary + count)`. Joins only at a whole second whose prints are complete on both copies
+ * and identical outside seq; the batch must also carry a later second, so that second is complete too.
+ * Copies only split one print into adjacent seconds (#66), never inside a shared whole second.
+ */
+function tickJunction(rows: readonly TickRow[], batch: readonly TickRow[]): TickJunction | null {
+  const boundary = tickBoundary(rows)
+  if (boundary === null) return null
+  const end = tickAnchorEnd(rows, boundary)
+  if (end === null) return null
+  const count = end - boundary
+  const start = batch.findIndex((row) => row.time >= rows[boundary].time)
+  if (start <= 0 || batch.length <= start + count) return null
+  if (batch[start + count].time <= rows[end - 1].time) return null
+  for (let offset = 0; offset < count; offset += 1) {
+    if (tickTradeKey(batch[start + offset]) !== tickTradeKey(rows[boundary + offset])) return null
+  }
+  return { boundary, start, count }
+}
+
+/** Walk the copies from the newest print back to source sequence 0 and renumber the joined list from 0. */
+async function fetchTickDay(symbol: string, signal: AbortSignal): Promise<{ day: string | null; rows: Array<StagedTick & { gap: number }> }> {
+  const first = await fetchTickBatch(symbol, null, signal)
+  const day = first.day
+  let rows: StagedTick[] = stageTicks(first.rows)
+  let edge = rows.length
+  let edgeSeq: number | null = null
+  let calls = 1
+  while (rows.length > 0 && rows[0].seq > 0) {
+    const boundary = tickBoundary(rows)
+    const end = boundary === null ? null : tickAnchorEnd(rows, boundary)
+    if (end === null) {
+      throw sourceError(`Tencent ticks ${symbol} earliest row (${rows[0].time}) has sequence ${rows[0].seq}, not 0, and the rows behind it cannot form a whole-second anchor of ${TICK_ANCHOR}+ prints`, 'tencent_incomplete')
+    }
+    // Ask for the anchor's next print plus TICK_OVERLAP numbers in the newest copy's numbering, so a copy
+    // whose sequence is a few numbers off still returns the anchor (and any post-close sequence gap is covered).
+    const cursor = (end === edge ? (edgeSeq ?? rows[end].seq) : rows[end].seq) + TICK_OVERLAP
+    let sawEarlier = false
+    let junction: TickJunction | null = null
+    let batch: TickRow[] = []
+    for (let attempt = 0; attempt <= TICK_RETRIES; attempt += 1) {
+      if (calls >= TICK_MAX_CALLS) throw sourceError(`Tencent ticks ${symbol} still incomplete after ${TICK_MAX_CALLS} requests; the interface may have changed`, 'tencent_incomplete')
+      const fetched = await fetchTickBatch(symbol, cursor, signal)
+      calls += 1
+      if (fetched.rows.length > 0 && fetched.day !== day) throw sourceError(`Tencent ticks ${symbol} crossed trading day ${day} -> ${fetched.day} during fetch`, 'tencent_incomplete')
+      batch = fetched.rows
+      const earliest = batch[0]
+      // A copy that restarts at 0 counts as earlier only when it shares the earliest second (auction prints).
+      const earlier = earliest !== undefined && (earliest.time < rows[0].time || (earliest.seq === 0 && earliest.time === rows[0].time))
+      sawEarlier = sawEarlier || earlier
+      junction = earlier ? tickJunction(rows, batch) : null
+      if (junction !== null) break
+    }
+    if (junction === null) {
+      if (!sawEarlier) throw sourceError(`Tencent ticks ${symbol} earliest row (${rows[0].time}) has sequence ${rows[0].seq}, not 0, and retries returned no earlier print: the copy is missing its start, retry later`, 'tencent_incomplete')
+      throw sourceError(`Tencent ticks ${symbol} cannot join any copy older than ${rows[0].time} (the copies differ in that segment), retry later`, 'tencent_incomplete')
+    }
+    const joined: TickJunction = junction
+    const newer = stageTicks(batch.slice(0, joined.start + joined.count))
+    // The first row of the older tail keeps its step: its predecessor is the same print as the anchor's last row.
+    edge = joined.start + joined.count
+    edgeSeq = batch[edge].seq
+    rows = newer.concat(rows.slice(joined.boundary + joined.count))
+  }
+  const renumbered: Array<StagedTick & { gap: number }> = []
+  for (let index = 0; index < rows.length; index += 1) {
+    const step = index === 0 ? 1 : rows[index].step
+    const seq = index === 0 ? 0 : renumbered[index - 1].seq + step
+    renumbered.push({ ...rows[index], seq, gap: step - 1 })
+  }
+  return { day, rows: renumbered }
+}
+
 async function executeTicks(params: Params, signal: AbortSignal): Promise<{ data: JsonRecord; schema: object }> {
   const code = requireTencentSecurity(parseSecurityCode(params.code, 'code'), 'code')
   if (isLikelyIndex(code)) throw new Error(`parameter code ${code.canonical} is an index; Tencent ticks require a stock or ETF`)
   const symbol = code.tencentSymbol
   const before = parseSnapshot(await getText(`${QUOTE_URL}${symbol}`, signal, 'gbk'), symbol)
   if (before.amount === 0) throw new Error(`${symbol} has no turnover for ${before.date}`)
-  const rows: JsonRecord[] = []
+  const { day, rows } = await fetchTickDay(symbol, signal)
+  if (rows.length === 0) throw new Error(`${symbol} returned no tick rows`)
+  if (day !== before.date) throw sourceError(`Tencent ticks ${symbol} trade date ${day} does not match quote snapshot ${before.date}`, 'tencent_incomplete')
   const missingSeq: number[] = []
-  for (let page = 0; page < MAX_TICK_PAGES; page += 1) {
-    const url = new URL(TICK_URL)
-    url.searchParams.set('appn', 'detail')
-    url.searchParams.set('action', 'data')
-    url.searchParams.set('c', symbol)
-    url.searchParams.set('p', String(page))
-    const text = (await getText(url.toString(), signal, 'gbk')).trim()
-    if (!text) break
-    const match = new RegExp(`^v_detail_data_${symbol}=\\[(\\d+),"([^"]*)"\\];?$`).exec(text)
-    if (!match || Number(match[1]) !== page) throw sourceError(`Tencent ticks ${symbol} page ${page} shape changed`, 'tencent_invalid_response')
-    if (!match[2]) break
-    for (const raw of match[2].split('|')) {
-      const fields = raw.split('/')
-      if (fields.length !== 7 || !/^\d{2}:\d{2}:\d{2}$/.test(fields[1]) || !['B', 'S', 'M'].includes(fields[6])) throw sourceError(`Tencent ticks ${symbol} page ${page} row shape changed`, 'tencent_invalid_response')
-      const row = {
-        time: fields[1],
-        seq: integer(Number(fields[0]), 'source seq', 0, Number.MAX_SAFE_INTEGER),
-        price: requiredNumber(fields[2], 'price'),
-        change: requiredNumber(fields[3], 'change'),
-        volume: requiredNumber(fields[4], 'volume'),
-        amount: requiredNumber(fields[5], 'amount'),
-        side: fields[6],
-      }
-      const expected = rows.length === 0 ? 0 : Number(rows[rows.length - 1].seq) + 1
-      // Sequence is authoritative: upstream can correct one timestamp backwards without reordering ticks.
-      if (row.seq < expected) throw sourceError(`Tencent ticks ${symbol} sequence moved backwards`, 'tencent_invalid_response')
-      if (row.seq > expected) {
-        if (row.time <= TICK_SESSION_END) throw sourceError(`Tencent ticks ${symbol} has missing continuous-session sequence ${expected}-${row.seq - 1}`, 'tencent_incomplete')
-        for (let seq = expected; seq < row.seq; seq += 1) missingSeq.push(seq)
-      }
-      rows.push(row)
+  for (let index = 1; index < rows.length; index += 1) {
+    if (rows[index].time < rows[index - 1].time) throw sourceError(`Tencent ticks ${symbol} time moved backwards at sequence ${rows[index].seq}`, 'tencent_invalid_response')
+    if (rows[index].gap > 0) {
+      if (rows[index].time <= TICK_SESSION_END) throw sourceError(`Tencent ticks ${symbol} has missing continuous-session sequence ${rows[index - 1].seq + 1}-${rows[index].seq - 1}`, 'tencent_incomplete')
+      for (let seq = rows[index - 1].seq + 1; seq < rows[index].seq; seq += 1) missingSeq.push(seq)
     }
   }
-  if (rows.length === 0) throw new Error(`${symbol} returned no tick rows`)
   const after = parseSnapshot(await getText(`${QUOTE_URL}${symbol}`, signal, 'gbk'), symbol)
   if (after.date !== before.date) throw sourceError(`Tencent ticks crossed trading day ${before.date} -> ${after.date}`, 'tencent_incomplete')
-  const continuousAmount = rows.filter((row) => String(row.time) <= TICK_SESSION_END).reduce((sum, row) => sum + Number(row.amount), 0)
-  if (after.date === todayShanghai() && after.clock >= '150000' && after.amount === before.amount && Math.abs(continuousAmount - before.amount) > before.amount * 0.001 + 1000) throw sourceError(`Tencent ticks ${symbol} amount ${continuousAmount} does not match quote ${before.amount}`, 'tencent_incomplete')
+  const sessionAmounts = rows.filter((row) => String(row.time) <= TICK_SESSION_END).map((row) => Number(row.amount))
+  const continuousAmount = sessionAmounts.reduce((sum, amount) => sum + amount, 0)
+  // Per-print amounts are rounded to yuan, so the slack is at most one yuan per print; a tiny turnover keeps
+  // the old 0.1% + 1000 yuan floor. A wrongly spliced print or two usually blows past this, unlike 0.1%.
+  // Only a closed day's snapshot can witness the joined prints: a past snapshot day is over, today needs 15:00+.
+  // Restricting this to "today" let an incomplete copy pass silently for every previous trading day.
+  const closed = after.date !== todayShanghai() || after.clock >= '150000'
+  const tolerance = Math.min(sessionAmounts.length + 1, before.amount * 0.001 + 1000)
+  if (closed && after.amount === before.amount && Math.abs(continuousAmount - before.amount) > tolerance) {
+    throw sourceError(`Tencent ticks ${symbol} amount ${continuousAmount} does not match quote ${before.amount}`, 'tencent_incomplete')
+  }
   return {
-    data: { date: before.date, code: code.canonical, tencent_symbol: symbol, rows, missing_seq: missingSeq },
+    data: {
+      date: before.date,
+      code: code.canonical,
+      tencent_symbol: symbol,
+      rows: rows.map((row) => ({ time: row.time, seq: row.seq, price: row.price, change: row.change, volume: row.volume, amount: row.amount, side: row.side })),
+      missing_seq: missingSeq,
+    },
     schema: ticksOutput,
   }
 }
@@ -1015,7 +1185,7 @@ export function createTencentSources(): DataSource[] {
       capability: 'tencent_ticks',
       name: 'get_tencent_ticks',
       summary: '腾讯最近交易日分笔成交明细',
-      description: '获取单只 SH/SZ 股票或 ETF 最近一个交易日的腾讯分笔成交。不是 Level-2 逐笔委托；约 3 秒一笔，volume 单位为手、amount 单位为元，side 为 B/S/M。只有最近交易日，不支持历史、BJ 或指数。收盘后会将连续竞价段成交额与腾讯行情快照核对；缺失的盘后序号写入 missing_seq，连续竞价缺号或成交额不一致会失败。',
+      description: '获取单只 SH/SZ 股票或 ETF 最近一个交易日的腾讯分笔成交。不是 Level-2 逐笔委托；约 3 秒一笔，volume 单位为手（科创板也是手，与 tencent_kline 按股/手分两套不同）、amount 单位为元，side 为 B/S/M。只有最近交易日，不支持历史、BJ 或指数。⛔ **seq 是本次调用从 0 起重新编的号**：腾讯后台的当日明细有多份、分笔略有不同（同一时刻有时一笔、有时拆成两笔），本能力从最新一笔往前翻、只在整秒分界处按内容拼接，所以同一交易日两次调用的笔数可能差几笔，不要把 seq 当交易所原始序号。明细自带的交易日与行情快照不一致会失败（开盘前腾讯可能还给着上一交易日）。收盘后（快照日期是上海当天且已收盘）会把连续竞价段成交额与腾讯行情快照核对，容差是「笔数 + 1」元（成交额很小时用 0.1% + 1000 元，取小的）；连续竞价缺号或成交额对不上会失败；盘后定价段跳过的序号写入 missing_seq，末尾缺的从序号上看不出。',
       inputSchema: { type: 'object', properties: { code: { type: 'string', description: '单只股票或 ETF 完整代码，如 000001.SZ 或 510300.SH' } }, required: ['code'], additionalProperties: false },
       outputSchema: ticksOutput,
       paginated: false,

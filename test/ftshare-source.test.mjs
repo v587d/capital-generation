@@ -1351,9 +1351,9 @@ test('SHIBOR / HIBOR 的参数面：日期必填、方向拦下、没有的座�
   }
 })
 
-test('财经日历：秒转毫秒 + 北京时刻，importance 归一整数、空串归一 null、读数保持文本', async () => {
+test('财经日历：秒转毫秒 + 北京时刻，importance 收下没评级的 0、空串归一 null、读数保持文本', async () => {
   const source = sourceFor('ftshare_financial_calendar')
-  await withFetch(async () => jsonResponse(paged([CALENDAR_EARNINGS_ROW, CALENDAR_MACRO_ROW], { total: 113 })), async (calls) => {
+  await withFetch(async () => jsonResponse(paged([CALENDAR_EARNINGS_ROW, CALENDAR_MACRO_ROW, { ...CALENDAR_MACRO_ROW, event: '小鹏汽车Q3财报与电话会', importance: '0' }], { total: 114 })), async (calls) => {
     const result = await source.execute(request('ftshare_financial_calendar', { start_date: '2026-10-15', end_date: '2026-10-17', size: 500 }), new AbortController().signal)
     assert.match(calls[0].url, new RegExp(`^${BASE}/api/v1/market/data/finance/financial-calendar/wallstreetcn\\?`))
     assert.match(calls[0].url, /start_date=20261015(&|$)/)
@@ -1373,7 +1373,8 @@ test('财经日历：秒转毫秒 + 北京时刻，importance 归一整数、空
       importance: 3, actual_value: '19.9', forecast_value: '20', previous_value: '19.7', link: 'https://wallstreetcn.com/calendar/US121055/overview',
     })
     assert.equal(typeof result.data.item[1].actual_value, 'string', '⛔ 单位随事件本身变（万人 / % / 点…），本层不转数值也不换算')
-    assert.deepEqual(result.data.pagination, { page: 1, size: 2, pages: 1, total: 113 })
+    assert.equal(result.data.item[2].importance, 0, '见闻没评级的条目给 "0"：原样收下，不映射成 null 也不过滤（上游 v3.10.5 #66）')
+    assert.deepEqual(result.data.pagination, { page: 1, size: 3, pages: 1, total: 114 })
   })
   await withFetch(async () => jsonResponse(nullEnvelope()), async () => {
     const result = await source.execute(request('ftshare_financial_calendar', { start_date: '2023-01-09', end_date: '2023-01-09' }), new AbortController().signal)
