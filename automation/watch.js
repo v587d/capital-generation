@@ -294,9 +294,13 @@ export function createTodoWatchService(options) {
     const existingById = new Map(existing.map((record) => [record.todoId, record]))
     const openIds = new Set()
     for (const item of todos) {
+      // The board folds several wordings of one ask into a row; its live watch may belong to a
+      // sibling version, so adopt that record instead of letting it expire and starting a twin.
       const existingWatch = existingById.get(item.id)
+        ?? (typeof item.watchSourceId === 'string' ? existingById.get(item.watchSourceId) : undefined)
       if (!watchable(item, now(), today, existingWatch)) continue
       openIds.add(item.id)
+      if (existingWatch !== undefined) openIds.add(existingWatch.todoId)
       const next = buildWatch(existingWatch, item, at, today, ackById.get(item.id))
       if (next !== undefined) await store.putTodoWatch(next)
     }

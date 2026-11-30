@@ -68,7 +68,10 @@ docs/design/*
 # 自选股分时的四条上游实测（覆盖矩阵、三处截断/时区口径、不可用市场）只在这份里有，实现按它落地就必须能对照它。
 !docs/design/watchlist-intraday-v0.1.md
 # TODO 决策记忆的行为规则、抑制窗口与回滚边界只在这份里有；改动 automation/brief.js 前按它落地。
+# （v0.1 是过程稿，已被 v0.2 取代，留档只为对照。）
 !docs/design/automation-todo-memory-v0.1.md
+# TODO 去重与两轴筛选（时段 × 状态）、行内倒计时的实现依据：身份阈值、决定窗口、生成侧兜底与回滚边界只在这份里有。
+!docs/design/automation-todo-dedupe-v0.2.md
 # 高级分析师的执行契约（身份四层、直连邻接表、模块协议、校验分级）只在这份里有，
 # docs/dev/senior-analysis.md 与后续 Phase 都指向它；v1 留档是为了让取代关系能对照，不删。
 !docs/design/data-analyst-architecture.md

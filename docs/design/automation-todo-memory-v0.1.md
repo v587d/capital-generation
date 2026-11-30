@@ -1,6 +1,7 @@
 # CapGen 投研自动化「TODO 决策记忆」设计方案（v0.1）
 
-> 状态：设计稿（2026-11-17），未实现。
+> 状态：设计稿（2026-11-17），未实现，已被 `automation-todo-dedupe-v0.2.md` 取代；本文只保留
+> 设计过程与当时的取证数据。
 > 入口：`automation/brief.js`（生成侧）、`automation/board.js`（决定记忆的读取侧）。
 > 关联：`docs/design/automation-board-v0.2.md`（TODO 模块现状）、`docs/dev/automation.md`（存储与运行时事实）。
 > 本文只定行为与边界，不改代码；实现前先确认 §11 的待拍板项。

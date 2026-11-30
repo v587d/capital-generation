@@ -52,6 +52,8 @@
     "settings.js",
     "redact.js",
     "task-icons.js",
+    "todo-view.js",
+    "todo-identity.js",
     "client.js",
     "package.json",
     "TABLER-ICONS-LICENSE"

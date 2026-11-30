@@ -38,6 +38,16 @@ export const MAX_NOTIFICATIONS_PER_PROFILE = 200
 export const MAX_TODO_ACKS_PER_PROFILE = 500
 export const MAX_TODO_WATCHES_PER_PROFILE = 600
 export const MAX_ASKS_PER_PROFILE = 400
+
+// A settled ask stays settled for a while: the board hides later wordings of it instead of
+// asking the same question again tomorrow. Material changes (new numbers, dates, thresholds)
+// win over the window and bring the ask back (see todo-identity.js).
+export const TODO_DECISION_CONFIRMED_DAYS = 45
+export const TODO_DECISION_DEFERRED_DAYS = 90
+// What the brief editor is allowed to remember; wider than the hard window is useless because
+// the read side already hides those rows.
+export const TODO_DECISION_MEMORY_DAYS = 90
+export const TODO_DECISION_MEMORY_MAX = 40
 export const MAX_ASK_QUESTION_CHARS = 500
 export const MAX_ASK_PREVIEW_CHARS = 160
 export const MAX_ASK_ANSWER_CHARS = 20_000

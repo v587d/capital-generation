@@ -2,10 +2,18 @@
  * Read-time projections for the board. A brief is the only durable board record; TODO, stock
  * radar and data-health rows are merged from briefs here so the three views cannot drift apart.
  */
+import {
+  TODO_DECISION_CONFIRMED_DAYS,
+  TODO_DECISION_DEFERRED_DAYS,
+  TODO_DECISION_MEMORY_DAYS,
+} from './defaults.js'
 import { TaskCategorySchema, isValidTimeZone } from './schema.js'
 import { taskIconId } from './task-icons.js'
 import { addDays, localPartsAt } from './time.js'
+import { asksMatch, stockSymbolKey } from './todo-identity.js'
 import { isUsSymbol } from './watch.js'
+
+export { stockSymbolKey }
 
 const DAY_VALUES = new Set(['7', '14', '30', 'all'])
 const DEFAULT_DAYS = '14'
@@ -26,40 +34,6 @@ const KIND_RANK = { confirm: 0, verify: 1, track: 2 }
 const WATCH_RANK = { triggered: 0, needs_human: 1, watching: 2, expired: 3, resolved: 4 }
 const GAP_RANK = { capability: 0, conflict: 1, quality: 2, transient: 3 }
 const ROLE_RANK = { holding: 0, risk: 1, event: 2, watch: 3, other: 4 }
-const A_SHARE_MARKETS = new Set(['SH', 'SZ', 'BJ'])
-const US_MARKETS = new Set(['O', 'OQ', 'N', 'US', 'NYSE', 'NASDAQ'])
-
-function inferredMarket(code) {
-  if (/^\d{6}$/.test(code)) {
-    if (code.startsWith('6')) return 'SH'
-    if (code.startsWith('4') || code.startsWith('8')) return 'BJ'
-    return 'SZ'
-  }
-  if (/^\d{5}$/.test(code)) return 'HK'
-  return undefined
-}
-
-/**
- * Merge the same instrument written with and without an exchange suffix. A bare six-digit A-share
- * code can infer its market from the code pattern; explicit suffixes still win, so an index such as
- * `000001.SS` does not collapse into Shenzhen's `000001`.
- */
-export function stockSymbolKey(value) {
-  const raw = String(value ?? '').trim().toUpperCase()
-  if (raw.length === 0) return raw
-  const match = /^([A-Z0-9]+)\.([A-Z]+)$/.exec(raw)
-  if (match === null) {
-    const market = inferredMarket(raw)
-    return market === undefined ? raw : `${raw}.${market}`
-  }
-  const [, base, suffix] = match
-  if (/^\d{6}$/.test(base) && (suffix === 'SS' || A_SHARE_MARKETS.has(suffix))) {
-    return `${base}.${suffix === 'SS' ? 'SH' : suffix}`
-  }
-  if (/^\d{1,5}$/.test(base) && suffix === 'HK') return `${base.padStart(5, '0')}.HK`
-  if (US_MARKETS.has(suffix)) return base
-  return `${base}.${suffix}`
-}
 
 function symbolDisplayScore(symbol) {
   const raw = String(symbol ?? '')
@@ -173,13 +147,86 @@ function todoKey(item) {
   return `track|${item.symbol ?? ''}|${item.dueAt ?? normalize(item.title)}`
 }
 
-/** An ack covers only the version the user saw; a later run makes the item open again. */
-function todoAckCovers(ack, item) {
-  if (ack === undefined) return false
-  const confirmedAt = Date.parse(ack.confirmedAt)
-  const lastSeenAt = Date.parse(item.lastSeenAt)
-  if (!Number.isFinite(confirmedAt) || !Number.isFinite(lastSeenAt)) return true
-  return lastSeenAt <= confirmedAt
+function decisionWindowMs(decision) {
+  const days = decision === 'deferred' ? TODO_DECISION_DEFERRED_DAYS : TODO_DECISION_CONFIRMED_DAYS
+  return days * 86_400_000
+}
+
+/** A decision always covers the version the user saw, no matter how old it is. */
+function versionCoverage(ack, item) {
+  if (ack === undefined) return undefined
+  const decision = ack.decision ?? 'confirmed'
+  const decidedMs = Date.parse(ack.confirmedAt)
+  const lastSeenMs = Date.parse(item.lastSeenAt)
+  if (!Number.isFinite(decidedMs)) return { decision, decidedAt: ack.confirmedAt, scope: 'version', expiresAtMs: Number.NaN }
+  if (Number.isFinite(lastSeenMs) && lastSeenMs > decidedMs) return undefined
+  return {
+    decision,
+    decidedAt: ack.confirmedAt,
+    scope: 'version',
+    expiresAtMs: decidedMs + decisionWindowMs(decision),
+  }
+}
+
+/** Decisions that can still silence something, newest first, grouped by kind. */
+function settledIndex(acks, ackItems) {
+  const byKind = new Map()
+  for (const ack of acks) {
+    const item = ackItems.get(ack.todoId)
+    const decidedMs = Date.parse(ack.confirmedAt)
+    if (item === undefined || !Number.isFinite(decidedMs)) continue
+    const entries = byKind.get(item.kind) ?? []
+    entries.push({ ack, item, decidedMs })
+    byKind.set(item.kind, entries)
+  }
+  for (const entries of byKind.values()) entries.sort((left, right) => right.decidedMs - left.decidedMs)
+  return byKind
+}
+
+/**
+ * The newest decision about the same ask silences a later wording inside its window, so a settled
+ * question does not come back tomorrow just because another task phrased it differently. A moved
+ * number or date is a different ask and comes back.
+ */
+function subjectCoverage(settledByKind, item, nowMs) {
+  const entries = settledByKind.get(item.kind)
+  if (entries === undefined) return undefined
+  for (const entry of entries) {
+    if (!asksMatch(entry.item, item, { strict: true })) continue
+    const decision = entry.ack.decision ?? 'confirmed'
+    const expiresAtMs = entry.decidedMs + decisionWindowMs(decision)
+    if (Number.isFinite(nowMs) && nowMs > expiresAtMs) return undefined
+    return { decision, decidedAt: entry.ack.confirmedAt, scope: 'subject', expiresAtMs }
+  }
+  return undefined
+}
+
+/** Rebuild just enough of a TODO from its id to match a decision whose brief is gone. */
+function itemFromTodoId(todoId) {
+  if (typeof todoId !== 'string') return undefined
+  const [kind, symbol] = todoId.split('|')
+  if (kind !== 'confirm' || typeof symbol !== 'string' || symbol.length === 0) return undefined
+  if (!/^[A-Za-z0-9.]+$/.test(symbol)) return undefined
+  return { kind, symbol }
+}
+
+/** Latest brief item per id, limited to the ids we actually ask about. */
+function latestItemsByIds(historyEntries, ids) {
+  const wanted = ids instanceof Set ? ids : new Set(ids)
+  const found = new Map()
+  for (const { run, brief } of historyEntries ?? []) {
+    if (brief.status !== 'ready') continue
+    const at = run.finishedAt ?? run.queuedAt
+    for (const item of brief.items) {
+      const id = todoKey(item)
+      if (!wanted.has(id)) continue
+      const current = found.get(id)
+      if (current === undefined || at >= current.at) found.set(id, { item, at })
+    }
+  }
+  const result = new Map()
+  for (const [id, entry] of found) result.set(id, { ...entry.item, id, lastSeenAt: entry.at })
+  return result
 }
 
 function sourceOf(run, item) {
@@ -357,6 +404,83 @@ function aggregateTodos(entries) {
 
 function byRoleRank(left, right) {
   return (ROLE_RANK[left] ?? 9) - (ROLE_RANK[right] ?? 9)
+}
+
+/**
+ * One row per ask, not per wording. Versions are grouped by `asksMatch`; the newest open member
+ * (or the newest member when all are settled) supplies the user-facing text, and everything that
+ * differs — other wordings, all source runs, the earliest mention — merges into that row.
+ */
+function clusterTodos(versions) {
+  const ordered = [...versions].sort((left, right) =>
+    String(right.lastSeenAt ?? '').localeCompare(String(left.lastSeenAt ?? ''))
+    || String(left.id).localeCompare(String(right.id)))
+  const clusters = []
+  for (const item of ordered) {
+    const target = clusters.find((cluster) => asksMatch(cluster.rep, item))
+    if (target === undefined) clusters.push({ rep: item, members: [item] })
+    else target.members.push(item)
+  }
+  return clusters.map(({ rep: _rep, members }) => mergeCluster(members))
+}
+
+function hasLiveWatch(item) {
+  const status = item.watch?.status
+  return status === 'watching' || status === 'triggered' || status === 'needs_human'
+}
+
+function mergeCluster(members) {
+  const sorted = [...members].sort((left, right) =>
+    String(right.lastSeenAt ?? '').localeCompare(String(left.lastSeenAt ?? ''))
+    || String(left.id).localeCompare(String(right.id)))
+  const open = sorted.filter((member) => member.ackedAt === undefined && member.deferredAt === undefined)
+  const candidates = open.length > 0 ? open : sorted
+  const rep = candidates.find(hasLiveWatch) ?? candidates[0]
+  const runIds = new Set()
+  const sources = []
+  let firstSeenAt = rep.firstSeenAt
+  for (const member of sorted) {
+    if (typeof member.firstSeenAt === 'string' && member.firstSeenAt < firstSeenAt) firstSeenAt = member.firstSeenAt
+    for (const source of Array.isArray(member.sources) ? member.sources : []) {
+      if (runIds.has(source.runId)) continue
+      runIds.add(source.runId)
+      sources.push(source)
+    }
+  }
+  if (runIds.size === 0 && rep.runId !== undefined) runIds.add(rep.runId)
+  const symbol = rep.symbol ?? sorted.find((member) => typeof member.symbol === 'string')?.symbol
+  const fallback = (field) => rep[field] ?? sorted.find((member) => member[field] !== undefined)?.[field]
+  const trigger = fallback('trigger')
+  const dueAt = fallback('dueAt')
+  const dueLabel = fallback('dueLabel')
+  const detail = fallback('detail')
+  const watchHolder = rep.watch != null ? rep : sorted.find((member) => member.watch != null)
+  const row = {
+    ...rep,
+    ...(symbol === undefined ? {} : { symbol, symbolKey: stockSymbolKey(symbol) }),
+    ...(trigger === undefined ? {} : { trigger }),
+    ...(dueAt === undefined ? {} : { dueAt }),
+    ...(dueLabel === undefined ? {} : { dueLabel }),
+    ...(detail === undefined ? {} : { detail }),
+    firstSeenAt,
+    seenCount: Math.max(1, runIds.size),
+    sources: sources.length > 0 ? sources : [{ runId: rep.runId, taskTitle: rep.taskTitle, finishedAt: rep.finishedAt, sessionId: rep.sessionId ?? null, sourceQuote: rep.sourceQuote }],
+    watch: watchHolder?.watch ?? null,
+  }
+  if (watchHolder !== undefined && watchHolder !== rep && rep.watch == null) row.watchSourceId = watchHolder.id
+  if (members.length > 1) {
+    row.mergedCount = members.length
+    const seenTitles = new Set([rep.title])
+    const variants = []
+    for (const member of sorted) {
+      if (member === rep || seenTitles.has(member.title)) continue
+      seenTitles.add(member.title)
+      variants.push({ id: member.id, title: member.title, lastSeenAt: member.lastSeenAt })
+      if (variants.length >= 3) break
+    }
+    if (variants.length > 0) row.variants = variants
+  }
+  return row
 }
 
 /**
@@ -687,9 +811,11 @@ export function createBoardService(options) {
       const brief = briefs.get(run.id)
       if (run.status !== 'succeeded' || brief === undefined) continue
       const task = taskById.get(run.taskId)
-      if (parsed.category !== undefined && task?.category !== parsed.category) continue
       const entry = { run, task, brief }
+      // The history window backs decision memory, first-seen dates and same-ask matching: those
+      // must not change because the page is filtered to one category or one date range.
       historyEntries.push(entry)
+      if (parsed.category !== undefined && task?.category !== parsed.category) continue
       if (!inRange(run.finishedAt ?? run.queuedAt, parsed.from, parsed.to, parsed.timeZone)) continue
       entries.push(entry)
     }
@@ -699,25 +825,39 @@ export function createBoardService(options) {
     return { page, tasks, briefs, entries, historyEntries }
   }
 
-  async function todosFor(parsed, sourceEntries, options = {}) {
-    const entries = sourceEntries ?? (await entriesFor(parsed)).entries
+  async function todosFor(parsed, source, options = {}) {
+    const { entries, historyEntries } = source ?? await entriesFor(parsed)
     const [acks, watches] = await Promise.all([store.listTodoAcks(), store.listTodoWatches()])
     const ackById = new Map(acks.map((ack) => [ack.todoId, ack]))
     const watchById = new Map(watches.map((watch) => [watch.todoId, watch]))
-    const todos = aggregateTodos(entries).map((item) => {
-      const ack = ackById.get(item.id)
-      const decision = ack !== undefined && todoAckCovers(ack, item) ? (ack.decision ?? 'confirmed') : undefined
-      const decidedAt = decision === undefined ? undefined : ack.confirmedAt
+    const ackItems = acks.length === 0
+      ? new Map()
+      : latestItemsByIds(historyEntries, acks.map((ack) => ack.todoId))
+    const settled = settledIndex(acks, ackItems)
+    const nowMs = now()
+    const versions = aggregateTodos(entries).map((item) => {
+      const coverage = versionCoverage(ackById.get(item.id), item)
+        ?? subjectCoverage(settled, item, nowMs)
+      const decisionUntil = coverage === undefined || !Number.isFinite(coverage.expiresAtMs)
+        ? undefined
+        : localPartsAt(coverage.expiresAtMs, parsed.timeZone).date
+      // Only promising silence that has not run out is worth telling the user about.
+      const silencesUntil = decisionUntil !== undefined && decisionUntil >= parsed.to ? decisionUntil : undefined
       return {
         ...item,
         watch: watchSummary(watchById.get(item.id), parsed.to),
         ...(item.symbol === undefined ? {} : { symbolKey: stockSymbolKey(item.symbol) }),
-        ...(decision === 'confirmed' ? { ackedAt: decidedAt } : {}),
-        ...(decision === 'deferred' ? { deferredAt: decidedAt } : {}),
-        ...(decision === undefined ? {} : { decision }),
+        ...(coverage === undefined ? {} : {
+          decision: coverage.decision,
+          ...(coverage.decision === 'confirmed' ? { ackedAt: coverage.decidedAt } : { deferredAt: coverage.decidedAt }),
+          decisionCoverage: coverage.scope,
+          ...(silencesUntil === undefined ? {} : { decisionUntil: silencesUntil }),
+        }),
       }
     })
-    const visible = options.includeAcked === true ? todos : todos.filter((item) => item.ackedAt === undefined)
+    const visible = clusterTodos(options.includeAcked === true
+      ? versions
+      : versions.filter((item) => item.ackedAt === undefined && item.deferredAt === undefined))
     const expiredIds = new Set(visible.filter((item) => todoExpired(item, parsed.to, parsed.timeZone)).map((item) => item.id))
     visible.sort((left, right) => {
       const archive = (expiredIds.has(left.id) ? 1 : 0) - (expiredIds.has(right.id) ? 1 : 0)
@@ -754,7 +894,7 @@ export function createBoardService(options) {
     const askByRun = typeof asks?.latestForRuns === 'function'
       ? await asks.latestForRuns(pageRunIds)
       : new Map()
-    const todos = await todosFor(parsed, entries, { includeAcked: true })
+    const todos = await todosFor(parsed, { entries, historyEntries }, { includeAcked: true })
     const openTodos = todos.filter((item) => item.ackedAt === undefined && item.deferredAt === undefined)
     const activeTodos = openTodos.filter((item) => !todoExpired(item, parsed.to, parsed.timeZone))
     const firstSeen = firstSeenMaps(historyEntries)
@@ -852,12 +992,101 @@ export function createBoardService(options) {
     delete next.notifiedAt
     delete next.notifiedStatus
     await store.putTodoWatch(next)
-    await store.clearTodoDecision(todoId)
+    await clearRelatedDecisions(todoId)
     return { id: todoId, action: 'auto', status: 'watching', requestedAt: at }
+  }
+
+  /**
+   * Recent user decisions joined back to the wording that produced them. The brief editor gets
+   * this as data so it stops re-extracting asks the user already settled; the read side uses the
+   * same identity rule to decide whether a later wording is still covered.
+   */
+  async function decisionMemory(input = {}) {
+    const nowMs = typeof input.now === 'number' ? input.now : now()
+    const acks = await store.listTodoAcks()
+    if (acks.length === 0) return []
+    const parsed = parseBoardQuery({ days: 'all' }, () => nowMs)
+    const { historyEntries } = await entriesFor(parsed)
+    const items = latestItemsByIds(historyEntries, acks.map((ack) => ack.todoId))
+    const windowMs = TODO_DECISION_MEMORY_DAYS * 86_400_000
+    const decisions = []
+    for (const ack of acks) {
+      const decidedMs = Date.parse(ack.confirmedAt)
+      if (!Number.isFinite(decidedMs) || nowMs - decidedMs > windowMs) continue
+      const item = items.get(ack.todoId)
+      if (item === undefined) continue
+      decisions.push({
+        kind: item.kind,
+        ...(item.symbol === undefined ? {} : { symbol: item.symbol }),
+        title: item.title,
+        ...(item.detail === undefined ? {} : { detail: item.detail }),
+        ...(item.trigger === undefined ? {} : { trigger: item.trigger }),
+        ...(item.dueAt === undefined ? {} : { dueAt: item.dueAt }),
+        decision: ack.decision ?? 'confirmed',
+        decidedAt: ack.confirmedAt,
+      })
+    }
+    decisions.sort((left, right) => String(right.decidedAt).localeCompare(String(left.decidedAt)))
+    return decisions
+  }
+
+  /**
+   * Decisions about the same ask, not just the same version. Actions that change the user's mind
+   * (reopen, hand back to the verifier) must lift all of them, or a sibling wording keeps the row
+   * settled behind the user's back.
+   */
+  async function relatedDecisions(todoId) {
+    const parsed = parseBoardQuery({ days: 'all' }, now)
+    const { historyEntries } = await entriesFor(parsed)
+    const acks = await store.listTodoAcks()
+    const items = latestItemsByIds(historyEntries, [...acks.map((ack) => ack.todoId), todoId])
+    const target = items.get(todoId) ?? itemFromTodoId(todoId)
+    const ids = []
+    for (const ack of acks) {
+      const item = items.get(ack.todoId)
+      const same = item !== undefined && target !== undefined
+        ? asksMatch(item, target, { strict: true })
+        : ack.todoId === todoId
+      if (same) ids.push(ack.todoId)
+    }
+    return ids
+  }
+
+  async function clearRelatedDecisions(todoId) {
+    const ids = await relatedDecisions(todoId)
+    for (const id of ids) await store.clearTodoDecision(id)
+    return ids
+  }
+
+  /**
+   * Undo a decision: every wording the board folded into that ask becomes open again. A decision
+   * is a guess about intent, so it must be reversible without waiting out the silence window.
+   */
+  async function reopenTodo(todoId) {
+    const removed = await clearRelatedDecisions(todoId)
+    if (removed.length === 0) {
+      throw new BoardError('todo_not_decided', '这条 TODO 没有可撤回的决定。', 409)
+    }
+    const at = iso(now())
+    for (const watch of await store.listTodoWatches()) {
+      if (watch.status !== 'resolved' || !removed.includes(watch.todoId)) continue
+      const next = {
+        ...watch,
+        status: 'needs_human',
+        handoffReason: '你撤回了决定，这条需要重新处理。',
+        updatedAt: at,
+      }
+      delete next.resolvedFrom
+      delete next.autoRequestedAt
+      delete next.expiredReason
+      await store.putTodoWatch(next)
+    }
+    return { id: todoId, action: 'reopen', reopened: removed }
   }
 
   async function decideTodo(todoId, action) {
     if (action === 'auto') return promoteTodo(todoId)
+    if (action === 'reopen') return reopenTodo(todoId)
     if (action !== 'confirm' && action !== 'defer') {
       throw new BoardError('invalid_action', '未知的 TODO 操作。', 400)
     }
@@ -872,5 +1101,5 @@ export function createBoardService(options) {
     return { id: result.id, confirmedAt: result.decidedAt }
   }
 
-  return { board, openTodos, confirmTodo, decideTodo }
+  return { board, openTodos, confirmTodo, decideTodo, decisionMemory }
 }

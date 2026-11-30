@@ -39,6 +39,7 @@ const {
   DEFAULT_CUSTOM_ICON,
   taskIconId,
 } = require('./task-icons.js')
+const { todoAge } = require('./todo-view.js')
 
 const ENTRY_NAME = 'capital-automation'
 const ROUTE = '/capital-automation'
@@ -86,6 +87,11 @@ const AUTOSAVE_DELAY_MS = 600
 const BOARD_UI_KEY = 'capital-automation:board-ui:v3'
 const BOARD_PANEL_KEYS = ['todo', 'stocks', 'gaps', 'health']
 const BOARD_TODO_PERIODS = ['today', 'future', 'expired']
+// History stays in the payload for the server and the archives, but the panel only lists today and
+// the future; expired rows are filtered out before they reach the list.
+const BOARD_TODO_FILTERS = ['today', 'future']
+// Two axes, two selects: the period says when it is due, the state says what the row needs from you.
+const BOARD_TODO_STATES = ['all', 'auto', 'human', 'track']
 const BOARD_STOCK_PAGE_SIZE = 12
 const BOARD_STOCK_ROLES = ['holding', 'risk', 'event', 'watch', 'other']
 const BOARD_BRIEF_HIGHLIGHT_MS = 3_000
@@ -167,40 +173,42 @@ const zh = {
     todoActionAuto: '转入自动校验',
     todoActionDefer: '忽略',
     todoAutoQueued: '已转入自动校验，下一次收盘核验',
-    todoDeferred: '已忽略当前版本',
+    todoDeferred: '已忽略；同类问题有新变化才会重新出现',
+    todoReopened: '已恢复为待处理',
     watchWatching: '自动核验中',
     watchTriggered: '已触发',
     watchNeedsHuman: '待人工处理',
     watchResolved: '已确认',
     watchDeferred: '已忽略',
-    watchExpired: '已过期',
     watchTracking: '跟踪',
     watchEvidence: '核验依据',
     watchSource: '来源',
-    watchDeferredHint: '已忽略当前版本；后续新版本会重新出现',
+    watchDeferredHint: '已忽略；同类问题有新变化才会重新出现',
     watchChecked: '自动核验于 {time}',
     notificationFallbackTodoTriggered: '条件已触发，查看 TODO 详情。',
     notificationFallbackTodoNeedsHuman: '自动核验无法完成，需要你处理。',
     todoEmptyToday: '今天暂无待办',
     todoEmptyGroup: '暂无「{label}」待办',
-    todoEmptyHistory: '{date} 暂无历史 TODO',
-    todoFilterLabel: '按日期筛选',
+    todoEmptyState: '没有「{label}」的待办',
+    todoFilterLabel: '筛选 TODO',
+    todoStateLabel: '按状态筛选',
+    todoStateAll: '全部状态',
+    todoStateAuto: '自动核验中',
+    todoStateHuman: '待人工处理',
+    todoStateTrack: '跟踪',
+    todoMerged: '合并 {n} 条同类',
+    todoMergedHint: '同一件事的不同说法已合并；展开可看每一种说法的日期',
+    todoVariants: '其它说法',
+    todoDecisionUntil: '同类问题到 {date} 前不再提醒；出现新的数字、日期或状态变化会重新出现',
+    todoDecisionSubject: '同类问题已处理',
+    todoReopen: '恢复为待处理',
+    todoAgeLeft: '还剩 {n} 天',
+    todoAgeOpen: '已持续 {n} 天',
     todoDateLabel: '选择历史日期',
     dueToday: '今天',
     dueAsap: '尽快',
     dueNoDate: '未定',
     dueFuture: '将来',
-    historyTodo: '历史 TODO',
-    historyExpired: '已过期',
-    todoManualConfirm: '手动确认',
-    todoManualDefer: '手动忽略',
-    todoNotTriggered: '未触发',
-    todoInsufficient: '证据不足',
-    todoUnverified: '未完成核验',
-    todoTrackEnded: '跟踪结束',
-    todoStale: '已停止跟踪',
-    todoCheckedAt: '自动核验于 {date}',
-    todoManualAt: '人工处理于 {date}',
     showBasis: '查看依据',
     hideBasis: '收起依据',
     seenCount: '{n} 次运行提到',
@@ -781,7 +789,7 @@ function installStyles() {
     .capital-automation-panelhead h3 { margin: 0; font-size: 13.5px; line-height: 20px; font-weight: 600; }
     .capital-automation-panelhead .capital-automation-btn { margin-left: auto; }
     .capital-automation-panelhead .capital-automation-select { margin-left: auto; }
-    .capital-automation-panelhead .capital-automation-todofilters { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .capital-automation-panelhead .capital-automation-todofilters { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
     .capital-automation-panelhead .capital-automation-todofilters .capital-automation-select { margin-left: 0; }
     .capital-automation-panelhead .capital-automation-btn[data-variant="ghost"] { padding-right: 0; }
     .capital-automation-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 18px; }
@@ -1110,16 +1118,14 @@ function installStyles() {
     .capital-automation-todolist, .capital-automation-stocktodos, .capital-automation-gaplist, .capital-automation-gaprow { list-style: none; margin: 0; padding: 0; }
     .capital-automation-todoitem { padding: 8px 0; border-top: .5px solid var(--ca-line); transition: opacity .16s ease, padding .18s ease; }
     .capital-automation-todoitem:first-child { border-top: 0; }
-    .capital-automation-todoitem[data-decided="true"], .capital-automation-todoitem[data-archived="true"] { padding: 7px 0; opacity: .72; border-top: 0; }
-    .capital-automation-todoitem:not([data-decided="true"]):not([data-archived="true"]) + .capital-automation-todoitem[data-decided="true"] { border-top: .5px solid var(--ca-line); }
-    .capital-automation-todoitem[data-decided="true"]:hover, .capital-automation-todoitem[data-archived="true"]:hover { opacity: 1; }
-    .capital-automation-todoitem[data-decided="true"] .capital-automation-todoline, .capital-automation-todoitem[data-archived="true"] .capital-automation-todoline { gap: 0; }
-    .capital-automation-todoitem[data-decided="true"] .capital-automation-todotop, .capital-automation-todoitem[data-archived="true"] .capital-automation-todotop { justify-content: flex-start; gap: 10px; }
-    .capital-automation-todoitem[data-decided="true"] .capital-automation-todotitle, .capital-automation-todoitem[data-archived="true"] .capital-automation-todotitle { flex: 1 1 auto; width: auto; min-width: 0; color: var(--ca-muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .capital-automation-todoitem[data-decided="true"] { padding: 7px 0; opacity: .72; border-top: 0; }
+    .capital-automation-todoitem:not([data-decided="true"]) + .capital-automation-todoitem[data-decided="true"] { border-top: .5px solid var(--ca-line); }
+    .capital-automation-todoitem[data-decided="true"]:hover { opacity: 1; }
+    .capital-automation-todoitem[data-decided="true"] .capital-automation-todoline { gap: 0; }
+    .capital-automation-todoitem[data-decided="true"] .capital-automation-todotop { justify-content: flex-start; gap: 10px; }
+    .capital-automation-todoitem[data-decided="true"] .capital-automation-todotitle { flex: 1 1 auto; width: auto; min-width: 0; color: var(--ca-muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .capital-automation-todoitem[data-decided="true"] .capital-automation-todotitle { cursor: default; }
-    .capital-automation-todoitem[data-archived="true"] .capital-automation-todotitle { cursor: pointer; }
     .capital-automation-todoitem[data-decided="true"] .capital-automation-todotitle:hover { color: var(--ca-muted); }
-    .capital-automation-todoitem[data-archived="true"] .capital-automation-todotitle:hover { color: var(--ca-business-text); }
     .capital-automation-todoline { display: flex; flex-direction: column; align-items: stretch; gap: 5px; min-width: 0; }
     .capital-automation-todotop { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
     .capital-automation-todotags { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 5px; min-width: 0; }
@@ -1128,29 +1134,8 @@ function installStyles() {
     .capital-automation-todotitle:focus-visible, .capital-automation-gaptitle:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 2px; border-radius: 4px; }
     .capital-automation-tododesc { margin: 3px 0 0; color: var(--ca-muted); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
     .capital-automation-todometa { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; color: var(--ca-caption); font-size: 11px; line-height: 17px; }
-    .capital-automation-todolist[data-period="expired"] > .capital-automation-todoitem { border-top: 0; }
-    .capital-automation-historytitle { width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-    .capital-automation-historytitle:hover { color: var(--ca-business-text); }
-    .capital-automation-historytitle:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 2px; border-radius: 4px; }
-    .capital-automation-historymeta { margin-top: 4px; }
-    .capital-automation-historyconclusion { display: inline-flex; flex: none; align-items: center; min-height: 20px; padding: 0 7px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--ca-muted); font-size: 10.5px; line-height: 20px; font-weight: 500; white-space: nowrap; }
-    .capital-automation-historyconclusion[data-tone="success"] { background: color-mix(in srgb, var(--ca-success) 14%, var(--ca-card)); color: var(--ca-success-text); }
-    .capital-automation-historyconclusion[data-tone="warn"] { background: color-mix(in srgb, var(--ca-warn) 14%, var(--ca-card)); color: var(--ca-warn-text); }
-    .capital-automation-historyconclusion[data-tone="error"] { background: color-mix(in srgb, var(--ca-error) 12%, var(--ca-card)); color: var(--ca-error-text); }
-    .capital-automation-datepick-menu { box-sizing: border-box; width: 236px; max-width: calc(100vw - 24px); padding: 10px; }
-    .capital-automation-datepick-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
-    .capital-automation-datepick-month { color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; }
-    .capital-automation-datepick-nav { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ca-muted); cursor: pointer; }
-    .capital-automation-datepick-nav:hover:not(:disabled) { background: var(--ca-hover); color: var(--dsw-alias-label-primary); }
-    .capital-automation-datepick-nav:disabled { opacity: .35; cursor: default; }
-    .capital-automation-datepick-nav:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 0; }
-    .capital-automation-datepick-week, .capital-automation-datepick-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-    .capital-automation-datepick-weekday { padding: 2px 0; color: var(--ca-caption); font-size: 10px; line-height: 16px; text-align: center; }
-    .capital-automation-datepick-day { height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; line-height: 28px; cursor: pointer; }
-    .capital-automation-datepick-day:hover:not(:disabled) { background: var(--ca-hover); color: var(--dsw-alias-label-primary); }
-    .capital-automation-datepick-day[data-selected="true"] { background: var(--ca-business); color: #fff; }
-    .capital-automation-datepick-day:disabled { opacity: .3; cursor: default; }
-    .capital-automation-datepick-day:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 0; }
+    .capital-automation-todoage { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: var(--ca-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .capital-automation-todoage[data-open="true"] { color: var(--ca-muted); }
     .capital-automation-todowatch { display: inline-flex; flex: none; align-items: center; min-height: 20px; padding: 0 6px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--ca-muted); font-size: 10px; line-height: 20px; white-space: nowrap; }
     .capital-automation-todowatch[data-status="triggered"] { background: color-mix(in srgb, var(--ca-error) 12%, var(--ca-card)); color: var(--ca-error-text); }
     .capital-automation-todowatch[data-status="needs_human"] { background: color-mix(in srgb, var(--ca-warn) 14%, var(--ca-card)); color: var(--ca-warn-text); }
@@ -1158,13 +1143,19 @@ function installStyles() {
     .capital-automation-todowatch[data-status="resolved"] { background: color-mix(in srgb, var(--ca-success) 14%, var(--ca-card)); color: var(--ca-success-text); }
     .capital-automation-todowatch[data-status="deferred"] { background: color-mix(in srgb, var(--ca-muted) 12%, var(--ca-card)); color: var(--ca-muted); }
     .capital-automation-todowatch[data-status="tracking"] { color: var(--ca-muted); }
-    .capital-automation-todowatch[data-status="expired"] { color: var(--ca-caption); }
     .capital-automation-todomenu { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ca-muted); cursor: pointer; transition: background .15s ease, color .15s ease; }
     .capital-automation-todomenu:hover:not(:disabled) { background: var(--ca-hover); color: var(--dsw-alias-label-primary); }
     .capital-automation-todomenu:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 2px; }
     .capital-automation-todomenu:disabled { opacity: .4; cursor: default; }
     .capital-automation-todowatchmsg { margin: 1px 0 0; padding: 6px 9px; border-left: 2px solid var(--ca-line); border-radius: 0 7px 7px 0; background: var(--ca-field); color: var(--ca-muted); font-size: 11.5px; line-height: 18px; overflow-wrap: anywhere; }
     .capital-automation-todowatchmsg[data-status="triggered"] { border-left-color: var(--ca-error); color: var(--ca-error-text); }
+    .capital-automation-tododecisionnote { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0; color: var(--ca-caption); font-size: 10.5px; line-height: 16px; }
+    .capital-automation-todovariants { display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; border-radius: 8px; background: var(--ca-field); }
+    .capital-automation-todovariantlabel { color: var(--ca-caption); font-size: 10.5px; line-height: 16px; }
+    .capital-automation-todovariants ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+    .capital-automation-todovariants li { display: flex; align-items: baseline; gap: 8px; color: var(--ca-muted); font-size: 11px; line-height: 17px; }
+    .capital-automation-todovarianttitle { min-width: 0; overflow-wrap: anywhere; }
+    .capital-automation-todovariantdate { flex: none; margin-left: auto; color: var(--ca-caption); font-variant-numeric: tabular-nums; }
     .capital-automation-tododetail { margin: 6px 0 0; padding: 7px 9px; border-left: 2px solid var(--ca-line); background: var(--ca-field); border-radius: 0 7px 7px 0; }
     .capital-automation-tododetail blockquote { margin: 0; color: var(--ca-muted); font-size: 11.5px; line-height: 19px; overflow-wrap: anywhere; }
     .capital-automation-todosource { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; margin-top: 5px; color: var(--ca-caption); font-size: 11px; line-height: 17px; }
@@ -4202,9 +4193,7 @@ function boardTodoTodaySplit(todos, now = new Date()) {
 }
 
 function boardTodoGroupLabel(period) {
-  if (period === 'today') return zh.board.dueToday
-  if (period === 'expired') return zh.board.historyTodo
-  return zh.board.dueFuture
+  return period === 'today' ? zh.board.dueToday : zh.board.dueFuture
 }
 
 /**
@@ -4280,6 +4269,25 @@ function applyTodoDecision(current, todoId, action, at) {
       decision: undefined,
       watch: reopenBoardWatch(target.watch, at),
     }
+  } else if (action === 'reopen') {
+    if (target.decision === undefined) return current
+    next = {
+      ...target,
+      ackedAt: undefined,
+      deferredAt: undefined,
+      decision: undefined,
+      decisionCoverage: undefined,
+      decisionUntil: undefined,
+      watch: target.watch === null || target.watch === undefined
+        ? target.watch
+        : {
+          ...target.watch,
+          status: 'needs_human',
+          resolvedFrom: null,
+          autoRequestedAt: null,
+          handoffReason: '你撤回了决定，这条需要重新处理。',
+        },
+    }
   } else {
     const decision = action === 'defer' ? 'deferred' : 'confirmed'
     if (target.decision === decision) return current
@@ -4331,6 +4339,8 @@ function restoreBoardTodoState(current, todoId, previous) {
     ackedAt: previous.ackedAt,
     deferredAt: previous.deferredAt,
     decision: previous.decision,
+    decisionCoverage: previous.decisionCoverage,
+    decisionUntil: previous.decisionUntil,
     watch: previous.watch ?? null,
   }
   const wasOpen = boardTodoIsOpen(target)
@@ -4364,11 +4374,45 @@ function restoreBoardTodoState(current, todoId, previous) {
 }
 
 function boardTodoFilterOptions() {
-  return BOARD_TODO_PERIODS.map((period) => ({ value: period, label: boardTodoGroupLabel(period) }))
+  return BOARD_TODO_FILTERS.map((period) => ({ value: period, label: boardTodoGroupLabel(period) }))
+}
+
+function boardTodoStateOptions() {
+  return BOARD_TODO_STATES.map((state) => ({ value: state, label: boardTodoStateLabel(state) }))
+}
+
+function boardTodoStateLabel(state) {
+  if (state === 'auto') return zh.board.todoStateAuto
+  if (state === 'human') return zh.board.todoStateHuman
+  if (state === 'track') return zh.board.todoStateTrack
+  return zh.board.todoStateAll
+}
+
+/**
+ * The state axis follows the badge on the row: the service watches it (`watching`), it is stuck on
+ * something the service could not settle (`needs_human` / `triggered`), or it is passive tracking
+ * with no work attached. Decided rows carry no live state and only show under 全部.
+ */
+function boardTodoState(item) {
+  const status = boardTodoStatus(item)
+  if (status === 'watching') return 'auto'
+  if (status === 'needs_human' || status === 'triggered') return 'human'
+  if (status === 'tracking') return 'track'
+  return ''
+}
+
+function boardTodoMatchesState(entry, state) {
+  if (state === 'all') return true
+  return boardTodoState(entry.item) === state
+}
+
+function boardTodoDueOrder(left, right) {
+  return String(left.dueAt ?? '9999-12-31').localeCompare(String(right.dueAt ?? '9999-12-31'))
+    || String(right.lastSeenAt ?? '').localeCompare(String(left.lastSeenAt ?? ''))
+    || String(left.title).localeCompare(String(right.title))
 }
 
 function boardTodoDueLabel(item, period) {
-  if (period === 'expired') return ''
   const date = typeof item.dueAt === 'string' && item.dueAt.length >= 10 ? item.dueAt.slice(5) : ''
   if (period === 'today') {
     const label = typeof item.dueLabel === 'string' ? item.dueLabel.trim() : ''
@@ -4398,35 +4442,6 @@ function formatMonthDay(value) {
   return key.length > 0 ? key.slice(5) : ''
 }
 
-/**
- * History is filed by the day the TODO was due; undated items fall back to the decision, the
- * verification, then the last mention so nothing disappears from the day view.
- */
-function boardTodoHistoryDate(item) {
-  if (typeof item.dueAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dueAt)) return item.dueAt
-  const decidedAt = typeof item.ackedAt === 'string' ? item.ackedAt : item.deferredAt
-  const decisionKey = dateKeyOfValue(decidedAt)
-  if (decisionKey.length > 0) return decisionKey
-  const checkedKey = dateKeyOfValue(item.watch?.checkedAt)
-  if (checkedKey.length > 0) return checkedKey
-  return dateKeyOfValue(item.lastSeenAt)
-}
-
-/** One conclusion per history row: verifier verdict, human decision, or the deadline. */
-function boardTodoConclusion(item) {
-  const decision = boardTodoDecision(item)
-  if (decision === 'confirmed') return { label: zh.board.todoManualConfirm, at: item.ackedAt, kind: 'manual', tone: 'success' }
-  if (decision === 'deferred') return { label: zh.board.todoManualDefer, at: item.deferredAt, kind: 'manual', tone: 'muted' }
-  if (item.kind === 'track') return { label: zh.board.todoTrackEnded, at: undefined, kind: 'track', tone: 'muted' }
-  if (item.watch?.status === 'triggered') return { label: zh.board.watchTriggered, at: item.watch?.checkedAt, kind: 'auto', tone: 'error' }
-  const reason = item.watch?.expiredReason
-  if (reason === 'not_triggered') return { label: zh.board.todoNotTriggered, at: item.watch?.checkedAt, kind: 'auto', tone: 'muted' }
-  if (reason === 'no_data') return { label: zh.board.todoInsufficient, at: item.watch?.checkedAt, kind: 'auto', tone: 'warn' }
-  if (reason === 'not_verified') return { label: zh.board.todoUnverified, at: undefined, kind: 'auto', tone: 'muted' }
-  if (reason === 'stale') return { label: zh.board.todoStale, at: undefined, kind: 'auto', tone: 'muted' }
-  return { label: zh.board.historyExpired, at: undefined, kind: 'expired', tone: 'muted' }
-}
-
 function boardTodoStatus(item) {
   if (typeof item.deferredAt === 'string' && item.deferredAt.length > 0) return 'deferred'
   if (typeof item.ackedAt === 'string' && item.ackedAt.length > 0) return 'resolved'
@@ -4440,7 +4455,6 @@ function boardTodoWatchLabel(status) {
   if (status === 'needs_human') return zh.board.watchNeedsHuman
   if (status === 'resolved') return zh.board.watchResolved
   if (status === 'deferred') return zh.board.watchDeferred
-  if (status === 'expired') return zh.board.watchExpired
   if (status === 'tracking') return zh.board.watchTracking
   if (status === 'watching') return zh.board.watchWatching
   return ''
@@ -4453,7 +4467,6 @@ function boardTodoWatchHint(status, checkpointHint) {
   if (status === 'resolved') return '已确认'
   if (status === 'deferred') return zh.board.watchDeferredHint
   if (status === 'tracking') return '仅展示，不自动核验'
-  if (status === 'expired') return '已过期；不再核验、提醒或计入待办'
   return ''
 }
 
@@ -5227,8 +5240,16 @@ function BriefFeed(props) {
       : null)
 }
 
+function todoCountdownLabel(item, now = new Date()) {
+  const age = todoAge(item, now)
+  if (age === undefined) return null
+  return age.remainingDays === undefined
+    ? { text: zh.board.todoAgeOpen.replace('{n}', String(age.elapsedDays)), open: true }
+    : { text: zh.board.todoAgeLeft.replace('{n}', String(age.remainingDays)), open: false }
+}
+
 function TodoRow(props) {
-  const { item, period, showDue = true, onOpenSession, onDecide, checkpointHint = '', pending = false } = props
+  const { item, period, showDue = true, showCountdown = false, onOpenSession, onDecide, checkpointHint = '', pending = false } = props
   const [open, setOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const sources = Array.isArray(item.sources) && item.sources.length > 0
@@ -5238,27 +5259,37 @@ function TodoRow(props) {
   const due = showDue === true ? boardTodoDueLabel(item, period) : ''
   const meta = []
   const watch = item.watch && typeof item.watch === 'object' ? item.watch : null
-  const archived = period === 'expired'
-  const status = archived ? 'expired' : boardTodoStatus(item)
+  const status = boardTodoStatus(item)
   const decision = boardTodoDecision(item)
   const decided = decision !== undefined
   const compact = decided
   const watchLabel = boardTodoWatchLabel(status)
-  if (!archived) {
-    if (due) meta.push(h('span', { key: 'due' }, due))
-    if (item.seenCount > 1) meta.push(h('span', { key: 'seen' }, zh.board.seenCount.replace('{n}', String(item.seenCount))))
-    if (watch?.checkedAt && status !== 'resolved' && status !== 'deferred' && status !== 'tracking') {
-      meta.push(h('span', { key: 'checked' }, zh.board.watchChecked.replace('{time}', formatShortTime(watch.checkedAt))))
-    }
+  const mergedCount = Number(item.mergedCount)
+  const merged = Number.isInteger(mergedCount) && mergedCount > 1
+  const variants = Array.isArray(item.variants) ? item.variants : []
+  if (due) meta.push(h('span', { key: 'due' }, due))
+  if (merged) meta.push(h('span', { key: 'merged', title: zh.board.todoMergedHint }, zh.board.todoMerged.replace('{n}', String(mergedCount))))
+  if (item.seenCount > 1) meta.push(h('span', { key: 'seen' }, zh.board.seenCount.replace('{n}', String(item.seenCount))))
+  if (watch?.checkedAt && status !== 'resolved' && status !== 'deferred' && status !== 'tracking') {
+    meta.push(h('span', { key: 'checked' }, zh.board.watchChecked.replace('{time}', formatShortTime(watch.checkedAt))))
+  }
+  const countdown = showCountdown === true ? todoCountdownLabel(item, new Date()) : null
+  if (countdown !== null) {
+    meta.push(h('span', {
+      key: 'countdown',
+      className: 'capital-automation-todoage',
+      'data-open': countdown.open ? 'true' : undefined,
+      title: countdown.text,
+    }, h(IconClockOutlineRegular, { size: 11, 'aria-hidden': 'true' }), countdown.text))
   }
   const watchMessage = status === 'triggered'
     ? `${zh.board.watchEvidence}：${watch?.evidence ?? ''}${watch?.source ? ` · ${zh.board.watchSource}：${watch.source}` : ''}`
     : ''
-  const actionable = !archived && boardTodoCheckable(status)
+  const actionable = boardTodoCheckable(status)
   const pastDue = typeof item.dueAt === 'string' && item.dueAt < localDateKey(new Date())
-  const autoAvailable = !archived && !pastDue && boardTodoAutoAvailable(item, status)
+  const autoAvailable = !pastDue && boardTodoAutoAvailable(item, status)
   const basisAction = open ? zh.board.hideBasis : zh.board.showBasis
-  const tags = !archived && watchLabel.length > 0
+  const tags = watchLabel.length > 0
     ? h('div', { className: 'capital-automation-todotags' },
       h('span', {
         className: 'capital-automation-todowatch',
@@ -5282,7 +5313,7 @@ function TodoRow(props) {
         icon: h(IconSparkleRegular, { size: 14 }),
         disabled: pending,
       })
-    } else if (actionable && status !== 'watching') {
+    } else if (status !== 'watching') {
       const autoReason = pastDue && status !== 'triggered' && item.kind !== 'track' ? '已过期' : boardTodoAutoReason(item, status)
       if (autoReason.length > 0) {
         menuItems.push({
@@ -5298,6 +5329,14 @@ function TodoRow(props) {
       label: decision === 'deferred' ? `${zh.board.watchDeferred}（当前）` : zh.board.todoActionDefer,
       icon: h(IconClockOutlineRegular, { size: 14 }),
       disabled: pending || decision === 'deferred',
+    })
+  }
+  if (decision !== undefined) {
+    menuItems.push({
+      id: 'reopen',
+      label: zh.board.todoReopen,
+      icon: h(IconRefreshOutlineRegular, { size: 14 }),
+      disabled: pending,
     })
   }
   const menu = actionable
@@ -5316,7 +5355,7 @@ function TodoRow(props) {
       items: menuItems,
       onSelect: (id) => {
         setMenuOpen(false)
-        if (id === 'confirm' || id === 'auto' || id === 'defer') onDecide(item, id)
+        if (id === 'confirm' || id === 'auto' || id === 'defer' || id === 'reopen') onDecide(item, id)
       },
       onClose: () => setMenuOpen(false),
       align: 'end',
@@ -5325,10 +5364,12 @@ function TodoRow(props) {
     : null
   const detailNode = open
     ? h('div', { className: 'capital-automation-tododetail' },
-      archived && item.detail ? h('p', { className: 'capital-automation-tododesc' }, item.detail) : null,
-      archived && watch?.evidence
-        ? h('p', { className: 'capital-automation-todowatchmsg', 'data-status': status },
-          `${zh.board.watchEvidence}：${watch.evidence}${watch.source ? ` · ${zh.board.watchSource}：${watch.source}` : ''}`)
+      variants.length > 0
+        ? h('div', { className: 'capital-automation-todovariants' },
+          h('span', { className: 'capital-automation-todovariantlabel' }, zh.board.todoVariants),
+          h('ul', null, variants.map((variant) => h('li', { key: variant.id },
+            h('span', { className: 'capital-automation-todovarianttitle' }, variant.title),
+            h('span', { className: 'capital-automation-todovariantdate' }, formatMonthDay(variant.lastSeenAt))))))
         : null,
       h('blockquote', null, quote),
       sources.map((entry, index) => h('div', {
@@ -5347,40 +5388,6 @@ function TodoRow(props) {
         }, h(IconRightUpOutlineRegular, { size: 14 }))
         : null)))
     : null
-  if (archived) {
-    const conclusion = boardTodoConclusion(item)
-    const historyMeta = [
-      h('span', {
-        key: 'conclusion',
-        className: 'capital-automation-historyconclusion',
-        'data-tone': conclusion.tone,
-      }, conclusion.label),
-      conclusion.at
-        ? h('span', { key: 'at' },
-          (conclusion.kind === 'manual' ? zh.board.todoManualAt : zh.board.todoCheckedAt)
-            .replace('{date}', formatMonthDay(conclusion.at)))
-        : null,
-      item.seenCount > 1 ? h('span', { key: 'seen' }, zh.board.seenCount.replace('{n}', String(item.seenCount))) : null,
-    ].filter((node) => node !== null)
-    return h('li', {
-      className: 'capital-automation-todoitem',
-      'data-archived': 'true',
-      'data-decision': decision,
-    },
-    h('div', { className: 'capital-automation-todoline' },
-      h('button', {
-        type: 'button',
-        className: 'capital-automation-historytitle',
-        'aria-expanded': open ? 'true' : 'false',
-        'aria-label': `${item.title}，${basisAction}`,
-        title: basisAction,
-        onClick: () => setOpen((value) => !value),
-      }, item.title),
-      historyMeta.length > 0
-        ? h('div', { className: 'capital-automation-todometa capital-automation-historymeta' }, historyMeta)
-        : null),
-    detailNode)
-  }
   return h('li', {
     className: 'capital-automation-todoitem',
     'data-decided': decided ? 'true' : undefined,
@@ -5407,6 +5414,10 @@ function TodoRow(props) {
     ? h('p', { className: 'capital-automation-todowatchmsg', 'data-status': status }, watchMessage)
     : null,
   !decided && meta.length > 0 ? h('div', { className: 'capital-automation-todometa' }, meta) : null,
+  decided && item.decisionUntil !== undefined
+    ? h('p', { className: 'capital-automation-tododecisionnote' },
+      zh.board.todoDecisionUntil.replace('{date}', formatMonthDay(item.decisionUntil)))
+    : null,
   !decided ? detailNode : null)
 }
 
@@ -5447,132 +5458,28 @@ function BoardPanel(props) {
   }, children))
 }
 
-function yesterdayDateKey() {
-  return localDateKey(addLocalDays(new Date(), -1))
-}
-
-function monthKeyOf(dateKey) {
-  return typeof dateKey === 'string' && /^\d{4}-\d{2}/.test(dateKey)
-    ? dateKey.slice(0, 7)
-    : localDateKey(new Date()).slice(0, 7)
-}
-
-function shiftMonthKey(monthKey, delta) {
-  const [year, month] = monthKey.split('-').map(Number)
-  const date = new Date(year, month - 1 + delta, 1)
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`
-}
-
-/** Host-Menu month grid; only days before today are selectable. */
-function HistoryDatePicker(props) {
-  const { value, min, max, onChange } = props
-  const [open, setOpen] = useState(false)
-  const [month, setMonth] = useState(() => monthKeyOf(value))
-  useEffect(() => {
-    if (open) setMonth(monthKeyOf(value))
-  }, [open, value])
-  const [year, monthNumber] = month.split('-').map(Number)
-  const lead = new Date(year, monthNumber - 1, 1).getDay()
-  const total = new Date(year, monthNumber, 0).getDate()
-  const cells = [
-    ...Array.from({ length: lead }, (_, index) => ({ key: `lead-${index}`, day: null })),
-    ...Array.from({ length: total }, (_, index) => ({ key: dateStringFromParts(year, monthNumber, index + 1), day: index + 1 })),
-  ]
-  const nextDisabled = month >= monthKeyOf(max)
-  const prevDisabled = typeof min === 'string' && min.length > 0 && month <= monthKeyOf(min)
-  const trigger = h('button', {
-    type: 'button',
-    className: 'capital-automation-select capital-automation-datepick',
-    'data-size': 'sm',
-    'aria-label': `${zh.board.todoDateLabel}：${formatMonthDay(value)}`,
-    'aria-haspopup': 'menu',
-    'aria-expanded': open ? 'true' : 'false',
-    title: zh.board.todoDateLabel,
-    onClick: () => setOpen((current) => !current),
-  },
-  h('span', { className: 'capital-automation-selectvalue' }, formatMonthDay(value)),
-  h(IconChevronDownOutlineRegular, { size: 12 }))
-  return h(Menu, {
-    open,
-    anchor: trigger,
-    items: [],
-    onClose: () => setOpen(false),
-    align: 'end',
-    portal: true,
-    listClassName: 'capital-automation-datepick-menu',
-  },
-  h('div', { className: 'capital-automation-datepick-head' },
-    h('button', {
-      type: 'button',
-      className: 'capital-automation-datepick-nav',
-      'aria-label': '上个月',
-      disabled: prevDisabled,
-      onClick: () => { if (!prevDisabled) setMonth((current) => shiftMonthKey(current, -1)) },
-    }, h(IconChevronLeftOutlineRegular, { size: 14 })),
-    h('span', { className: 'capital-automation-datepick-month' }, `${year} 年 ${monthNumber} 月`),
-    h('button', {
-      type: 'button',
-      className: 'capital-automation-datepick-nav',
-      'aria-label': '下个月',
-      disabled: nextDisabled,
-      onClick: () => { if (!nextDisabled) setMonth((current) => shiftMonthKey(current, 1)) },
-    }, h(IconChevronRightOutlineRegular, { size: 14 }))),
-  h('div', { className: 'capital-automation-datepick-week' },
-    ['日', '一', '二', '三', '四', '五', '六'].map((label) => h('span', {
-      key: label,
-      className: 'capital-automation-datepick-weekday',
-    }, label))),
-  h('div', { className: 'capital-automation-datepick-grid' },
-    cells.map((cell) => cell.day === null
-      ? h('span', { key: cell.key })
-      : h('button', {
-        key: cell.key,
-        type: 'button',
-        className: 'capital-automation-datepick-day',
-        'data-selected': cell.key === value ? 'true' : undefined,
-        disabled: cell.key > max || (typeof min === 'string' && min.length > 0 && cell.key < min),
-        'aria-label': cell.key,
-        'aria-pressed': cell.key === value ? 'true' : 'false',
-        onClick: () => {
-          onChange(cell.key)
-          setOpen(false)
-        },
-      }, String(cell.day)))))
-}
-
 function TodoPanel(props) {
-  const { todos, tasks, minDate = null, onOpenSession, onDecideTodo, pendingTodoIds = new Set(), open, onToggle } = props
+  const { todos, tasks, onOpenSession, onDecideTodo, pendingTodoIds = new Set(), open, onToggle } = props
   const [filter, setFilter] = useState('today')
-  const [historyDate, setHistoryDate] = useState(yesterdayDateKey)
-  const historyDay = typeof minDate === 'string' && minDate.length > 0 && historyDate < minDate ? minDate : historyDate
-  const entries = boardTodoEntries(todos, new Date())
-  const visible = entries.filter((entry) => entry.period === filter
-    && (filter !== 'expired' || boardTodoHistoryDate(entry.item) === historyDay))
-  if (filter === 'expired') {
-    visible.sort((left, right) => {
-      const leftAt = Date.parse(boardTodoConclusion(left.item).at)
-      const rightAt = Date.parse(boardTodoConclusion(right.item).at)
-      const delta = (Number.isFinite(rightAt) ? rightAt : 0) - (Number.isFinite(leftAt) ? leftAt : 0)
-      if (delta !== 0) return delta
-      return String(right.item.lastSeenAt ?? '').localeCompare(String(left.item.lastSeenAt ?? ''))
-        || String(left.item.title).localeCompare(String(right.item.title))
-    })
-  }
+  const [state, setState] = useState('all')
+  const now = new Date()
+  const entries = boardTodoEntries(todos, now)
+  const scoped = entries
+    .filter((entry) => entry.period === filter && boardTodoMatchesState(entry, state))
+  if (filter === 'future') scoped.sort((left, right) => boardTodoDueOrder(left.item, right.item))
   const checkpointHint = boardTodoVerifierHint(tasks)
   const emptyText = filter === 'today'
     ? zh.board.todoEmptyToday
-    : filter === 'expired'
-      ? zh.board.todoEmptyHistory.replace('{date}', formatMonthDay(historyDay))
+    : state !== 'all'
+      ? zh.board.todoEmptyState.replace('{label}', boardTodoStateLabel(state))
       : zh.board.todoEmptyGroup.replace('{label}', boardTodoGroupLabel(filter))
+  const rows = scoped.map((entry) => ({ item: entry.item, period: entry.period, key: entry.item.id }))
   return h(BoardPanel, {
     id: 'capital-automation-todo',
     title: zh.board.todoTitle,
     open,
     onToggle,
     action: h('div', { className: 'capital-automation-todofilters' },
-      filter === 'expired'
-        ? h(HistoryDatePicker, { value: historyDay, min: minDate, max: yesterdayDateKey(), onChange: setHistoryDate })
-        : null,
       h(Select, {
         value: filter,
         options: boardTodoFilterOptions(),
@@ -5580,19 +5487,27 @@ function TodoPanel(props) {
         size: 'sm',
         label: zh.board.todoFilterLabel,
         align: 'end',
+      }),
+      h(Select, {
+        value: state,
+        options: boardTodoStateOptions(),
+        onChange: setState,
+        size: 'sm',
+        label: zh.board.todoStateLabel,
+        align: 'end',
       })),
-  },
-  visible.length === 0
-    ? h('p', { className: 'capital-automation-hint' }, emptyText)
-    : h('ul', { className: 'capital-automation-todolist', 'data-period': filter }, visible.map((entry) => h(TodoRow, {
-      key: entry.item.id,
-      item: entry.item,
-      period: entry.period,
+  }, rows.length === 0
+    ? h('p', { key: 'todo-empty', className: 'capital-automation-hint' }, emptyText)
+    : h('ul', { key: 'todo-list', className: 'capital-automation-todolist', 'data-period': filter }, rows.map((row) => h(TodoRow, {
+      key: row.key,
+      item: row.item,
+      period: row.period,
       showDue: true,
+      showCountdown: filter === 'future',
       onOpenSession,
       onDecide: onDecideTodo,
       checkpointHint,
-      pending: pendingTodoIds.has(entry.item.id),
+      pending: pendingTodoIds.has(row.item.id),
     }))))
 }
 
@@ -5985,7 +5900,6 @@ function BoardPage(props) {
         h(TodoPanel, {
           todos: board?.todos ?? [],
           tasks,
-          minDate: board?.range?.from ?? null,
           onOpenSession,
           onDecideTodo,
           pendingTodoIds,
@@ -6271,7 +6185,7 @@ function AutomationPage(props) {
 
   function decideTodo(item, action) {
     if (typeof item?.id !== 'string') return
-    if (action !== 'confirm' && action !== 'auto' && action !== 'defer') return
+    if (action !== 'confirm' && action !== 'auto' && action !== 'defer' && action !== 'reopen') return
     if (pendingTodoIds.has(item.id) || optimisticDecisionRef.current.has(item.id)) return
     // Paint the decision first; the write travels in the background and a crossing board poll is
     // overlaid with the same state.
@@ -6280,6 +6194,8 @@ function AutomationPage(props) {
       ackedAt: item.ackedAt,
       deferredAt: item.deferredAt,
       decision: item.decision,
+      decisionCoverage: item.decisionCoverage,
+      decisionUntil: item.decisionUntil,
       watch: item.watch,
     }
     optimisticDecisionRef.current.set(item.id, { action, at })
@@ -6291,7 +6207,9 @@ function AutomationPage(props) {
     setBoard((current) => applyTodoDecision(current, item.id, action, at))
     setNotice(action === 'confirm'
       ? zh.board.todoAcked
-      : action === 'defer' ? zh.board.todoDeferred : zh.board.todoAutoQueued)
+      : action === 'defer'
+        ? zh.board.todoDeferred
+        : action === 'reopen' ? zh.board.todoReopened : zh.board.todoAutoQueued)
     setBoardError('')
     void api.decideTodo(item.id, action).then(() => {
       optimisticDecisionRef.current.delete(item.id)

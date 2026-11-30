@@ -482,7 +482,7 @@ export const TodoConfirmSchema = z.strictObject({
 
 export const TodoDecisionSchema = z.strictObject({
   id: z.string().min(1).max(200),
-  action: z.enum(['confirm', 'defer', 'auto']),
+  action: z.enum(['confirm', 'defer', 'auto', 'reopen']),
 })
 
 export const StorageClearSchema = z.strictObject({

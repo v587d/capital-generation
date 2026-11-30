@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import { createAutomationStore } from '../automation/store.js'
 import { createBoardService, BoardError, todoEvidenceText, todoSourceText } from '../automation/board.js'
+import { TODO_DECISION_CONFIRMED_DAYS } from '../automation/defaults.js'
 import { tradingCalendar } from '../automation/calendar.js'
 import { BUILTIN_TASK_ICONS } from '../automation/task-icons.js'
 import { createFakeDomain } from './automation-harness.mjs'
@@ -581,7 +582,7 @@ test('卡片保留任务图标：自定义任务用创建时的选择，内置�
   assert.equal(builtinCard.origin, 'builtin')
 })
 
-test('TODO 确认：按 profile 落库，确认后保留已确认标记，后续运行再次出现', async () => {
+test('TODO 确认：按 profile 落库；同类说法在窗口内沿用决定，实质变化才重新出现', async () => {
   const { fake, store } = await makeStore()
   const task = await makeTask(store)
   const item = {
@@ -630,10 +631,25 @@ test('TODO 确认：按 profile 落库，确认后保留已确认标记，后续
     stocks: [stock],
   })
   const again = await service.board({ days: '14', tz: TZ })
-  assert.equal(again.todos.length, 1, '后续运行再次提到同一项时重新出现')
-  assert.equal(again.todos[0].ackedAt, undefined, '新版本不再沿用旧确认')
+  assert.equal(again.todos.length, 1, '同一件事只保留一行')
+  assert.equal(again.todos[0].ackedAt, stored[0].confirmedAt, '同一件事的新说法沿用决定，明天不再打扰')
+  assert.equal(again.todos[0].decisionCoverage, 'subject', '覆盖来自“同一件事”，不只是用户看到的那一版')
+  assert.match(again.todos[0].decisionUntil, /^\d{4}-\d{2}-\d{2}$/, '决定要带静默到期日，页面能说清到哪天')
   assert.equal(again.todos[0].lastSeenAt, '2026-11-04T03:00:00.000Z')
-  assert.equal(again.stocks[0].todoCount, 1)
+  assert.equal(again.stats.todos, 0, '被沿用决定的条目不再计入今日 TODO')
+  assert.equal(again.stocks[0].todoCount, 0, '个股跟进数同样不再计入')
+
+  await addBrief(store, task, {
+    key: 'ack-changed',
+    finishedAt: '2026-11-04T04:00:00.000Z',
+    items: [{ ...item, title: '指南针能否站回 43.50', trigger: '收盘价站回 43.50' }],
+    stocks: [stock],
+  })
+  const changed = await service.board({ days: '14', tz: TZ })
+  const changedRow = changed.todos.find((row) => row.title.includes('43.50'))
+  assert.ok(changedRow, '价位变了是新的条件，必须重新出现')
+  assert.equal(changedRow.ackedAt, undefined)
+  assert.equal(changedRow.decisionCoverage, undefined)
 })
 
 test('TODO 跟踪状态随 board 返回：触发与待人工的条目排在前面', async () => {
@@ -804,4 +820,233 @@ test('TODO 依据：旧记录里的数据集 ID 与 as-of 不进入展示', () =
     '只有数据集 ID 和采集时间的来源行不如不显示',
   )
   assert.equal(todoSourceText('Wind 日线，as-of 11-12 收盘'), 'Wind 日线，截至 11-12 收盘')
+})
+
+async function putTestWatch(store, item, overrides = {}) {
+  const at = item.firstSeenAt ?? '2026-11-03T00:40:32.876Z'
+  await store.putTodoWatch({
+    schemaVersion: 1,
+    id: overrides.id ?? `tw_${Math.random().toString(36).slice(2, 12)}`,
+    profileKey: store.profileKey,
+    todoId: item.id,
+    kind: item.kind === 'track' ? 'verify' : item.kind,
+    status: 'watching',
+    title: item.title,
+    ...(item.symbol === undefined ? {} : { symbol: item.symbol }),
+    ...(item.trigger === undefined ? {} : { trigger: item.trigger }),
+    ...(item.dueAt === undefined ? {} : { dueAt: item.dueAt }),
+    firstSeenAt: at,
+    lastSeenAt: at,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  })
+}
+
+test('TODO 合并：同一件事的不同说法只占一行，标的写法漂移也能对上', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  const stock = { symbol: '300803.SZ', name: '指南针', roles: ['holding'] }
+  await addBrief(store, task, {
+    key: 'merge-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', detail: '面板标记已 5 天', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' }],
+    stocks: [stock],
+  })
+  await addBrief(store, task, {
+    key: 'merge-2',
+    finishedAt: '2026-11-03T02:00:00.000Z',
+    items: [{ kind: 'confirm', title: '自报的指南针 100% 仓位是否还成立', symbol: '300803', sourceQuote: '自报 100% 仓位' }],
+    stocks: [stock],
+  })
+  await addBrief(store, task, {
+    key: 'merge-3',
+    finishedAt: '2026-11-04T00:30:00.000Z',
+    items: [{ kind: 'confirm', title: '确认指南针是否仍是100%单一持仓', symbol: '300803.SZ', sourceQuote: '面板 100% 单一持仓' }],
+    stocks: [stock],
+  })
+  const board = await boardService(store).board({ days: '14', tz: TZ })
+  assert.equal(board.todos.length, 1, '三个说法合成一行')
+  const [row] = board.todos
+  assert.equal(row.mergedCount, 2, '精确版本有两条，一条来自 300803、一条来自 300803.SZ')
+  assert.equal(row.seenCount, 3, '提及次数按运行去重后仍为 3')
+  assert.equal(row.title, '确认指南针是否仍是100%单一持仓', '展示最新一次的说法')
+  assert.equal(row.symbol, '300803.SZ')
+  assert.equal(row.symbolKey, '300803.SZ')
+  assert.equal(row.firstSeenAt, '2026-11-03T00:40:32.876Z')
+  assert.equal(row.lastSeenAt, '2026-11-04T00:30:00.000Z')
+  assert.equal(row.variants.length, 1)
+  assert.match(row.variants[0].title, /自报的指南针/)
+  assert.equal(board.stats.todos, 1)
+  assert.equal(board.stocks[0].todoCount, 1, '个股待跟进数与展开条目共用合并后的行')
+})
+
+test('TODO 决定跨版本：确认一个说法后，另一个说法在窗口内不再出现', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'subject-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' }],
+  })
+  const service = boardService(store)
+  const before = await service.board({ days: '14', tz: TZ })
+  await service.confirmTodo(before.todos[0].id)
+
+  await addBrief(store, task, {
+    key: 'subject-2',
+    finishedAt: '2026-11-04T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '自报的指南针 100% 仓位是否还成立', symbol: '300803', sourceQuote: '自报 100% 仓位' }],
+  })
+  const after = await service.board({ days: '14', tz: TZ })
+  assert.equal(after.todos.length, 1)
+  assert.ok(after.todos[0].ackedAt, '同一件事沿用已确认决定')
+  assert.equal(after.todos[0].decisionCoverage, 'subject')
+  assert.equal(after.stats.todos, 0, '不再计入今日 TODO')
+  assert.equal((await service.openTodos({ days: '14', tz: TZ })).length, 0, '核验候选里也不再出现')
+})
+
+test('TODO 决定窗口：到期后同一件事重新出现，用户仍能再处理', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'window-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' }],
+  })
+  const service = boardService(store)
+  const before = await service.board({ days: '14', tz: TZ })
+  await service.confirmTodo(before.todos[0].id)
+
+  const later = NOW + (TODO_DECISION_CONFIRMED_DAYS + 1) * 86_400_000
+  const laterBoard = boardService(store, undefined, { now: () => later })
+  await addBrief(store, task, {
+    key: 'window-2',
+    finishedAt: new Date(later - 3_600_000).toISOString(),
+    items: [{ kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' }],
+  })
+  const after = await service.board({ days: '14', tz: TZ })
+  assert.ok(after.todos[0].ackedAt, '窗口内仍然沿用决定')
+  const reopened = await laterBoard.board({ days: '14', tz: TZ })
+  assert.equal(reopened.todos.length, 1)
+  assert.equal(reopened.todos[0].ackedAt, undefined, '窗口到期后重新待处理')
+  assert.equal(reopened.stats.todos, 1)
+})
+
+test('TODO 决策记忆：把决定 join 回当天的说法，过期记录不喂给生成侧', async () => {
+  const { fake, store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'memory-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [
+      { kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', detail: '面板标记已 5 天', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' },
+      { kind: 'verify', title: '指南针能否站回 44.01', symbol: '300803.SZ', trigger: '收盘价站回 44.01', dueAt: '2026-11-07', sourceQuote: '收盘站回 44.01 才算修复' },
+    ],
+  })
+  const service = boardService(store)
+  const before = await service.board({ days: '14', tz: TZ })
+  const confirmRow = before.todos.find((row) => row.kind === 'confirm')
+  const verifyRow = before.todos.find((row) => row.kind === 'verify')
+  await service.confirmTodo(confirmRow.id)
+  await service.decideTodo(verifyRow.id, 'defer')
+
+  const memory = await service.decisionMemory({ now: NOW })
+  assert.equal(memory.length, 2)
+  const confirmDecision = memory.find((entry) => entry.decision === 'confirmed')
+  const deferredDecision = memory.find((entry) => entry.decision === 'deferred')
+  assert.equal(confirmDecision.title, '确认指南针100%持仓标记是否仍成立')
+  assert.equal(confirmDecision.symbol, '300803.SZ')
+  assert.equal(confirmDecision.detail, '面板标记已 5 天')
+  assert.equal(confirmDecision.decidedAt, before.todos[0].ackedAt ?? confirmDecision.decidedAt)
+  assert.equal(deferredDecision.kind, 'verify')
+  assert.equal(memory.some((entry) => entry.todoId !== undefined), false, '记忆不带内部 id')
+
+  // 把这条决定改到 100 天前：超出记忆窗口后不能再影响生成侧。
+  for (const [key, record] of fake.tables.get('todo_acks')) {
+    fake.tables.get('todo_acks').set(key, { ...record, confirmedAt: '2026-07-01T00:00:00.000Z' })
+  }
+  assert.equal((await service.decisionMemory({ now: NOW })).length, 0)
+})
+
+test('TODO 撤回决定：恢复待处理，并让跟踪态回到人工处理', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'reopen-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' }],
+  })
+  const service = boardService(store)
+  const before = await service.board({ days: '14', tz: TZ })
+  const row = before.todos[0]
+  await putTestWatch(store, row, { status: 'watching' })
+  await service.confirmTodo(row.id)
+  assert.equal((await store.listTodoWatches())[0].status, 'resolved')
+
+  const result = await service.decideTodo(row.id, 'reopen')
+  assert.equal(result.action, 'reopen')
+  assert.equal((await store.listTodoAcks()).length, 0, '决定被撤回')
+  const watch = (await store.listTodoWatches())[0]
+  assert.equal(watch.status, 'needs_human', '跟踪态回到等你处理')
+  assert.match(watch.handoffReason, /撤回/)
+  const after = await service.board({ days: '14', tz: TZ })
+  assert.equal(after.todos[0].ackedAt, undefined)
+  assert.equal(after.stats.todos, 1)
+  await assert.rejects(service.decideTodo(row.id, 'reopen'), (error) => error.code === 'todo_not_decided')
+})
+
+test('TODO 合并行沿用任一版本的跟踪态，不重复建 watch', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'watch-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [{ kind: 'verify', title: '指南针能否站回 44.01', symbol: '300803.SZ', trigger: '收盘价站回 44.01', dueAt: '2026-11-07', sourceQuote: '收盘站回 44.01 才算修复' }],
+  })
+  await addBrief(store, task, {
+    key: 'watch-2',
+    finishedAt: '2026-11-04T00:40:32.876Z',
+    items: [{ kind: 'verify', title: '指南针还能站回 44.01 吗', symbol: '300803', trigger: '收盘价站回 44.01', dueAt: '2026-11-07', sourceQuote: '收盘站回 44.01 才算修复' }],
+  })
+  const board = await boardService(store).board({ days: '14', tz: TZ })
+  const opened = await boardService(store).openTodos({ days: '14', tz: TZ })
+  assert.equal(opened.length, 1, '一条待验证条件只出现一次')
+  const older = opened[0].variants?.[0]?.id
+  await putTestWatch(store, { ...opened[0], id: older ?? opened[0].id }, { id: 'tw_sticky', status: 'watching' })
+  const after = await boardService(store).board({ days: '14', tz: TZ })
+  const row = after.todos[0]
+  assert.equal(row.watch.status, 'watching', '合并行展示同级版本的跟踪态')
+  assert.ok(row.id === (older ?? opened[0].id) || row.watchSourceId === (older ?? opened[0].id), '跟踪态来自同级版本而不是重建')
+  assert.equal((await store.listTodoWatches()).length, 1, '折叠后的行只对应一条 watch')
+  assert.equal(board.todos.length, 1)
+})
+
+test('TODO 撤回决定：换过说法的同一件事也一起放开', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'reopen-cross-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '确认指南针100%持仓标记是否仍成立', symbol: '300803.SZ', sourceQuote: '面板 100% 持仓' }],
+  })
+  const service = boardService(store)
+  const first = await service.board({ days: '14', tz: TZ })
+  await service.confirmTodo(first.todos[0].id)
+
+  await addBrief(store, task, {
+    key: 'reopen-cross-2',
+    finishedAt: '2026-11-04T00:40:32.876Z',
+    items: [{ kind: 'confirm', title: '自报的指南针 100% 仓位是否还成立', symbol: '300803', sourceQuote: '自报 100% 仓位' }],
+  })
+  const covered = await service.board({ days: '14', tz: TZ })
+  assert.equal(covered.todos.length, 1)
+  assert.ok(covered.todos[0].ackedAt, '新说法仍沿用决定')
+
+  await service.decideTodo(covered.todos[0].id, 'reopen')
+  assert.equal((await store.listTodoAcks()).length, 0, '撤回要连同类说法的决定一起清掉')
+  const open = await service.board({ days: '14', tz: TZ })
+  assert.equal(open.todos.length, 1)
+  assert.equal(open.todos[0].ackedAt, undefined, '整件事回到待处理')
+  assert.equal(open.stats.todos, 1)
 })

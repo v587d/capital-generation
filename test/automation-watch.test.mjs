@@ -558,9 +558,33 @@ test('TODO 决定：忽略软关闭当前版本，新版本重新打开', async 
   const nextDay = watchService(store, NOW + 24 * 60 * 60_000)
   await nextDay.sync()
   const reopened = (await store.listTodoWatches())[0]
-  assert.equal(reopened.status, 'needs_human', '新版本重新打开人工确认')
+  assert.equal(reopened.status, 'resolved', '同类问题在窗口内沿用忽略，不再打开人工确认')
   const reopenedBoard = await boardService(store, NOW + 24 * 60 * 60_000).board({ days: '14', tz: TZ })
-  assert.equal(reopenedBoard.todos.find((item) => item.id === before.todoId).deferredAt, undefined, '新版本不再沿用忽略决定')
+  const row = reopenedBoard.todos.find((item) => item.id === before.todoId)
+  assert.equal(row.deferredAt, result.decidedAt, '沿用上一次忽略决定')
+  assert.equal(reopenedBoard.stats.todos, 0, '忽略过的同类问题不再计入今日 TODO')
+})
+
+test('TODO 决定：换个说法但数字没变，也算同一件事', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, [CONFIRM_ITEM], { key: 'wording-1' })
+  const watches = watchService(store)
+  await watches.sync()
+  const board = boardService(store)
+  const before = (await store.listTodoWatches())[0]
+  await board.decideTodo(before.todoId, 'defer')
+
+  await addBrief(store, task, [
+    { ...CONFIRM_ITEM, title: '自报的指南针 100% 仓位是否还成立' },
+  ], { key: 'wording-2', finishedAt: '2026-11-05T01:40:32.876Z' })
+  const nextDay = watchService(store, NOW + 24 * 60 * 60_000)
+  await nextDay.sync()
+  assert.equal((await store.listTodoWatches())[0].status, 'resolved', '换了说法也不重新打开')
+  const after = await boardService(store, NOW + 24 * 60 * 60_000).board({ days: '14', tz: TZ })
+  assert.equal(after.todos.length, 1, '两种说法合成一行')
+  assert.ok(after.todos[0].deferredAt, '沿用忽略决定')
+  assert.equal(after.stats.todos, 0)
 })
 
 test('TODO 决定：confirm 转入自动核验后进入候选，失败退回人工', async () => {

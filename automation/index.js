@@ -143,6 +143,7 @@ export function createAutomationRuntime(options) {
     scheduler,
     now,
     logger,
+    loadDecisions: (input) => boardService.decisionMemory(input),
   })
   const service = createAutomationService({
     store,
