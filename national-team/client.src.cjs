@@ -334,6 +334,8 @@ const CSS = `
 .cnt-tab { height: 30px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 20px; white-space: nowrap; cursor: pointer; }
 .cnt-tab:hover { color: var(--dsw-alias-label-primary); }
 .cnt-tab[aria-selected="true"] { background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary); font-weight: 600; }
+.cnt-tabs + .cnt-cardnote { margin-left: 0; }
+.cnt-notedays { display: inline-block; min-width: 18px; }
 .cnt-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12.5px; line-height: 20px; font-weight: 500; cursor: pointer; }
 .cnt-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .cnt-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -1168,10 +1170,16 @@ function Overview({ data, range, onRangeChange, onOpenEtf, t }) {
   const series = data.series ?? null
   const chart = useMemo(() => buildFlowChart(series), [series])
   const rangeInfo = data.range ?? null
-  const rangeNote = rangeInfo !== null && typeof rangeInfo === 'object' && typeof rangeInfo.from === 'string' && typeof rangeInfo.to === 'string'
-    ? fill(t('chart.range'), { from: rangeInfo.from, days: isFiniteNumber(rangeInfo.days) ? rangeInfo.days : NONE })
-    : null
   const weekly = chart !== null && chart.weekly === true
+  const [rangePrefix, ...rangeRest] = t('chart.range').split('{days}')
+  const rangeNote = rangeInfo !== null && typeof rangeInfo === 'object' && typeof rangeInfo.from === 'string'
+    ? h('span', { className: 'cnt-cardnote' },
+      fill(rangePrefix, { from: rangeInfo.from }),
+      // Fixed-width digit slot: 63 → 252 must not shove the tabs left.
+      h('span', { className: 'cnt-notedays' }, isFiniteNumber(rangeInfo.days) ? String(rangeInfo.days) : NONE),
+      rangeRest.join('{days}'),
+      weekly ? ` · ${t('chart.week')}` : '')
+    : null
   const asOf = typeof data.asOf === 'string' ? data.asOf : null
   const flowTitle = asOf === null ? t('chart.flow') : fill(t('chart.flowTitle'), { unit: t('unit.yi'), asOf })
   return h('div', { className: 'cnt-overview' },
@@ -1180,7 +1188,7 @@ function Overview({ data, range, onRangeChange, onOpenEtf, t }) {
       h('div', { className: 'cnt-cardhead' },
         h('span', { className: 'cnt-cardtitle' }, flowTitle),
         h(RangeTabs, { range, onChange: onRangeChange, t }),
-        h('span', { className: 'cnt-cardnote' }, [rangeNote, weekly ? t('chart.week') : null].filter((part) => part !== null).join(' · '))),
+        rangeNote),
       h('div', { className: 'cnt-chartbody' },
         chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(FlowCharts, { chart, t }))),
     h(GroupTable, { groups: data.groups, t }),
