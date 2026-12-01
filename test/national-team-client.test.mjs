@@ -23,7 +23,7 @@ const CHART = {
   cum: [55.66 * YI, -26.9 * YI, -26.9 * YI, -25.666 * YI, -25.666 * YI],
   weekly: false,
 }
-const VIEW = { left: 0, top: 0, width: 960, height: 240 }
+const VIEW = { left: 0, top: 0, width: 960, height: 480 }
 
 let hookStore = []
 let hookCursor = 0
@@ -102,7 +102,7 @@ function mount() {
 
 function renderChart(mod, props) {
   hookCursor = 0
-  return mod.NetBarsChart(props)
+  return mod.FlowCharts(props)
 }
 
 /** Invokes function components once so host nodes and their text are reachable. */
@@ -149,12 +149,14 @@ function chartWithHover(mod, chart = CHART) {
   resetHooks()
   const tree = renderChart(mod, { chart, t })
   const wrap = classNodes(tree, 'cnt-chartwrap')[0]
-  assert.ok(wrap, '柱图必须包一层相对定位容器（提示框以它为坐标系）')
+  assert.ok(wrap, '图组必须包一层相对定位容器（提示框以它为坐标系）')
   wrap.props.ref.current = { getBoundingClientRect: () => VIEW }
+  const count = chart.labels.length
   const hits = classNodes(tree, 'cnt-hit')
-  assert.equal(hits.length, chart.labels.length, '每根柱子都要有自己的整列热区')
+  assert.equal(hits.length, count * 2, '每日 / 累计两幅图各自都要有整列热区')
   return {
-    hover: (index, point) => hits[index].props.onMouseMove(point),
+    // plot 0 = 每日柱图, plot 1 = 累计折线：两边都能起悬停，且指向同一天。
+    hover: (index, point, plot = 0) => hits[index + plot * count].props.onMouseMove(point),
     render: () => renderChart(mod, { chart, t }),
   }
 }
@@ -166,7 +168,7 @@ test('客户端 bundle：登记 id、导出 apply 与可渲染的柱图组件', 
   assert.equal(mod.name, 'capital-national-team')
   assert.deepEqual([...mod.inject].sort(), ['locale', 'slots'])
   assert.equal(typeof mod.apply, 'function')
-  assert.equal(typeof mod.NetBarsChart, 'function', '改完源码必须重建 client.js（图表组件来自构建产物）')
+  assert.equal(typeof mod.FlowCharts, 'function', '改完源码必须重建 client.js（图组组件来自构建产物）')
 })
 
 test('悬停柱体：提示框给日期、当日净额与区间累计', () => {
@@ -187,7 +189,22 @@ test('悬停柱体：提示框给日期、当日净额与区间累计', () => {
   assert.ok(text.includes('-82.56'), `提示框净额应为 -82.56 亿元：${text}`)
   assert.ok(text.includes('区间累计'), `提示框缺少累计标签：${text}`)
   assert.ok(text.includes('-26.90'), `提示框累计应为 -26.90 亿元：${text}`)
-  assert.equal(classNodes(tree, 'cnt-bandhover').length, 1, '悬停列要有整列高亮')
+  assert.equal(classNodes(tree, 'cnt-bandhover').length, 2, '两幅图都要给出悬停列高亮')
+  assert.equal(classNodes(tree, 'cnt-cross').length, 2, '两幅图共用同一条准线')
+})
+
+test('两幅图联动：在累计图上悬停，柱图同样定位到同一天', () => {
+  const { mod } = mount()
+  const view = chartWithHover(mod)
+  view.hover(3, { clientX: 600, clientY: 300 }, 1)
+  const tree = view.render()
+  const tip = classNodes(tree, 'cnt-tip')[0]
+  assert.ok(tip, '在累计图上悬停同样要出提示框')
+  assert.ok(textOf(tip).includes('2026-11-27'), `提示框应指向同一天：${textOf(tip)}`)
+  const band = classNodes(tree, 'cnt-bandhover')
+  assert.equal(band.length, 2, '两幅图的同一天都要高亮')
+  assert.equal(band[0].props.x, band[1].props.x, '两幅图的高亮列必须对齐同一天')
+  assert.equal(classNodes(tree, 'cnt-dot-hover').length, 1, '累计图上要标出当天累计值的点')
 })
 
 test('悬停柱体：贴右边与下半区时提示框翻转，不越出图表', () => {
@@ -238,11 +255,11 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   const changes = []
   const tree = mod.Overview({ data, range: '3m', onRangeChange: (id) => changes.push(id), onOpenEtf: () => {}, t })
   const titles = classNodes(tree, 'cnt-cardtitle').map(textOf)
-  assert.equal(titles[0], '每日净申赎（单位：亿元，截至 2026-11-30）')
-  assert.equal(titles[1], '累计净申赎（单位：亿元，截至 2026-11-30）')
-  // The unit lives in the title now; the plot text must not repeat it, and the cum note keeps only 按周聚合.
+  assert.deepEqual(titles.slice(0, 1), ['净申赎（单位：亿元，截至 2026-11-30）'])
+  assert.deepEqual(classNodes(tree, 'cnt-subtitle').map(textOf), ['每日净申赎', '累计净申赎'], '两幅图归入同一张卡片，用子标题区分')
+  // The unit lives in the title now; the plots must not repeat it.
   const notes = classNodes(tree, 'cnt-cardnote').map(textOf)
-  assert.equal(notes.length, 1, `只有每日卡片保留右侧区间说明：${notes.join(' | ')}`)
+  assert.equal(notes.length, 1, `只有一张净申赎卡片，右侧保留区间说明：${notes.join(' | ')}`)
   assert.ok(notes[0].includes('2026-08-26 起 · 63 个交易日'), notes[0])
   assert.equal(notes[0].includes('2026-11-30'), false, '区间说明不得再重复标题里的截止日')
   assert.equal(notes[0].includes('亿元'), false, '右侧说明不得再写单位')
@@ -299,7 +316,7 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
   assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')

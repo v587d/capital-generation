@@ -88,8 +88,8 @@ const zh = {
   'divergence.none': '无',
   'chart.daily': '每日净申赎',
   'chart.cum': '累计净申赎',
-  'chart.dailyTitle': '每日净申赎（单位：{unit}，截至 {asOf}）',
-  'chart.cumTitle': '累计净申赎（单位：{unit}，截至 {asOf}）',
+  'chart.flow': '净申赎',
+  'chart.flowTitle': '净申赎（单位：{unit}，截至 {asOf}）',
   'unit.yi': '亿元',
   'unit.sharesYi': '亿份',
   'chart.week': '按周聚合',
@@ -219,8 +219,8 @@ const en = {
   'divergence.none': 'None',
   'chart.daily': 'Daily net flow',
   'chart.cum': 'Cumulative net flow',
-  'chart.dailyTitle': 'Daily net flow (unit: {unit}, as of {asOf})',
-  'chart.cumTitle': 'Cumulative net flow (unit: {unit}, as of {asOf})',
+  'chart.flow': 'Net flow',
+  'chart.flowTitle': 'Net flow (unit: {unit}, as of {asOf})',
   'unit.yi': 'CNY 100M',
   'unit.sharesYi': '100M shares',
   'chart.week': 'Aggregated weekly',
@@ -348,6 +348,14 @@ const CSS = `
 .cnt-chartempty { padding: 30px 12px; text-align: center; font-size: 12.5px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cnt-chartsvg { display: block; width: 100%; height: auto; }
 .cnt-chartwrap { position: relative; }
+.cnt-flowplot { display: flex; flex-direction: column; }
+.cnt-flowplot + .cnt-flowplot { margin-top: 10px; }
+.cnt-subhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 2px 2px; }
+.cnt-subtitle { font-size: 12px; line-height: 18px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.cnt-subhead .cnt-legend { padding: 0; }
+.cnt-cross { stroke: var(--dsw-alias-border-l3); stroke-width: 1; stroke-dasharray: 3 3; }
+.cnt-dot-hover { fill: var(--dsw-alias-label-primary); }
+.cnt-swatch-cum { background: var(--dsw-alias-state-business-primary); }
 .cnt-hit { fill: transparent; pointer-events: all; }
 .cnt-bandhover { fill: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
 .cnt-tip { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; width: max-content; padding: 7px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); font-size: 11.5px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
@@ -810,11 +818,7 @@ function NetTooltip({ tip, chart, t }) {
   chart.weekly ? h('div', { className: 'cnt-tipnote' }, t('tip.week')) : null)
 }
 
-function NetBarsChart({ chart, t }) {
-  const [tip, setTip] = useState(null)
-  const wrapRef = useRef(null)
-  // A new range rebuilds the point list, so any held index must go before it points at another day.
-  useEffect(() => { setTip(null) }, [chart])
+function NetBarsChart({ chart, hovered, onHover, t }) {
   const values = chart.net
   const count = values.length
   const domain = domainOf(values, true)
@@ -830,30 +834,19 @@ function NetBarsChart({ chart, t }) {
   const gridValues = [0, 1, 2, 3, 4].map((step) => high - ((high - low) * step) / 4)
   const lastTickX = BAR_VIEW.left + plotWidth
   const unit = t('unit.yi')
-  // Bands (not the 1–16px bars) are the hit targets, so the whole column is hoverable.
-  const track = (index, event) => {
-    const node = wrapRef.current
-    if (node === null || typeof node.getBoundingClientRect !== 'function') return
-    const box = node.getBoundingClientRect()
-    if (!(box.width > 0) || !(box.height > 0)) return
-    const x = event.clientX - box.left
-    const y = event.clientY - box.top
-    // Sub-2px moves keep the same object, so React bails out instead of re-rendering 250 bands.
-    setTip((current) => (
-      current !== null && current.index === index && Math.abs(current.x - x) < 2 && Math.abs(current.y - y) < 2
-        ? current
-        : { index, x, y, width: box.width, height: box.height }
-    ))
-  }
-  const hovered = tip === null ? null : tip.index
-  return h('div', { className: 'cnt-chartwrap', ref: wrapRef, onMouseLeave: () => setTip(null) },
+  const crossX = hovered === null ? null : (BAR_VIEW.left + hovered * band + band / 2).toFixed(1)
+  return h('div', { className: 'cnt-flowplot' },
+    h('div', { className: 'cnt-subhead' },
+      h('span', { className: 'cnt-subtitle' }, t('chart.daily')),
+      h('div', { className: 'cnt-legend' },
+        h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-up' }), t('dir.inflow')),
+        h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-down' }), t('dir.outflow')))),
     h('svg', {
       className: 'cnt-chartsvg',
       viewBox: `0 0 ${BAR_VIEW.width} ${BAR_VIEW.height}`,
       role: 'img',
       'aria-label': `${t('chart.daily')} · ${unit}`,
       preserveAspectRatio: 'xMidYMid meet',
-      onMouseLeave: () => setTip(null),
     },
     gridValues.map((value, order) => {
       const y = scaleY(value)
@@ -883,11 +876,13 @@ function NetBarsChart({ chart, t }) {
       })
     }),
     h('line', { className: 'cnt-zero', x1: BAR_VIEW.left, x2: lastTickX, y1: zeroY, y2: zeroY }),
+    crossX === null ? null : h('line', { className: 'cnt-cross', x1: crossX, x2: crossX, y1: BAR_VIEW.top, y2: BAR_VIEW.top + plotHeight }),
     ticks.map((index) => {
       const anchor = index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle'
       const x = index === 0 ? BAR_VIEW.left : index === count - 1 ? lastTickX : BAR_VIEW.left + index * band + band / 2
       return h('text', { key: `cnt-bar-tick-${index}`, className: 'cnt-axis', x, y: BAR_VIEW.height - 8, textAnchor: anchor }, shortDate(chart.labels[index]))
     }),
+    // Bands (not the 1–16px bars) are the hit targets, so the whole column is hoverable.
     values.map((value, index) => h('rect', {
       key: `cnt-hit-${index}`,
       className: 'cnt-hit',
@@ -895,12 +890,11 @@ function NetBarsChart({ chart, t }) {
       y: BAR_VIEW.top,
       width: band.toFixed(2),
       height: plotHeight.toFixed(2),
-      onMouseMove: (event) => track(index, event),
-    }))),
-    tip === null ? null : h(NetTooltip, { tip, chart, t }))
+      onMouseMove: (event) => onHover(index, event),
+    }))))
 }
 
-function CumLineChart({ chart, t }) {
+function CumLineChart({ chart, hovered, onHover, t }) {
   const values = chart.cum
   if (values === null) return h('div', { className: 'cnt-chartempty' }, t('chart.empty'))
   const count = values.length
@@ -925,27 +919,77 @@ function CumLineChart({ chart, t }) {
       break
     }
   }
-  return h('svg', {
-    className: 'cnt-chartsvg',
-    viewBox: `0 0 ${CUM_VIEW.width} ${CUM_VIEW.height}`,
-    role: 'img',
-    'aria-label': `${t('chart.cum')} · ${unit}`,
-    preserveAspectRatio: 'xMidYMid meet',
-  },
-  gridValues.map((value, order) => {
-    const y = scaleY(value)
-    return h('g', { key: `cnt-cum-grid-${order}` },
-      h('line', { className: 'cnt-grid', x1: CUM_VIEW.left, x2: lastTickX, y1: y, y2: y }),
-      h('text', { className: 'cnt-axis', x: CUM_VIEW.left - 8, y: y + 3.5, textAnchor: 'end' }, yiText(value)))
-  }),
-  h('line', { className: 'cnt-zero', x1: CUM_VIEW.left, x2: lastTickX, y1: zeroY, y2: zeroY }),
-  path === '' ? null : h('path', { className: 'cnt-line cnt-line-cum', d: path }),
-  lastIndex < 0 ? null : h('circle', { className: 'cnt-dot', cx: xOf(lastIndex).toFixed(1), cy: scaleY(values[lastIndex]).toFixed(1), r: 2.6 }),
-  ticks.map((index) => {
-    const anchor = index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle'
-    const x = index === 0 ? CUM_VIEW.left : index === count - 1 ? lastTickX : xOf(index)
-    return h('text', { key: `cnt-cum-tick-${index}`, className: 'cnt-axis', x, y: CUM_VIEW.height - 8, textAnchor: anchor }, shortDate(chart.labels[index]))
-  }))
+  const crossX = hovered === null ? null : xOf(hovered)
+  const hoverY = hovered === null || !isFiniteNumber(values[hovered]) ? null : scaleY(values[hovered])
+  return h('div', { className: 'cnt-flowplot' },
+    h('div', { className: 'cnt-subhead' },
+      h('span', { className: 'cnt-subtitle' }, t('chart.cum'))),
+    h('svg', {
+      className: 'cnt-chartsvg',
+      viewBox: `0 0 ${CUM_VIEW.width} ${CUM_VIEW.height}`,
+      role: 'img',
+      'aria-label': `${t('chart.cum')} · ${unit}`,
+      preserveAspectRatio: 'xMidYMid meet',
+    },
+    gridValues.map((value, order) => {
+      const y = scaleY(value)
+      return h('g', { key: `cnt-cum-grid-${order}` },
+        h('line', { className: 'cnt-grid', x1: CUM_VIEW.left, x2: lastTickX, y1: y, y2: y }),
+        h('text', { className: 'cnt-axis', x: CUM_VIEW.left - 8, y: y + 3.5, textAnchor: 'end' }, yiText(value)))
+    }),
+    hovered === null ? null : h('rect', {
+      className: 'cnt-bandhover',
+      x: (CUM_VIEW.left + hovered * band).toFixed(1),
+      y: CUM_VIEW.top,
+      width: band.toFixed(1),
+      height: plotHeight.toFixed(1),
+    }),
+    h('line', { className: 'cnt-zero', x1: CUM_VIEW.left, x2: lastTickX, y1: zeroY, y2: zeroY }),
+    path === '' ? null : h('path', { className: 'cnt-line cnt-line-cum', d: path }),
+    lastIndex < 0 ? null : h('circle', { className: 'cnt-dot', cx: xOf(lastIndex).toFixed(1), cy: scaleY(values[lastIndex]).toFixed(1), r: 2.6 }),
+    crossX === null ? null : h('line', { className: 'cnt-cross', x1: crossX.toFixed(1), x2: crossX.toFixed(1), y1: CUM_VIEW.top, y2: CUM_VIEW.top + plotHeight }),
+    hoverY === null ? null : h('circle', { className: 'cnt-dot cnt-dot-hover', cx: crossX.toFixed(1), cy: hoverY.toFixed(1), r: 3.2 }),
+    ticks.map((index) => {
+      const anchor = index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle'
+      const x = index === 0 ? CUM_VIEW.left : index === count - 1 ? lastTickX : xOf(index)
+      return h('text', { key: `cnt-cum-tick-${index}`, className: 'cnt-axis', x, y: CUM_VIEW.height - 8, textAnchor: anchor }, shortDate(chart.labels[index]))
+    }),
+    values.map((value, index) => h('rect', {
+      key: `cnt-cum-hit-${index}`,
+      className: 'cnt-hit',
+      x: (CUM_VIEW.left + index * band).toFixed(2),
+      y: CUM_VIEW.top,
+      width: band.toFixed(2),
+      height: plotHeight.toFixed(2),
+      onMouseMove: (event) => onHover(index, event),
+    }))))
+}
+
+/** Both plots share one hovered session: a bar, a crosshair and a tooltip read the same day. */
+function FlowCharts({ chart, t }) {
+  const [tip, setTip] = useState(null)
+  const wrapRef = useRef(null)
+  // A new range rebuilds the point list, so any held index must go before it points at another day.
+  useEffect(() => { setTip(null) }, [chart])
+  const track = (index, event) => {
+    const node = wrapRef.current
+    if (node === null || typeof node.getBoundingClientRect !== 'function') return
+    const box = node.getBoundingClientRect()
+    if (!(box.width > 0) || !(box.height > 0)) return
+    const x = event.clientX - box.left
+    const y = event.clientY - box.top
+    // Sub-2px moves keep the same object, so React bails out instead of re-rendering 250 bands.
+    setTip((current) => (
+      current !== null && current.index === index && Math.abs(current.x - x) < 2 && Math.abs(current.y - y) < 2
+        ? current
+        : { index, x, y, width: box.width, height: box.height }
+    ))
+  }
+  const hovered = tip === null ? null : tip.index
+  return h('div', { className: 'cnt-chartwrap cnt-flowwrap', ref: wrapRef, onMouseLeave: () => setTip(null) },
+    h(NetBarsChart, { chart, hovered, onHover: track, t }),
+    h(CumLineChart, { chart, hovered, onHover: track, t }),
+    tip === null ? null : h(NetTooltip, { tip, chart, t }))
 }
 
 function DetailChart({ model, t }) {
@@ -1106,25 +1150,16 @@ function Overview({ data, range, onRangeChange, onOpenEtf, t }) {
     : null
   const weekly = chart !== null && chart.weekly === true
   const asOf = typeof data.asOf === 'string' ? data.asOf : null
-  const dailyTitle = asOf === null ? t('chart.daily') : fill(t('chart.dailyTitle'), { unit: t('unit.yi'), asOf })
+  const flowTitle = asOf === null ? t('chart.flow') : fill(t('chart.flowTitle'), { unit: t('unit.yi'), asOf })
   return h('div', { className: 'cnt-overview' },
     h(DirectionCards, { direction: data.direction ?? null, t }),
     h('section', { className: 'cnt-card' },
       h('div', { className: 'cnt-cardhead' },
-        h('span', { className: 'cnt-cardtitle' }, dailyTitle),
+        h('span', { className: 'cnt-cardtitle' }, flowTitle),
         h(RangeTabs, { range, onChange: onRangeChange, t }),
         h('span', { className: 'cnt-cardnote' }, [rangeNote, weekly ? t('chart.week') : null].filter((part) => part !== null).join(' · '))),
       h('div', { className: 'cnt-chartbody' },
-        h('div', { className: 'cnt-legend' },
-          h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-up' }), t('dir.inflow')),
-          h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-down' }), t('dir.outflow'))),
-        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(NetBarsChart, { chart, t }))),
-    h('section', { className: 'cnt-card' },
-      h('div', { className: 'cnt-cardhead' },
-        h('span', { className: 'cnt-cardtitle' }, asOf === null ? t('chart.cum') : fill(t('chart.cumTitle'), { unit: t('unit.yi'), asOf })),
-        weekly ? h('span', { className: 'cnt-cardnote' }, t('chart.week')) : null),
-      h('div', { className: 'cnt-chartbody' },
-        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(CumLineChart, { chart, t }))),
+        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(FlowCharts, { chart, t }))),
     h(GroupTable, { groups: data.groups, t }),
     h(EtfTable, { etfs: data.etfs, onOpen: onOpenEtf, t }))
 }
@@ -1525,6 +1560,6 @@ function apply(ctx) {
 exports.name = ENTRY_NAME
 exports.inject = ['slots', 'locale']
 exports.apply = apply
-exports.NetBarsChart = NetBarsChart
+exports.FlowCharts = FlowCharts
 exports.Overview = Overview
 exports.DetailView = DetailView
