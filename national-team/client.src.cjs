@@ -3,7 +3,6 @@
 // plain SVG (no chart library, no page globals). No turn-tail slot and no custom session events.
 const { createElement: h, useEffect, useMemo, useRef, useState } = require('react')
 const {
-  IconChevronDownOutlineRegular,
   IconDataOutlineRegular,
   IconRefreshOutlineRegular,
 } = require('@deepseek-ai/dsh-client-ui-primitives')
@@ -172,8 +171,7 @@ const zh = {
   'footer.holdersBody': '汇金持仓为 2025 年年报静态值（此后不再逐只披露）；机构占比为 2026-06-30 报告期。',
   'footer.disclaimerTitle': '免责',
   'footer.disclaimerBody': '深交所自 2026-11-30 起停发 ETF 实时申赎指标；盘中折溢价、内外盘与成交强度只用于推断，不是申赎数据。本页不构成投资建议。',
-  'footer.expand': '展开',
-  'footer.collapse': '收起',
+  'footer.trigger': '口径与免责',
 }
 
 const en = {
@@ -310,8 +308,7 @@ const en = {
   'footer.holdersBody': 'Central Huijin holdings are the static 2025 annual-report values (no per-ETF disclosure since); institution share is the 2026-06-30 reporting period.',
   'footer.disclaimerTitle': 'Disclaimer',
   'footer.disclaimerBody': 'SZSE stopped publishing real-time ETF creation/redemption metrics on 2026-11-30; intraday premium, order-flow and turnover intensity are inference only, not creation/redemption data. This page is not investment advice.',
-  'footer.expand': 'Expand',
-  'footer.collapse': 'Collapse',
+  'footer.trigger': 'Basis & disclaimer',
 }
 
 const CSS = `
@@ -450,14 +447,17 @@ const CSS = `
 .cnt-bignum { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
 .cnt-bignumlabel { font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
 .cnt-bignumvalue { font-size: 18px; line-height: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.cnt-footer { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding-top: 14px; border-top: .5px solid var(--dsw-alias-border-l2); }
-.cnt-footersummary { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
-.cnt-footersections { display: flex; flex-direction: column; gap: 1px; }
-.cnt-footerbtn { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; max-width: 100%; padding: 4px 6px; border: none; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 18px; cursor: pointer; }
-.cnt-footerbtn:hover { background: var(--dsw-alias-interactive-bg-hover-accent); color: var(--dsw-alias-label-primary); }
-.cnt-footerchevron { transition: transform .15s ease; }
-.cnt-footerchevron[data-open="true"] { transform: rotate(180deg); }
-.cnt-footerbody { padding: 0 6px 8px 25px; font-size: 12px; line-height: 19px; color: var(--dsw-alias-label-tertiary); }
+.cnt-titlerow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.cnt-basis { position: relative; display: inline-flex; }
+.cnt-basisbtn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: .5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent); color: var(--dsw-alias-state-business-primary); font-family: inherit; font-size: 12px; line-height: 18px; font-weight: 500; cursor: help; }
+.cnt-basisbtn:hover { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent); }
+.cnt-basiscircle { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border: .5px solid currentColor; border-radius: 50%; font-size: 9px; line-height: 1; }
+.cnt-basispanel { position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; width: max-content; max-width: 520px; padding: 10px 12px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
+.cnt-basis:hover .cnt-basispanel, .cnt-basis:focus-within .cnt-basispanel { opacity: 1; visibility: visible; }
+.cnt-basissummary { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.cnt-basissection { margin-top: 8px; }
+.cnt-basistitle { font-size: 11.5px; line-height: 17px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.cnt-basisbody { margin-top: 2px; font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); }
 @media (max-width: 1040px) { .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .cnt-inner { padding: 20px 16px 28px; } .cnt-head { flex-direction: column; } .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cnt-bignums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 `
@@ -1275,32 +1275,25 @@ function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, t
     series.status === 'ready' ? h(DetailRecent, { data, t }) : null)
 }
 
-function Footer({ t }) {
-  const [open, setOpen] = useState({ basis: false, holders: false, disclaimer: false })
+function BasisNote({ t }) {
   const sections = [
     { id: 'basis', titleKey: 'footer.basisTitle', bodyKey: 'footer.basisBody' },
     { id: 'holders', titleKey: 'footer.holdersTitle', bodyKey: 'footer.holdersBody' },
     { id: 'disclaimer', titleKey: 'footer.disclaimerTitle', bodyKey: 'footer.disclaimerBody' },
   ]
-  const toggle = (id) => setOpen((current) => ({ ...current, [id]: current[id] !== true }))
-  return h('footer', { className: 'cnt-footer' },
-    h('div', { className: 'cnt-footersummary' }, t('footer.summary')),
-    h('div', { className: 'cnt-footersections' },
-      sections.map((section) => {
-        const expanded = open[section.id] === true
-        return h('div', { key: section.id, className: 'cnt-footersection' },
-          h('button', {
-            type: 'button',
-            className: 'cnt-footerbtn',
-            'aria-expanded': expanded ? 'true' : 'false',
-            'aria-controls': `cnt-footer-${section.id}`,
-            'aria-label': `${t(section.titleKey)} ${expanded ? t('footer.collapse') : t('footer.expand')}`,
-            onClick: () => toggle(section.id),
-          },
-          h('span', null, t(section.titleKey)),
-          h(IconChevronDownOutlineRegular, { size: 13, className: 'cnt-footerchevron', 'data-open': expanded ? 'true' : 'false' })),
-          expanded ? h('div', { id: `cnt-footer-${section.id}`, className: 'cnt-footerbody' }, t(section.bodyKey)) : null)
-      })))
+  return h('span', { className: 'cnt-basis' },
+    h('button', {
+      type: 'button',
+      className: 'cnt-basisbtn',
+      'aria-label': `${t('footer.trigger')}：${t('footer.summary')}`,
+    },
+    h('span', { className: 'cnt-basiscircle', 'aria-hidden': 'true' }, '?'),
+    h('span', null, t('footer.trigger'))),
+    h('div', { className: 'cnt-basispanel', 'aria-hidden': 'true' },
+      h('div', { className: 'cnt-basissummary' }, t('footer.summary')),
+      sections.map((section) => h('div', { key: section.id, className: 'cnt-basissection' },
+        h('div', { className: 'cnt-basistitle' }, t(section.titleKey)),
+        h('div', { className: 'cnt-basisbody' }, t(section.bodyKey))))))
 }
 
 function Skeleton({ t }) {
@@ -1521,7 +1514,9 @@ function Page({ t }) {
     h('div', { className: 'cnt-inner' },
       h('header', { className: 'cnt-head' },
         h('div', { className: 'cnt-headmain' },
-          h('h1', { className: 'cnt-title' }, t('title')),
+          h('div', { className: 'cnt-titlerow' },
+            h('h1', { className: 'cnt-title' }, t('title')),
+            h(BasisNote, { t })),
           h('div', { className: 'cnt-meta' },
             h('span', { className: 'cnt-metaitem' }, `${t('asOf')} ${dateText(data?.asOf)}`),
             h('span', { className: 'cnt-metaitem' },
@@ -1546,8 +1541,7 @@ function Page({ t }) {
       syncError ? h('div', { className: 'cnt-banner', 'data-tone': 'error', role: 'alert' },
         h('span', { className: 'cnt-bannertext' }, `${t('state.error')}${typeof live.reason === 'string' && live.reason.length > 0 ? ` · ${live.reason}` : ''} · ${t('error.lastSync')}: ${timeText(lastSyncAt)}`),
         h('button', { type: 'button', className: 'cnt-btn', onClick: () => { void sync() } }, t('sync'))) : null,
-      body,
-      h(Footer, { t })))
+      body))
 }
 
 function sameLive(left, right) {
@@ -1592,3 +1586,4 @@ exports.apply = apply
 exports.FlowCharts = FlowCharts
 exports.Overview = Overview
 exports.DetailView = DetailView
+exports.BasisNote = BasisNote

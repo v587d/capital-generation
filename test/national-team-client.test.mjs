@@ -352,14 +352,34 @@ test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区�
   assert.deepEqual(changes, ['3m'])
 })
 
+test('口径与免责：标题旁一个悬停入口，四段全文默认收起', () => {
+  const { mod } = mount()
+  resetHooks()
+  const tree = mod.BasisNote({ t })
+  const buttons = classNodes(tree, 'cnt-basisbtn')
+  assert.equal(buttons.length, 1, '标题旁只放一个入口')
+  assert.ok(textOf(buttons[0]).includes('口径与免责'), textOf(buttons[0]))
+  assert.ok(buttons[0].props['aria-label'].includes('份额来自交易所官方披露'), '读屏要能拿到摘要')
+  const panel = classNodes(tree, 'cnt-basispanel')[0]
+  assert.ok(panel, '完整文案放在悬停面板里')
+  assert.equal(panel.props['aria-hidden'], 'true', '面板是视觉展开，不进无障碍树')
+  assert.equal(classNodes(panel, 'cnt-basissection').length, 3, '估算口径 / 持仓说明 / 免责三段齐全')
+  const text = textOf(panel)
+  for (const needle of ['份额来自交易所官方披露', '估算口径', '持仓说明', '免责', '不构成投资建议']) {
+    assert.ok(text.includes(needle), `面板缺「${needle}」：${text}`)
+  }
+  // 页脚整块不再存在：文案只在标题旁这一处。
+  assert.equal(source.includes('cnt-footer'), false, '底部的页脚说明块应已删除')
+})
+
 test('字典：提示框文案中英齐备，样式已注入', () => {
   const { dictionaries, css } = mount()
   const { zh, en } = dictionaries[NS]
-  for (const key of ['tip.net', 'tip.cum', 'tip.week', 'hint.flowRate', 'hint.close']) {
+  for (const key of ['tip.net', 'tip.cum', 'tip.week', 'hint.flowRate', 'hint.close', 'footer.trigger']) {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-weektag', '.cnt-cardhead-table']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-weektag', '.cnt-cardhead-table', '.cnt-basisbtn', '.cnt-basispanel']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
   assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')
@@ -369,6 +389,9 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
   assert.ok(css.includes('.cnt-hint:hover .cnt-hintbody'), '规则气泡要在悬停时展开')
   assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
   assert.equal(css.includes('cnt-notedays'), false, '区间说明与它的定宽槽都应已删除')
+  assert.equal(css.includes('cnt-footer'), false, '页脚样式应随整块说明一起删除')
+  assert.ok(css.includes('.cnt-basis:hover .cnt-basispanel'), '口径面板要在悬停时展开')
+  assert.ok(css.includes('.cnt-basis:focus-within .cnt-basispanel'), '键盘聚焦也要能展开口径面板')
   assert.match(css, /\.cnt-table th \.cnt-hintbody \{[^}]*right: 0/, '表头提示气泡要靠表头右侧展开')
   assert.match(css, /\.cnt-cardhead-table \{[^}]*padding-left: 10px/, '表卡标题左侧留白必须与首列 10px 对齐')
   // 排序箭头若占宽度，右对齐的表头就会比下面的数字左偏 13px。
