@@ -254,7 +254,10 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
       breadth: { inflow: 5, outflow: 15, flat: 0, total: 20 },
       strength: { ratio: 0.6, label: '中性' },
       persistence: { sign: 1, days: 1 },
-      divergence: [{ index: '沪深300', flow: 2e9, indexChgPct: -0.85, aligned: false }],
+      divergence: [
+        { index: '沪深300', flow: 2e9, indexChgPct: -0.85, aligned: false },
+        { index: '上证50', flow: -1e9, indexChgPct: 0.3, aligned: false },
+      ],
     },
     groups: [],
     etfs: [],
@@ -288,7 +291,7 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   const divergenceCard = classNodes(tree, 'cnt-statcard').at(-1)
   const divergenceText = textOf(divergenceCard)
   assert.ok(divergenceText.includes('有'), `背离卡应显示「有」：${divergenceText}`)
-  assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购'), `背离卡文案错：${divergenceText}`)
+  assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购 · 共 2 组背离'), `背离卡文案错：${divergenceText}`)
   // 五张头卡各带一个「!」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
   const hintButtons = classNodes(tree, 'cnt-hintbtn')
   assert.equal(hintButtons.length, 5, '五张头卡各要一个计算规则入口')
@@ -298,7 +301,7 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
   assert.ok(rules[2].includes('不是金额占比'), rules[2])
   assert.ok(rules[3].includes('120 个交易日'), rules[3])
-  assert.ok(rules[4].includes('背离'), rules[4])
+  assert.ok(rules[4].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[4]}`)
 })
 
 test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区间', () => {

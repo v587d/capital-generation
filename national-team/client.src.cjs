@@ -70,7 +70,7 @@ const zh = {
   'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当日）。≥1.5 强、≥0.8 偏强、≥0.35 中性、其余偏弱；副行「×0.60 倍」就是该比值，前 20 日有效样本不足 5 日显示「未校准」。',
   'hint.breadth': '当日净申购的成员数 ÷ 当日有数据的成员数（共 20 只）。副行「流入 5 · 流出 15」是只数，不是金额占比，也不是指数组数。',
   'hint.persistence': '从最新交易日往前数连续同向（净申购或净赎回）的交易日数，遇到相反方向即停。固定回看 120 个交易日，与区间切换无关。',
-  'hint.divergence': '逐个指数组比较「当日指数涨跌幅」与「当日该组净额符号」，符号相反记一次背离。「有」= 至少一个组背离；副行是第一个背离组：组名、指数当日涨跌幅、资金方向。两条腿都取当日，与区间切换无关。',
+  'hint.divergence': '逐个指数组比较「当日该组指数涨跌幅」与「当日该组净额符号」，符号相反记一次背离——各组跟着自己跟踪的指数比，不统一用沪深300。「有」= 至少一个组背离；副行是第一个背离组（组名、指数当日涨跌幅、资金方向）并标出共几组。两条腿都取当日，与区间切换无关。',
   'card.direction': '方向',
   'card.strength': '强度',
   'card.breadth': '广度',
@@ -91,6 +91,7 @@ const zh = {
   'persistence.none': '无连续同向',
   'divergence.has': '有',
   'divergence.none': '无',
+  'divergence.more': '共 {n} 组背离',
   'chart.daily': '每日净申赎',
   'chart.cum': '累计净申赎',
   'chart.flow': '净申赎',
@@ -206,7 +207,7 @@ const en = {
   'hint.strength': '|today net| ÷ mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, else weak; the "×0.60" line is that ratio. Fewer than 5 usable sessions reads "uncalibrated".',
   'hint.breadth': 'ETFs with net subscription ÷ ETFs that disclosed today (20 in the pool). The "In 5 · Out 15" line counts funds, not money share, and not index groups.',
   'hint.persistence': 'Consecutive sessions of the same sign (net subscription or net redemption) counted back from the latest session; stops at the first opposite day. Fixed 120-session lookback, independent of the range tabs.',
-  'hint.divergence': 'Per index group, compare today index change with today group net sign: opposite signs count as one divergence. “Yes” means at least one group diverges; the line names the first one (group, index move, money direction). Both legs are today only, independent of the range tabs.',
+  'hint.divergence': 'Per index group, compare that group\'s own index change today with that group\'s net sign: opposite signs count as one divergence — each group is measured against its tracked index, not against a shared 沪深300. “Yes” means at least one group diverges; the line names the first one (group, index move, money direction) plus the group count. Both legs are today only, independent of the range tabs.',
   'card.direction': 'Direction',
   'card.strength': 'Strength',
   'card.breadth': 'Breadth',
@@ -227,6 +228,7 @@ const en = {
   'persistence.none': 'No same-direction run',
   'divergence.has': 'Yes',
   'divergence.none': 'None',
+  'divergence.more': '{n} groups',
   'chart.daily': 'Daily net flow',
   'chart.cum': 'Cumulative net flow',
   'chart.flow': 'Net flow',
@@ -710,7 +712,8 @@ function divergenceText(t, divergence) {
   const first = list[0]
   const name = typeof first.index === 'string' && first.index.length > 0 ? first.index : NONE
   const direction = isFiniteNumber(first.flow) ? (first.flow > 0 ? t('dir.inflow') : t('dir.outflow')) : NONE
-  return { label: t('divergence.has'), detail: `${name} ${pctText(first.indexChgPct)} · ${direction}` }
+  const more = list.length > 1 ? ` · ${fill(t('divergence.more'), { n: list.length })}` : ''
+  return { label: t('divergence.has'), detail: `${name} ${pctText(first.indexChgPct)} · ${direction}${more}` }
 }
 
 const GROUP_COLUMNS = [
