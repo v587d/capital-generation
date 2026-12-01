@@ -1,0 +1,237 @@
+/**
+ * Client-side gates for `national-team/client.js`: the shipped bundle is executed in a vm with
+ * only the two official shell modules stubbed, then the bar chart is rendered directly to pin the
+ * hover readout (date / daily net / range cumulative / weekly note). A stale bundle fails here
+ * because the component export and the tooltip text live in the build output, not in the source.
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
+const source = readFileSync(join(ROOT, 'national-team', 'client.js'), 'utf8')
+
+const NS = 'capital.nationalTeam'
+const YI = 1e8
+/** Five sessions: a big inflow, the matching outflow, an undisclosed day, then two small days. */
+const CHART = {
+  labels: ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-30'],
+  net: [55.66 * YI, -82.56 * YI, null, 1.234 * YI, 0],
+  cum: [55.66 * YI, -26.9 * YI, -26.9 * YI, -25.666 * YI, -25.666 * YI],
+  weekly: false,
+}
+const VIEW = { left: 0, top: 0, width: 960, height: 240 }
+
+let hookStore = []
+let hookCursor = 0
+const resetHooks = () => { hookStore = []; hookCursor = 0 }
+
+const reactStub = {
+  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+  useEffect: () => {},
+  useMemo: (factory) => factory(),
+  useState: (initial) => {
+    const index = hookCursor++
+    if (!(index in hookStore)) hookStore[index] = initial
+    return [hookStore[index], (next) => {
+      hookStore[index] = typeof next === 'function' ? next(hookStore[index]) : next
+    }]
+  },
+  useRef: (initial) => {
+    const index = hookCursor++
+    if (!(index in hookStore)) hookStore[index] = { current: initial }
+    return hookStore[index]
+  },
+}
+
+/** Whitelist mirrors the installed primitives export table; an unknown name must throw, not render nothing. */
+function factoryRequire(name) {
+  if (name === 'react') return reactStub
+  if (name === '@deepseek-ai/dsh-client-ui-primitives') {
+    const icon = () => ({ type: 'icon' })
+    return {
+      Menu: (props) => ({ type: 'Menu', props }),
+      IconChevronDownOutlineRegular: icon,
+      IconDataOutlineRegular: icon,
+      IconRefreshOutlineRegular: icon,
+    }
+  }
+  throw new Error(`客户端 bundle 不应在运行期 require("${name}")`)
+}
+
+function loadBundle() {
+  let entry
+  const appended = []
+  const context = {
+    window: { __ModuleLoader__: { load: (value) => { entry = value } } },
+    document: {
+      createElement: (tag) => ({ tag, style: {}, textContent: '', id: '', setAttribute() {}, remove() {} }),
+      getElementById: () => null,
+      head: { appendChild: (node) => appended.push(node) },
+      body: {},
+    },
+    console,
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({ ok: true, status: 200, text: async () => '{"ok":true,"data":{}}' }),
+  }
+  runInNewContext(source, context)
+  assert.ok(entry, 'bundle 必须调用 window.__ModuleLoader__.load 登记模块')
+  return { entry, appended }
+}
+
+/** Real apply() run against a capturing ctx, so dictionary text and the injected stylesheet are the shipped ones. */
+function mount() {
+  const { entry, appended } = loadBundle()
+  const mod = entry.factory(factoryRequire)
+  const dictionaries = {}
+  mod.apply({
+    effect: (factory) => factory(),
+    locale: {
+      register: (ns, dicts) => { dictionaries[ns] = dicts; return () => {} },
+      bind: (ns) => (key) => dictionaries[ns]?.zh?.[key] ?? key,
+    },
+    slots: { inject: (seat, callback) => callback(), register: () => () => {} },
+    logger: { info: () => {} },
+  })
+  return { mod, dictionaries, css: appended.map((node) => node.textContent).join('') }
+}
+
+function renderChart(mod, props) {
+  hookCursor = 0
+  return mod.NetBarsChart(props)
+}
+
+/** Invokes function components once so host nodes and their text are reachable. */
+function expand(node) {
+  let current = node
+  while (current !== null && typeof current === 'object' && typeof current.type === 'function') {
+    current = current.type({ ...current.props, children: current.props.children ?? current.children ?? [] })
+  }
+  return current
+}
+
+function walk(node, visit) {
+  const current = expand(node)
+  if (Array.isArray(current)) {
+    for (const item of current) walk(item, visit)
+    return
+  }
+  if (current === null || current === undefined || typeof current !== 'object') return
+  visit(current)
+  walk(current.props?.children ?? current.children ?? [], visit)
+}
+
+function classNodes(tree, name) {
+  const found = []
+  walk(tree, (node) => {
+    if (typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name)) found.push(node)
+  })
+  return found
+}
+
+function textOf(node) {
+  const current = expand(node)
+  if (current === null || current === undefined || typeof current === 'boolean') return ''
+  if (typeof current === 'string' || typeof current === 'number') return String(current)
+  if (Array.isArray(current)) return current.map(textOf).join(' ')
+  return textOf(current.props?.children ?? current.children ?? [])
+}
+
+const mounted = mount()
+const t = (key) => mounted.dictionaries[NS].zh[key] ?? key
+
+/** Renders the chart, wires the wrapper ref to a fixed viewport box, and returns the hover helpers. */
+function chartWithHover(mod, chart = CHART) {
+  resetHooks()
+  const tree = renderChart(mod, { chart, asOf: '2026-11-30', t })
+  const wrap = classNodes(tree, 'cnt-chartwrap')[0]
+  assert.ok(wrap, '柱图必须包一层相对定位容器（提示框以它为坐标系）')
+  wrap.props.ref.current = { getBoundingClientRect: () => VIEW }
+  const hits = classNodes(tree, 'cnt-hit')
+  assert.equal(hits.length, chart.labels.length, '每根柱子都要有自己的整列热区')
+  return {
+    hover: (index, point) => hits[index].props.onMouseMove(point),
+    render: () => renderChart(mod, { chart, asOf: '2026-11-30', t }),
+  }
+}
+
+test('客户端 bundle：登记 id、导出 apply 与可渲染的柱图组件', () => {
+  const { entry } = loadBundle()
+  assert.equal(entry.id, '@v587d/national-team')
+  const mod = entry.factory(factoryRequire)
+  assert.equal(mod.name, 'capital-national-team')
+  assert.deepEqual([...mod.inject].sort(), ['locale', 'slots'])
+  assert.equal(typeof mod.apply, 'function')
+  assert.equal(typeof mod.NetBarsChart, 'function', '改完源码必须重建 client.js（图表组件来自构建产物）')
+})
+
+test('悬停柱体：提示框给日期、当日净额与区间累计', () => {
+  const { mod } = mount()
+  const view = chartWithHover(mod)
+  view.hover(1, { clientX: 250, clientY: 60 })
+  const tree = view.render()
+  const tip = classNodes(tree, 'cnt-tip')[0]
+  assert.ok(tip, '鼠标移到柱体上必须出现提示框')
+  assert.equal(tip.props['aria-hidden'], 'true', '提示框是视觉复述，不得进无障碍树')
+  assert.equal(tip.props.style.left, '250.0px')
+  assert.equal(tip.props.style.top, '60.0px')
+  assert.equal(tip.props['data-side'], 'start', '左半区提示框放指针右侧')
+  assert.equal(tip.props['data-vert'], 'below', '靠近顶部时提示框翻到下方')
+  const text = textOf(tip)
+  assert.ok(text.includes('2026-11-25'), `提示框缺少日期：${text}`)
+  assert.ok(text.includes('净申赎'), `提示框缺少当日净额标签：${text}`)
+  assert.ok(text.includes('-82.56'), `提示框净额应为 -82.56 亿元：${text}`)
+  assert.ok(text.includes('区间累计'), `提示框缺少累计标签：${text}`)
+  assert.ok(text.includes('-26.90'), `提示框累计应为 -26.90 亿元：${text}`)
+  assert.equal(classNodes(tree, 'cnt-bandhover').length, 1, '悬停列要有整列高亮')
+})
+
+test('悬停柱体：贴右边与下半区时提示框翻转，不越出图表', () => {
+  const { mod } = mount()
+  const view = chartWithHover(mod)
+  view.hover(4, { clientX: 900, clientY: 180 })
+  const tip = classNodes(view.render(), 'cnt-tip')[0]
+  assert.equal(tip.props['data-side'], 'end', '右半区提示框放指针左侧')
+  assert.equal(tip.props['data-vert'], 'above', '下方空间足够时提示框放指针上方')
+})
+
+test('悬停柱体：缺口日显示 —，周聚合补「周合计」说明', () => {
+  const { mod } = mount()
+  const gap = chartWithHover(mod)
+  gap.hover(2, { clientX: 400, clientY: 80 })
+  const gapTip = classNodes(gap.render(), 'cnt-tip')[0]
+  assert.ok(textOf(gapTip).includes('—'), '未披露日必须打印破折号，不能补 0')
+
+  const weekly = chartWithHover(mod, { ...CHART, weekly: true })
+  weekly.hover(3, { clientX: 600, clientY: 80 })
+  const weeklyTip = classNodes(weekly.render(), 'cnt-tip')[0]
+  assert.ok(textOf(weeklyTip).includes('周合计'), `周聚合提示必须标明口径：${textOf(weeklyTip)}`)
+})
+
+test('悬停柱体：移出图表后提示框消失（状态不残留）', () => {
+  const { mod } = mount()
+  resetHooks()
+  const tree = renderChart(mod, { chart: CHART, asOf: '2026-11-30', t })
+  const wrap = classNodes(tree, 'cnt-chartwrap')[0]
+  wrap.props.ref.current = { getBoundingClientRect: () => VIEW }
+  classNodes(tree, 'cnt-hit')[0].props.onMouseMove({ clientX: 100, clientY: 100 })
+  assert.equal(classNodes(renderChart(mod, { chart: CHART, asOf: '2026-11-30', t }), 'cnt-tip').length, 1)
+  wrap.props.onMouseLeave()
+  assert.equal(classNodes(renderChart(mod, { chart: CHART, asOf: '2026-11-30', t }), 'cnt-tip').length, 0)
+})
+
+test('字典：提示框文案中英齐备，样式已注入', () => {
+  const { dictionaries, css } = mount()
+  const { zh, en } = dictionaries[NS]
+  for (const key of ['chart.hoverHint', 'tip.net', 'tip.cum', 'tip.week']) {
+    assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
+    assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
+  }
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover']) {
+    assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
+  }
+})

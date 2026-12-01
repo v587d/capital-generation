@@ -23,6 +23,7 @@
 - `szse_etf_shares` 的描述把「深市没有历史」限定为「基金列表快照口径」，并交叉引用新能力——两张上游报表不是一回事，别再把「快照无历史」读成「深市无历史」。
 - 共享日线函数 `fetchDailyBars` 新增可选 `adjust`（默认仍 `qfq`，自选股行为不变），host 半用 `none` 取不复权收盘价。
 - 分指数表列头补口径：`组净额(亿元)`、`广度(净购/总数)`——广度是「当日净申购的只数 / 组内只数」，不是金额占比。
+- 「每日净申赎」柱图支持鼠标悬停：整列都是热区，跟随指针的提示框给出日期、当日净额、区间累计；未披露日显示「—」，按周聚合时标注「周合计」。
 
 ### Notes
 
@@ -31,7 +32,7 @@
 - 本版没有后台定时同步：打开页面（或点「同步数据」）才触发增量，最近两个已发布交易日每次重读，以拿到 T+1 确认值并记修订。
 - **行为变化**：插件页「包含的组件」新增 `capital-national-team` 一行；左侧栏新增「国家队动向」入口。
 - host 平面新增一行，升级后需**重启 dsh 进程**；浏览器端刷新页面。
-- 回归：`npm test` **2096 pass / 0 fail / 1 skipped**；`npm run smoke:boot` 全绿（新 bundle 进入 `__DSH_BOOT__`；`/capital-national-team/status` 匿名 401、带 cookie 200 且 `state` 可读）。
+- 回归：`npm test` **2102 pass / 0 fail / 1 skipped**；`npm run smoke:boot` 全绿（新 bundle 进入 `__DSH_BOOT__`；`/capital-national-team/status` 匿名 401、带 cookie 200 且 `state` 可读）。
 - 版本：根包 + 五个随包嵌套包（chart-ui / config / watchlist / automation / national-team）+ `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步 2.33.0。
 
 ## [2.32.2] - 2026-11-30
