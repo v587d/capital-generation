@@ -3,7 +3,7 @@
 // plain SVG (no chart library, no page globals). No turn-tail slot and no custom session events.
 const { createElement: h, useEffect, useMemo, useRef, useState } = require('react')
 const {
-  IconDataOutlineRegular,
+  IconGaugeOutlineRegular,
   IconRefreshOutlineRegular,
 } = require('@deepseek-ai/dsh-client-ui-primitives')
 
@@ -1553,8 +1553,9 @@ function stateBadge(data, live, t) {
   return null
 }
 
+/** Sidebar glyph: a gauge reads as direction / strength, not a database table. */
 function NationalTeamIcon({ size = 18 }) {
-  return h(IconDataOutlineRegular, { size })
+  return h(IconGaugeOutlineRegular, { size })
 }
 
 function apply(ctx) {

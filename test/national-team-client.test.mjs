@@ -55,7 +55,7 @@ function factoryRequire(name) {
     return {
       Menu: (props) => ({ type: 'Menu', props }),
       IconChevronDownOutlineRegular: icon,
-      IconDataOutlineRegular: icon,
+      IconGaugeOutlineRegular: icon,
       IconRefreshOutlineRegular: icon,
     }
   }
