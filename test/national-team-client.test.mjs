@@ -296,8 +296,8 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购 · 共 2 组背离'), `背离卡文案错：${divergenceText}`)
   // 五张头卡各带一个「!」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
   const hintButtons = classNodes(tree, 'cnt-hintbtn')
-  assert.equal(hintButtons.length, 6, '五张头卡 + 流入率列各要一个计算规则入口')
-  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
+  assert.equal(hintButtons.length, 7, '五张头卡 + 流入率 + 收盘价各要一个计算规则入口')
+  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
   const rules = hintButtons.map((button) => button.props['aria-label'])
   assert.ok(rules[0].includes('不复权收盘价'), rules[0])
   assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
@@ -305,6 +305,7 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.ok(rules[3].includes('120 个交易日'), rules[3])
   assert.ok(rules[4].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[4]}`)
   assert.ok(rules[5].includes('上一交易日份额'), `流入率口径要写明分母：${rules[5]}`)
+  assert.ok(rules[6].includes('NAV') && rules[6].includes('二级'), `收盘价要写明是二级收盘价不是净值：${rules[6]}`)
   // 两张表的标题与首列同边距；只有第一列左对齐，其余列（含表头）右对齐。
   assert.equal(classNodes(tree, 'cnt-cardhead-table').length, 2, '两张表的标题都要跟首列 10px 边距对齐')
   const headers = []
@@ -354,7 +355,7 @@ test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区�
 test('字典：提示框文案中英齐备，样式已注入', () => {
   const { dictionaries, css } = mount()
   const { zh, en } = dictionaries[NS]
-  for (const key of ['tip.net', 'tip.cum', 'tip.week', 'hint.flowRate']) {
+  for (const key of ['tip.net', 'tip.cum', 'tip.week', 'hint.flowRate', 'hint.close']) {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }

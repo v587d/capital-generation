@@ -69,6 +69,7 @@ const zh = {
   'hint.direction': '当日池净额 = Σ（当日份额 − 上一交易日份额）× 当日不复权收盘价，20 只加总后取符号：正为净申购、负为净赎回。金额是估算值、含全部投资者。',
   'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当日）。≥1.5 强、≥0.8 偏强、≥0.35 中性、其余偏弱；副行「×0.60 倍」就是该比值，前 20 日有效样本不足 5 日显示「未校准」。',
   'hint.flowRate': '流入率(%) = 当日 Δ份额 ÷ 上一交易日份额 × 100%。正值为净申购、负值为净赎回；分母是上一交易日该 ETF 的份额（不是规模，也不含价格变动）。',
+  'hint.close': '二级市场不复权收盘价（交易所收盘价），不是基金单位净值 NAV。净申赎金额（Δ份额 × 收盘价）与规模（份额 × 收盘价）都用它估算，因此带折溢价误差；净值口径在 P2。',
   'hint.breadth': '当日净申购的成员数 ÷ 当日有数据的成员数（共 20 只）。副行「流入 5 · 流出 15」是只数，不是金额占比，也不是指数组数。',
   'hint.persistence': '从最新交易日往前数连续同向（净申购或净赎回）的交易日数，遇到相反方向即停。固定回看 120 个交易日，与区间切换无关。',
   'hint.divergence': '逐个指数组比较「当日该组指数涨跌幅」与「当日该组净额符号」，符号相反记一次背离——各组跟着自己跟踪的指数比，不统一用沪深300。「有」= 至少一个组背离；副行是第一个背离组（组名、指数当日涨跌幅、资金方向）并标出共几组。两条腿都取当日，与区间切换无关。',
@@ -205,6 +206,7 @@ const en = {
   'basis.nav': 'Estimated at NAV',
   'hint.direction': 'Pool net = Σ(today shares − previous session shares) × today unadjusted close, summed over 20 ETFs, then signed: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
   'hint.strength': '|today net| ÷ mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, else weak; the "×0.60" line is that ratio. Fewer than 5 usable sessions reads "uncalibrated".',
+  'hint.close': 'Secondary-market closing price (unadjusted exchange close), not the fund NAV. Net creation/redemption amounts (Δshares × close) and scale (shares × close) are estimated with it, so they carry a premium/discount error; NAV basis is P2.',
   'hint.flowRate': 'Flow rate (%) = today Δshares ÷ previous-session shares × 100. Positive = net subscription, negative = net redemption; the denominator is the ETF\'s own share count, not its scale, and no price change is involved.',
   'hint.breadth': 'ETFs with net subscription ÷ ETFs that disclosed today (20 in the pool). The "In 5 · Out 15" line counts funds, not money share, and not index groups.',
   'hint.persistence': 'Consecutive sessions of the same sign (net subscription or net redemption) counted back from the latest session; stops at the first opposite day. Fixed 120-session lookback, independent of the range tabs.',
@@ -1137,7 +1139,7 @@ function EtfTable({ etfs, onOpen, t }) {
             h('th', { scope: 'col' }, h(Hint, { label: t('col.flowRate'), hint: t('hint.flowRate') }), t('col.flowRate')),
             h('th', { scope: 'col' }, t('col.scale')),
             h('th', { scope: 'col' }, t('col.amount')),
-            h('th', { scope: 'col' }, t('col.close')))),
+            h('th', { scope: 'col' }, h(Hint, { label: t('col.close'), hint: t('hint.close') }), t('col.close')))),
         h('tbody', null,
           rows.length === 0
             ? h('tr', null, h('td', { colSpan: 10 }, t('table.empty')))
