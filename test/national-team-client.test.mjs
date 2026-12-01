@@ -189,6 +189,7 @@ test('悬停柱体：提示框给日期、当日净额与区间累计', () => {
   assert.ok(text.includes('-82.56'), `提示框净额应为 -82.56 亿元：${text}`)
   assert.ok(text.includes('区间累计'), `提示框缺少累计标签：${text}`)
   assert.ok(text.includes('-26.90'), `提示框累计应为 -26.90 亿元：${text}`)
+  assert.equal(classNodes(tree, 'cnt-weektag').length, 0, '按日序列不该出现周聚合标记')
   assert.equal(classNodes(tree, 'cnt-bandhover').length, 2, '两幅图都要给出悬停列高亮')
   assert.equal(classNodes(tree, 'cnt-cross').length, 2, '两幅图共用同一条准线')
 })
@@ -227,6 +228,7 @@ test('悬停柱体：缺口日显示 —，周聚合补「周合计」说明', (
   weekly.hover(3, { clientX: 600, clientY: 80 })
   const weeklyTip = classNodes(weekly.render(), 'cnt-tip')[0]
   assert.ok(textOf(weeklyTip).includes('周合计'), `周聚合提示必须标明口径：${textOf(weeklyTip)}`)
+  assert.equal(classNodes(weekly.render(), 'cnt-weektag').length, 1, '周聚合时要在柱图子标题上标出')
 })
 
 test('悬停柱体：移出图表后提示框消失（状态不残留）', () => {
@@ -269,20 +271,11 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.deepEqual(titles.slice(0, 1), ['净申赎（单位：亿元，截至 2026-11-30）'])
   assert.deepEqual(classNodes(tree, 'cnt-subtitle').map(textOf), ['每日净申赎', '累计净申赎'], '两幅图归入同一张卡片，用子标题区分')
   // The unit lives in the title now; the plots must not repeat it.
-  const noteNode = classNodes(tree, 'cnt-cardnote')[0]
-  const notes = [textOf(noteNode).replace(/\s+/g, ' ').trim()]
-  assert.equal(classNodes(tree, 'cnt-cardnote').length, 1, '只有一张净申赎卡片，右侧保留区间说明')
-  assert.ok(notes[0].includes('2026-08-26 起 · 63 个交易日'), notes[0])
-  assert.equal(notes[0].includes('2026-11-30'), false, '区间说明不得再重复标题里的截止日')
-  assert.equal(notes[0].includes('亿元'), false, '右侧说明不得再写单位')
-  // 交易日数放进定宽槽：63 → 252 时右侧说明不能被撑宽，否则 tab 会左右跳。
-  assert.equal(classNodes(noteNode, 'cnt-notedays').length, 1, '交易日数要有独立定宽槽')
+  assert.equal(classNodes(tree, 'cnt-cardnote').length, 0, '卡片头不再挂区间起止 / 交易日说明')
   const head = classNodes(tree, 'cnt-cardhead')[0]
   const kids = (head.children ?? []).map(expand)
   const hasClass = (node, name) => typeof node?.props?.className === 'string' && node.props.className.split(' ').includes(name)
-  const tabPos = kids.findIndex((node) => hasClass(node, 'cnt-tabs'))
-  const notePos = kids.findIndex((node) => hasClass(node, 'cnt-cardnote'))
-  assert.ok(tabPos >= 0 && notePos === tabPos + 1, '三颗 tab 必须紧挨右侧区间说明（靠右）')
+  assert.ok(hasClass(kids[kids.length - 1], 'cnt-tabs'), '区间 tab 仍是卡片头最右元素')
   for (const svg of classNodes(tree, 'cnt-chartsvg')) {
     const text = textOf(svg)
     assert.equal(text.includes('亿元'), false, `图内不再重复轴单位：${text}`)
@@ -358,7 +351,7 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-notedays', '.cnt-cardhead-table']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-weektag', '.cnt-cardhead-table']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
   assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')
@@ -367,8 +360,7 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
   assert.match(css, /\.cnt-tip \{[^}]*white-space: nowrap/, '提示框每行不许折行')
   assert.ok(css.includes('.cnt-hint:hover .cnt-hintbody'), '规则气泡要在悬停时展开')
   assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
-  assert.ok(css.includes('.cnt-tabs + .cnt-cardnote { margin-left: 0; }'), '区间说明紧贴 tab，不再用 flex 的 auto 间距')
-  assert.match(css, /\.cnt-notedays \{[^}]*min-width: 18px/, '交易日数槽必须定宽')
+  assert.equal(css.includes('cnt-notedays'), false, '区间说明与它的定宽槽都应已删除')
   assert.match(css, /\.cnt-cardhead-table \{[^}]*padding-left: 10px/, '表卡标题左侧留白必须与首列 10px 对齐')
 })
 
