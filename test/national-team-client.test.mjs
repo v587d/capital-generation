@@ -289,6 +289,15 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   const divergenceText = textOf(divergenceCard)
   assert.ok(divergenceText.includes('有'), `背离卡应显示「有」：${divergenceText}`)
   assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购'), `背离卡文案错：${divergenceText}`)
+  // 五张头卡各带一个「!」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
+  const hintButtons = classNodes(tree, 'cnt-hintbtn')
+  assert.equal(hintButtons.length, 5, '五张头卡各要一个计算规则入口')
+  const rules = hintButtons.map((button) => button.props['aria-label'])
+  assert.ok(rules[0].includes('不复权收盘价'), rules[0])
+  assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
+  assert.ok(rules[2].includes('不是金额占比'), rules[2])
+  assert.ok(rules[3].includes('120 个交易日'), rules[3])
+  assert.ok(rules[4].includes('背离'), rules[4])
 })
 
 test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区间', () => {
@@ -329,13 +338,15 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
   assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')
   // Regression: the readout must size to its content — a squeezed box wrapped 「区间累计」 onto two lines.
   assert.match(css, /\.cnt-tip \{[^}]*width: max-content/, '提示框必须按内容定宽')
   assert.match(css, /\.cnt-tip \{[^}]*white-space: nowrap/, '提示框每行不许折行')
+  assert.ok(css.includes('.cnt-hint:hover .cnt-hintbody'), '规则气泡要在悬停时展开')
+  assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
 })
 
 test('提示框不教人用：图例里没有「悬停…」一类说明', () => {

@@ -66,6 +66,11 @@ const zh = {
   'state.revised': '已修订 {n} 处',
   'basis.close': '按收盘价估算',
   'basis.nav': '按净值估算',
+  'hint.direction': '当日池净额 = Σ（当日份额 − 上一交易日份额）× 当日不复权收盘价，20 只加总后取符号：正为净申购、负为净赎回。金额是估算值、含全部投资者。',
+  'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当日）。≥1.5 强、≥0.8 偏强、≥0.35 中性、其余偏弱；副行「×0.60 倍」就是该比值，前 20 日有效样本不足 5 日显示「未校准」。',
+  'hint.breadth': '当日净申购的成员数 ÷ 当日有数据的成员数（共 20 只）。副行「流入 5 · 流出 15」是只数，不是金额占比，也不是指数组数。',
+  'hint.persistence': '从最新交易日往前数连续同向（净申购或净赎回）的交易日数，遇到相反方向即停。固定回看 120 个交易日，与区间切换无关。',
+  'hint.divergence': '逐个指数组比较「当日指数涨跌幅」与「当日该组净额符号」，符号相反记一次背离。「有」= 至少一个组背离；副行是第一个背离组：组名、指数当日涨跌幅、资金方向。两条腿都取当日，与区间切换无关。',
   'card.direction': '方向',
   'card.strength': '强度',
   'card.breadth': '广度',
@@ -197,6 +202,11 @@ const en = {
   'state.revised': '{n} revisions',
   'basis.close': 'Estimated at close',
   'basis.nav': 'Estimated at NAV',
+  'hint.direction': 'Pool net = Σ(today shares − previous session shares) × today unadjusted close, summed over 20 ETFs, then signed: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
+  'hint.strength': '|today net| ÷ mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, else weak; the "×0.60" line is that ratio. Fewer than 5 usable sessions reads "uncalibrated".',
+  'hint.breadth': 'ETFs with net subscription ÷ ETFs that disclosed today (20 in the pool). The "In 5 · Out 15" line counts funds, not money share, and not index groups.',
+  'hint.persistence': 'Consecutive sessions of the same sign (net subscription or net redemption) counted back from the latest session; stops at the first opposite day. Fixed 120-session lookback, independent of the range tabs.',
+  'hint.divergence': 'Per index group, compare today index change with today group net sign: opposite signs count as one divergence. “Yes” means at least one group diverges; the line names the first one (group, index move, money direction). Both legs are today only, independent of the range tabs.',
   'card.direction': 'Direction',
   'card.strength': 'Strength',
   'card.breadth': 'Breadth',
@@ -335,7 +345,13 @@ const CSS = `
 .cnt-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .cnt-card { display: flex; flex-direction: column; min-width: 0; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
 .cnt-statcard { gap: 4px; padding: 12px 14px; }
-.cnt-cardlabel { font-size: 11px; line-height: 16px; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); }
+.cnt-cardlabel { display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); }
+.cnt-statcard { position: relative; }
+.cnt-hint { display: inline-flex; }
+.cnt-hintbtn { width: 14px; height: 14px; padding: 0; border: .5px solid var(--dsw-alias-border-l3); border-radius: 50%; background: transparent; color: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10px; line-height: 12px; font-weight: 600; cursor: help; }
+.cnt-hintbtn:hover { border-color: var(--dsw-alias-label-secondary); color: var(--dsw-alias-label-primary); }
+.cnt-hintbody { position: absolute; z-index: 3; top: calc(100% + 6px); left: 8px; right: 8px; padding: 8px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-weight: 400; letter-spacing: 0; white-space: normal; opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
+.cnt-hint:hover .cnt-hintbody, .cnt-hint:focus-within .cnt-hintbody { opacity: 1; visibility: visible; }
 .cnt-cardvalue { font-size: 19px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cnt-cardsub { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cnt-up { color: var(--cnt-up); }
@@ -759,9 +775,13 @@ function RangeTabs({ range, onChange, t }) {
     }))
 }
 
-function StatCard({ label, value, sub, tone }) {
+function StatCard({ label, value, sub, tone, hint }) {
   return h('div', { className: 'cnt-card cnt-statcard' },
-    h('div', { className: 'cnt-cardlabel' }, label),
+    h('div', { className: 'cnt-cardlabel' },
+      h('span', null, label),
+      hint === undefined || hint === null ? null : h('span', { className: 'cnt-hint' },
+        h('button', { type: 'button', className: 'cnt-hintbtn', 'aria-label': `${label}：${hint}` }, '!'),
+        h('span', { className: 'cnt-hintbody', 'aria-hidden': 'true' }, hint))),
     h('div', { className: tone === undefined ? 'cnt-cardvalue' : `cnt-cardvalue ${tone}` }, value),
     h('div', { className: 'cnt-cardsub', title: sub }, sub))
 }
@@ -782,11 +802,11 @@ function DirectionCards({ direction, t }) {
   const persistenceSub = sign > 0 ? t('dir.inflow') : sign < 0 ? t('dir.outflow') : NONE
   const divergence = divergenceText(t, direction?.divergence)
   return h('div', { className: 'cnt-cards' },
-    h(StatCard, { label: t('card.direction'), value: directionLabel, sub: `${yiText(net)} ${t('unit.yi')}`, tone: toneOf(net) }),
-    h(StatCard, { label: t('card.strength'), value: strengthText(t, strength), sub: multiple }),
-    h(StatCard, { label: t('card.breadth'), value: breadthLabel, sub: breadthSub }),
-    h(StatCard, { label: t('card.persistence'), value: persistenceLabel, sub: persistenceSub }),
-    h(StatCard, { label: t('card.divergence'), value: divergence.label, sub: divergence.detail }))
+    h(StatCard, { label: t('card.direction'), value: directionLabel, sub: `${yiText(net)} ${t('unit.yi')}`, tone: toneOf(net), hint: t('hint.direction') }),
+    h(StatCard, { label: t('card.strength'), value: strengthText(t, strength), sub: multiple, hint: t('hint.strength') }),
+    h(StatCard, { label: t('card.breadth'), value: breadthLabel, sub: breadthSub, hint: t('hint.breadth') }),
+    h(StatCard, { label: t('card.persistence'), value: persistenceLabel, sub: persistenceSub, hint: t('hint.persistence') }),
+    h(StatCard, { label: t('card.divergence'), value: divergence.label, sub: divergence.detail, hint: t('hint.divergence') }))
 }
 
 const BAR_VIEW = { width: 960, height: 224, left: 72, right: 20, top: 12, bottom: 28 }
