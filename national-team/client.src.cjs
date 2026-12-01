@@ -138,7 +138,6 @@ const zh = {
   'detail.shares': '份额',
   'detail.net': '净申赎',
   'detail.flowRate': '流入率',
-  'detail.asOf': '截至',
   'detail.chart': '份额与涨跌幅',
   'detail.axisNote': '左右轴刻度不同：左轴是份额（亿份），右轴是相对区间起点的涨跌幅（%）。',
   'detail.legendShares': '份额（亿份）',
@@ -273,7 +272,6 @@ const en = {
   'detail.shares': 'Shares',
   'detail.net': 'Net flow',
   'detail.flowRate': 'Flow rate',
-  'detail.asOf': 'As of',
   'detail.chart': 'Shares vs. change',
   'detail.axisNote': 'The two axes use different scales: left is shares (100M), right is change relative to the range start (%).',
   'detail.legendShares': 'Shares (100M)',
@@ -438,7 +436,7 @@ const CSS = `
 .cnt-back:hover { background: var(--dsw-alias-interactive-bg-hover-accent); color: var(--dsw-alias-label-primary); }
 .cnt-detailtitle { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; font-size: 18px; line-height: 24px; font-weight: 650; }
 .cnt-detailcode { font-size: 12.5px; font-weight: 500; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
-.cnt-detailmeta { margin-left: auto; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+.cnt-detailtrack { font-size: 12.5px; font-weight: 500; color: var(--dsw-alias-label-tertiary); }
 .cnt-bignums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .cnt-bignum { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
 .cnt-bignumlabel { font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
@@ -1226,7 +1224,6 @@ function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, t
   const shares = isFiniteNumber(latest?.shares) ? latest.shares : null
   const net = isFiniteNumber(latest?.net) ? latest.net : null
   const flowRate = isFiniteNumber(latest?.flowRatePct) ? latest.flowRatePct : null
-  const asOf = typeof latest?.asOf === 'string' ? latest.asOf : (model !== null && model.labels.length > 0 ? model.labels[model.labels.length - 1] : null)
   const name = typeof data?.name === 'string' ? data.name : null
   const index = typeof data?.index === 'string' ? data.index : null
   return h('div', { className: 'cnt-detail' },
@@ -1234,9 +1231,8 @@ function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, t
       h('button', { type: 'button', className: 'cnt-back', onClick: onBack }, '‹ ', t('detail.back')),
       h('div', { className: 'cnt-detailtitle' },
         h('span', null, name === null ? selected : name),
-        h('span', { className: 'cnt-detailcode' }, selected)),
-      h('div', { className: 'cnt-detailmeta' },
-        [index, asOf === null ? null : `${t('detail.asOf')} ${asOf}`].filter((part) => part !== null).join(' · ')),
+        h('span', { className: 'cnt-detailcode' }, selected),
+        index === null ? null : h('span', { className: 'cnt-detailtrack' }, index)),
       h(RangeTabs, { range, onChange: onRangeChange, t })),
     h('div', { className: 'cnt-bignums' },
       h('div', { className: 'cnt-bignum' },

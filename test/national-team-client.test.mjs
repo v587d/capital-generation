@@ -350,6 +350,11 @@ test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区�
   assert.equal(tabs[1].props['aria-selected'], 'true', '详情页应高亮当前区间')
   tabs[0].props.onClick()
   assert.deepEqual(changes, ['3m'])
+  // 详情页头不再重复「截至」：页头已经有全局数据截止日。
+  assert.equal(classNodes(tree, 'cnt-detailmeta').length, 0, '详情页不再显示「截至」字段')
+  assert.ok(textOf(classNodes(tree, 'cnt-detailtitle')[0]).includes('沪深300'), '跟踪指数保留在标题行')
+  assert.equal(textOf(tree).includes('截至'), false, '详情页不得再出现「截至」')
+  assert.equal(source.includes('detail.asOf'), false, '`detail.asOf` 文案应已删除')
 })
 
 test('口径与免责：标题旁一个悬停入口，四段全文默认收起', () => {
