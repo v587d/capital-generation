@@ -311,6 +311,13 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.ok(rules[2].includes('不是金额占比'), rules[2])
   assert.ok(rules[3].includes('120 个交易日'), rules[3])
   assert.ok(rules[4].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[4]}`)
+  // 两张表的标题与首列同边距；只有第一列左对齐，其余列（含表头）右对齐。
+  assert.equal(classNodes(tree, 'cnt-cardhead-table').length, 2, '两张表的标题都要跟首列 10px 边距对齐')
+  const headers = []
+  walk(tree, (node) => { if (node.type === 'th') headers.push(node) })
+  const leftHeaders = (slice) => slice.filter((th) => th.props.className === 'cnt-thleft').length
+  assert.equal(leftHeaders(headers.slice(0, 9)), 1, '分指数表只有指数列左对齐')
+  assert.equal(leftHeaders(headers.slice(9)), 1, '单只明细只有代码列左对齐：简称 / 跟踪指数与其他列一致右对齐')
 })
 
 test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区间', () => {
@@ -351,7 +358,7 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-notedays']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-notedays', '.cnt-cardhead-table']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
   assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')
@@ -362,6 +369,7 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
   assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
   assert.ok(css.includes('.cnt-tabs + .cnt-cardnote { margin-left: 0; }'), '区间说明紧贴 tab，不再用 flex 的 auto 间距')
   assert.match(css, /\.cnt-notedays \{[^}]*min-width: 18px/, '交易日数槽必须定宽')
+  assert.match(css, /\.cnt-cardhead-table \{[^}]*padding-left: 10px/, '表卡标题左侧留白必须与首列 10px 对齐')
 })
 
 test('提示框不教人用：图例里没有「悬停…」一类说明', () => {

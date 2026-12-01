@@ -362,6 +362,7 @@ const CSS = `
 .cnt-down { color: var(--cnt-down); }
 .cnt-flat { color: var(--cnt-flat); }
 .cnt-cardhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 12px 14px 0; }
+.cnt-cardhead-table { padding-left: 10px; padding-right: 10px; }
 .cnt-cardtitle { flex: none; font-size: 12.5px; line-height: 18px; font-weight: 600; }
 .cnt-cardnote { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .cnt-chartbody { padding: 8px 12px 12px; }
@@ -1090,7 +1091,7 @@ function GroupTable({ groups, t }) {
     })
   }
   return h('section', { className: 'cnt-card' },
-    h('div', { className: 'cnt-cardhead' },
+    h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
       h('span', { className: 'cnt-cardtitle' }, t('table.groups'))),
     h('div', { className: 'cnt-scroll' },
       h('table', { className: 'cnt-table' },
@@ -1114,15 +1115,15 @@ function GroupTable({ groups, t }) {
 function EtfTable({ etfs, onOpen, t }) {
   const rows = Array.isArray(etfs) ? etfs.filter((etf) => etf !== null && typeof etf === 'object' && typeof etf.code === 'string') : []
   return h('section', { className: 'cnt-card' },
-    h('div', { className: 'cnt-cardhead' },
+    h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
       h('span', { className: 'cnt-cardtitle' }, t('table.etfs'))),
     h('div', { className: 'cnt-scroll' },
       h('table', { className: 'cnt-table cnt-table-wide' },
         h('thead', null,
           h('tr', null,
             h('th', { scope: 'col', className: 'cnt-thleft' }, t('col.code')),
-            h('th', { scope: 'col', className: 'cnt-thleft' }, t('col.name')),
-            h('th', { scope: 'col', className: 'cnt-thleft' }, t('col.track')),
+            h('th', { scope: 'col' }, t('col.name')),
+            h('th', { scope: 'col' }, t('col.track')),
             h('th', { scope: 'col' }, t('col.shares')),
             h('th', { scope: 'col' }, t('col.deltaShares')),
             h('th', { scope: 'col' }, t('col.netAmount')),
@@ -1208,7 +1209,7 @@ function DetailRecent({ data, t }) {
     return out
   }, [data])
   return h('section', { className: 'cnt-card' },
-    h('div', { className: 'cnt-cardhead' }, h('span', { className: 'cnt-cardtitle' }, t('detail.recent'))),
+    h('div', { className: 'cnt-cardhead cnt-cardhead-table' }, h('span', { className: 'cnt-cardtitle' }, t('detail.recent'))),
     h('div', { className: 'cnt-scroll' },
       h('table', { className: 'cnt-table' },
         h('thead', null,
