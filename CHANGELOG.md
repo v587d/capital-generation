@@ -32,7 +32,7 @@
 - 本版没有后台定时同步：打开页面（或点「同步数据」）才触发增量，最近两个已发布交易日每次重读，以拿到 T+1 确认值并记修订。
 - **行为变化**：插件页「包含的组件」新增 `capital-national-team` 一行；左侧栏新增「国家队动向」入口。
 - host 平面新增一行，升级后需**重启 dsh 进程**；浏览器端刷新页面。
-- 回归：`npm test` **2102 pass / 0 fail / 1 skipped**；`npm run smoke:boot` 全绿（新 bundle 进入 `__DSH_BOOT__`；`/capital-national-team/status` 匿名 401、带 cookie 200 且 `state` 可读）。
+- 回归：`npm test` **2103 pass / 0 fail / 1 skipped**；`npm run smoke:boot` 全绿（新 bundle 进入 `__DSH_BOOT__`；`/capital-national-team/status` 匿名 401、带 cookie 200 且 `state` 可读）。
 - 版本：根包 + 五个随包嵌套包（chart-ui / config / watchlist / automation / national-team）+ `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步 2.33.0。
 
 ## [2.32.2] - 2026-11-30

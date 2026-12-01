@@ -95,7 +95,6 @@ const zh = {
   'chart.week': '按周聚合',
   'chart.empty': '区间内没有可绘制的数据',
   'chart.range': '{from} ~ {to} · {days} 个交易日',
-  'chart.hoverHint': '悬停柱体看当日明细',
   'tip.net': '净申赎',
   'tip.cum': '区间累计',
   'tip.week': '周合计',
@@ -226,7 +225,6 @@ const en = {
   'chart.week': 'Aggregated weekly',
   'chart.empty': 'Nothing to plot in this range',
   'chart.range': '{from} ~ {to} · {days} sessions',
-  'chart.hoverHint': 'Hover a bar for daily detail',
   'tip.net': 'Net flow',
   'tip.cum': 'Cumulative',
   'tip.week': 'Weekly total',
@@ -351,7 +349,7 @@ const CSS = `
 .cnt-chartwrap { position: relative; }
 .cnt-hit { fill: transparent; pointer-events: all; }
 .cnt-bandhover { fill: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
-.cnt-tip { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; min-width: 140px; padding: 7px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); font-size: 11.5px; line-height: 16px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.cnt-tip { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; width: max-content; padding: 7px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); font-size: 11.5px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .cnt-tip[data-side="start"][data-vert="above"] { transform: translate(12px, calc(-100% - 14px)); }
 .cnt-tip[data-side="start"][data-vert="below"] { transform: translate(12px, 16px); }
 .cnt-tip[data-side="end"][data-vert="above"] { transform: translate(calc(-100% - 12px), calc(-100% - 14px)); }
@@ -375,7 +373,6 @@ const CSS = `
 .cnt-dot { fill: var(--dsw-alias-state-business-primary); }
 .cnt-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 2px 8px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
 .cnt-legenditem { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.cnt-legendhint { margin-left: auto; color: var(--dsw-alias-label-tertiary); }
 .cnt-swatch { display: inline-block; width: 12px; height: 2px; border-radius: 1px; }
 .cnt-swatch-shares { background: var(--dsw-alias-brand-primary); }
 .cnt-swatch-close { background: var(--dsw-alias-label-primary); }
@@ -795,7 +792,7 @@ const BAR_VIEW = { width: 960, height: 224, left: 72, right: 20, top: 18, bottom
 const CUM_VIEW = { width: 960, height: 208, left: 72, right: 20, top: 18, bottom: 28 }
 const DETAIL_VIEW = { width: 960, height: 300, left: 78, right: 66, top: 18, bottom: 28 }
 
-const TIP_SIDE_MAX = 180
+const TIP_SIDE_MAX = 230
 const TIP_ABOVE_MIN = 100
 
 /** Pointer-anchored readout for one bar; keeps the bar itself unobstructed (no pointer events). */
@@ -1128,8 +1125,7 @@ function Overview({ data, onOpenEtf, t }) {
       h('div', { className: 'cnt-chartbody' },
         h('div', { className: 'cnt-legend' },
           h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-up' }), t('dir.inflow')),
-          h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-down' }), t('dir.outflow')),
-          chart === null ? null : h('span', { className: 'cnt-legendhint' }, t('chart.hoverHint'))),
+          h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-down' }), t('dir.outflow'))),
         chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(NetBarsChart, { chart, asOf: typeof data.asOf === 'string' ? data.asOf : null, t }))),
     h('section', { className: 'cnt-card' },
       h('div', { className: 'cnt-cardhead' },

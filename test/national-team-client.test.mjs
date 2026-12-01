@@ -227,11 +227,19 @@ test('悬停柱体：移出图表后提示框消失（状态不残留）', () =>
 test('字典：提示框文案中英齐备，样式已注入', () => {
   const { dictionaries, css } = mount()
   const { zh, en } = dictionaries[NS]
-  for (const key of ['chart.hoverHint', 'tip.net', 'tip.cum', 'tip.week']) {
+  for (const key of ['tip.net', 'tip.cum', 'tip.week']) {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
   for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
+  // Regression: the readout must size to its content — a squeezed box wrapped 「区间累计」 onto two lines.
+  assert.match(css, /\.cnt-tip \{[^}]*width: max-content/, '提示框必须按内容定宽')
+  assert.match(css, /\.cnt-tip \{[^}]*white-space: nowrap/, '提示框每行不许折行')
+})
+
+test('提示框不教人用：图例里没有「悬停…」一类说明', () => {
+  assert.equal(source.includes('cnt-legendhint'), false, '交互说明类文案不得出现在图例')
+  assert.equal(source.includes('hoverHint'), false, '图例不再挂操作引导')
 })
