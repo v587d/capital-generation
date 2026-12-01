@@ -780,7 +780,7 @@ function StatCard({ label, value, sub, tone, hint }) {
     h('div', { className: 'cnt-cardlabel' },
       h('span', null, label),
       hint === undefined || hint === null ? null : h('span', { className: 'cnt-hint' },
-        h('button', { type: 'button', className: 'cnt-hintbtn', 'aria-label': `${label}：${hint}` }, '!'),
+        h('button', { type: 'button', className: 'cnt-hintbtn', 'aria-label': `${label}：${hint}` }, '?'),
         h('span', { className: 'cnt-hintbody', 'aria-hidden': 'true' }, hint))),
     h('div', { className: tone === undefined ? 'cnt-cardvalue' : `cnt-cardvalue ${tone}` }, value),
     h('div', { className: 'cnt-cardsub', title: sub }, sub))

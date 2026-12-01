@@ -292,6 +292,7 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   // 五张头卡各带一个「!」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
   const hintButtons = classNodes(tree, 'cnt-hintbtn')
   assert.equal(hintButtons.length, 5, '五张头卡各要一个计算规则入口')
+  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
   const rules = hintButtons.map((button) => button.props['aria-label'])
   assert.ok(rules[0].includes('不复权收盘价'), rules[0])
   assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
