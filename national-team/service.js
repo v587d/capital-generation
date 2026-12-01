@@ -1,0 +1,340 @@
+/**
+ * Read model for the national-team page. Nothing here writes storage or fetches upstream.
+ *
+ * `asOf` is the latest trading day whose coverage is at least 60% of the pool; a day the exchanges
+ * have not published yet must not become a 0-amount bar, and a day with three of twenty funds
+ * reported must not look like a market-wide outflow.
+ */
+import { INDEX_GROUPS, INDEX_CODE_BY_NAME, POOL, POOL_CODES } from './etf-catalog.js'
+import {
+  breadth,
+  buildFlows,
+  cumulate,
+  indexChange,
+  persistence,
+  strength,
+  strengthLabel,
+  summarize,
+  tail,
+  windowSums,
+} from './flow-metrics.js'
+
+export const RANGES = ['3m', '6m', '1y']
+const RANGE_DAYS = { '3m': 63, '6m': 126, '1y': 252 }
+const MIN_COVERAGE_RATIO = 0.6
+/** The T-day snapshot published in the evening is provisional until the next morning. */
+const PROVISIONAL_HOUR = 15
+
+const localParts = (ms) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+  }).formatToParts(new Date(ms))
+  const of = (type) => parts.find((part) => part.type === type)?.value ?? ''
+  return { date: `${of('year')}-${of('month')}-${of('day')}`, hour: Number(of('hour')) }
+}
+
+const ratio = (numerator, denominator) => {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return null
+  return numerator / denominator
+}
+
+const pct = (value) => (value === null ? null : Math.round(value * 1000) / 10)
+
+export function createService({ store, sync, now = () => Date.now() }) {
+  const syncState = () => (typeof sync?.snapshot === 'function' ? sync.snapshot() : { running: false, phase: 'idle', progress: { done: 0, total: 0 }, lastError: null })
+
+  /** Storage is read on every call: the page polls while backfilling and must see progress. */
+  async function load() {
+    const [state, seriesMap, indexMap] = await Promise.all([store.readState(), store.readAllSeries(), store.readAllIndices()])
+    const rowsByCode = new Map()
+    const dateSet = new Set()
+    for (const code of POOL_CODES) {
+      const rows = seriesMap.get(code)?.rows ?? []
+      rowsByCode.set(code, rows)
+      for (const row of rows) dateSet.add(row[0])
+    }
+    const dates = [...dateSet].sort()
+    return { state, rowsByCode, indexMap, dates }
+  }
+
+  const rowAt = (rows, date) => rows.find((row) => row[0] === date)
+
+  /** Latest admissible trading day; `null` when nothing is stored yet. */
+  function resolveAsOf(rowsByCode, dates) {
+    const minCoverage = Math.ceil(POOL_CODES.length * MIN_COVERAGE_RATIO)
+    for (let index = dates.length - 1; index >= 0; index -= 1) {
+      const date = dates[index]
+      let covered = 0
+      for (const code of POOL_CODES) if (rowAt(rowsByCode.get(code) ?? [], date) !== undefined) covered += 1
+      if (covered >= minCoverage) return { asOf: date, covered }
+    }
+    return { asOf: null, covered: 0 }
+  }
+
+  async function overview(rangeParam) {
+    const range = RANGES.includes(rangeParam) ? rangeParam : '3m'
+    const stamp = now()
+    const { state, rowsByCode, indexMap, dates } = await load()
+    const { asOf, covered } = resolveAsOf(rowsByCode, dates)
+    const coverage = {
+      n: covered,
+      total: POOL_CODES.length,
+      missing: POOL_CODES.filter((code) => rowAt(rowsByCode.get(code) ?? [], asOf ?? '') === undefined),
+    }
+    if (asOf === null) {
+      const running = syncState().running
+      return {
+        asOf: null,
+        lastSyncAt: state.lastRunAt,
+        state: running ? 'backfilling' : state.lastRunAt > 0 ? 'empty' : 'empty',
+        progress: syncState().progress,
+        coverage,
+        basis: 'close',
+        provisional: false,
+        revisions: state.revisions,
+        range: { param: range, from: null, to: null, days: 0 },
+        direction: null,
+        series: { dates: [], net: [], cum: [] },
+        groups: [],
+        etfs: [],
+        pending: state.pending.slice(0, 20),
+        meta: { asOf: null, capturedAt: stamp, coverage, priceBasis: 'close', provisional: false },
+      }
+    }
+
+    const at = dates.indexOf(asOf)
+    const windowSize = RANGE_DAYS[range]
+    // One extra anchor day so the window's first bar has a previous close to subtract.
+    const workingDates = dates.slice(Math.max(0, at - windowSize), at + 1)
+    const built = buildFlows(POOL_CODES, rowsByCode, workingDates)
+    const flows = built.flows.length > 1 ? built.flows.slice(1) : []
+    // Attach per-code amounts for group slices without rebuilding the alignment.
+    for (const flow of flows) {
+      const index = workingDates.indexOf(flow.date)
+      const perCode = new Map()
+      if (index > 0) {
+        for (const code of POOL_CODES) {
+          const amount = built.byCode.get(code)?.get(flow.date)
+          if (amount !== undefined) perCode.set(code, amount)
+        }
+      }
+      flow.byCode = perCode
+    }
+
+    const local = localParts(stamp)
+    const provisional = asOf === local.date && local.hour >= PROVISIONAL_HOUR
+    const today = flows.at(-1)
+    const totals = summarize([today].filter(Boolean))
+    const sums = windowSums(flows)
+    const breadthToday = breadth([...((today?.byCode ?? new Map()).values())])
+    const strengthRatio = strength(flows)
+    const persistenceState = persistence(flows)
+
+    const indexWindowStart = flows[0]?.date ?? asOf
+    // One pass per group: today's buy/sell/breadth plus the multi-day sums shared by cards and table.
+    const groupStats = INDEX_GROUPS.map((group) => {
+      const codes = POOL.filter((etf) => etf.index === group.index).map((etf) => etf.code)
+      const codeSet = new Set(codes)
+      const groupFlows = flows.map((flow) => {
+        let net = 0
+        for (const [code, amount] of flow.byCode ?? []) if (codeSet.has(code)) net += amount
+        return { ...flow, net }
+      })
+      const amounts = [...(flows.at(-1)?.byCode ?? new Map()).entries()]
+        .filter(([code]) => codeSet.has(code))
+        .map(([, amount]) => amount)
+      // A group with no reported member on the asOf day is `null`, not 0: the page must show a gap,
+      // not a flat day. Multi-day sums stay numeric because earlier days may still be covered.
+      const covered = amounts.length > 0
+      const buy = covered ? amounts.reduce((sum, amount) => (amount > 0 ? sum + amount : sum), 0) : null
+      const net = covered ? amounts.reduce((sum, amount) => sum + amount, 0) : null
+      const windowNet = windowSums(groupFlows)
+      const change = indexChange(indexMap.get(group.indexCode)?.rows ?? [], indexWindowStart, asOf)
+      return {
+        index: group.index,
+        count: codes.length,
+        net,
+        buy,
+        sell: net === null ? null : net - buy,
+        inflow: covered ? amounts.filter((amount) => amount > 0).length : null,
+        cum5: windowNet['5d'],
+        cum20: windowNet['20d'],
+        cum60: windowNet['60d'],
+        windowNet: groupFlows.reduce((sum, flow) => sum + flow.net, 0),
+        indexChgPct: change,
+      }
+    })
+
+    const divergence = groupStats
+      .filter((group) => group.count > 0 && ((group.net ?? 0) !== 0 || group.indexChgPct !== null))
+      .map((group) => {
+        const direction = group.windowNet >= 0 ? 'inflow' : 'outflow'
+        const aligned = group.indexChgPct === null ? null : (direction === 'inflow' ? group.indexChgPct >= 0 : group.indexChgPct <= 0)
+        return {
+          index: group.index,
+          flow: group.windowNet,
+          indexChgPct: group.indexChgPct,
+          aligned,
+          label: group.indexChgPct === null
+            ? `${direction === 'inflow' ? '净申购' : '净赎回'}（指数缺数据）`
+            : `指数 ${group.indexChgPct >= 0 ? '+' : ''}${group.indexChgPct.toFixed(2)}%，${direction === 'inflow' ? '净申购' : '净赎回'}${aligned ? '' : '（背离）'}`,
+        }
+      })
+
+    const groups = groupStats.map((group) => ({
+      index: group.index,
+      count: group.count,
+      net: group.net,
+      buy: group.buy,
+      sell: group.sell,
+      inflow: group.inflow,
+      cum5: group.cum5,
+      cum20: group.cum20,
+      cum60: group.cum60,
+    }))
+
+    const etfs = POOL.map((etf) => {
+      const rows = rowsByCode.get(etf.code) ?? []
+      const row = rowAt(rows, asOf)
+      if (row === undefined) {
+        return { code: etf.code, name: etf.name, index: etf.index, shares: null, deltaShares: null, net: null, flowRatePct: null, scale: null, close: null, chgPct: null, asOf, gap: true }
+      }
+      const previous = at > 0 ? rowAt(rows, dates[at - 1]) : undefined
+      const close = row[2]
+      const deltaShares = previous === undefined ? null : row[1] - previous[1]
+      const amount = deltaShares === null || close === null ? null : Math.round(deltaShares * close)
+      const flowRate = previous === undefined || close === null ? null : ratio(deltaShares, previous[1])
+      const change = previous === undefined || previous[2] === null || close === null ? null : (close / previous[2]) - 1
+      return {
+        code: etf.code,
+        name: etf.name,
+        index: etf.index,
+        shares: row[1],
+        deltaShares,
+        net: amount,
+        flowRatePct: pct(flowRate),
+        scale: close === null ? null : Math.round(row[1] * close),
+        close,
+        chgPct: pct(change),
+        asOf,
+        gap: false,
+      }
+    })
+
+    const data = {
+      asOf,
+      lastSyncAt: state.lastRunAt,
+      state: 'ready',
+      progress: syncState().progress,
+      coverage,
+      basis: 'close',
+      provisional,
+      revisions: state.revisions,
+      range: { param: range, from: flows[0]?.date ?? asOf, to: asOf, days: flows.length },
+      direction: {
+        label: totals.net === 0 ? '持平' : totals.net > 0 ? '净申购' : '净赎回',
+        net: totals.net,
+        buy: totals.buy,
+        sell: totals.sell,
+        net5: sums['5d'],
+        breadth: breadthToday,
+        strength: { ratio: strengthRatio === null ? null : Math.round(strengthRatio * 100) / 100, label: strengthLabel(strengthRatio) },
+        persistence: persistenceState,
+        divergence,
+      },
+      series: { dates: flows.map((flow) => flow.date), net: flows.map((flow) => flow.net), cum: cumulate(flows) },
+      groups,
+      etfs,
+      pending: state.pending.slice(0, 20),
+      meta: { asOf, capturedAt: stamp, coverage, priceBasis: 'close', provisional },
+    }
+    return data
+  }
+
+  async function series(code, rangeParam) {
+    const range = RANGES.includes(rangeParam) ? rangeParam : '3m'
+    const etf = POOL.find((item) => item.code === code)
+    if (etf === undefined) return { ok: false, code: 'not_found', message: `不在观察池内：${code}` }
+    const { rowsByCode, indexMap, dates } = await load()
+    const { asOf } = resolveAsOf(rowsByCode, dates)
+    if (asOf === null) return { ok: true, data: { code, name: etf.name, index: etf.index, indexCode: INDEX_CODE_BY_NAME.get(etf.index) ?? null, range: { param: range, from: null, to: null, days: 0 }, dates: [], shares: [], nav: null, close: [], index: [], deltaShares: [], net: [], latest: null } }
+    const at = dates.indexOf(asOf)
+    const start = Math.max(0, at - RANGE_DAYS[range])
+    const windowDates = dates.slice(start, at + 1)
+    const rows = rowsByCode.get(etf.code) ?? []
+    const byDate = new Map(rows.map((row) => [row[0], row]))
+    const indexRows = indexMap.get(INDEX_CODE_BY_NAME.get(etf.index))?.rows ?? []
+    const indexByDate = new Map(indexRows.map((row) => [row[0], row[1]]))
+    const shares = []
+    const close = []
+    const indexValues = []
+    const deltaShares = []
+    const net = []
+    let previous
+    for (const date of windowDates) {
+      const row = byDate.get(date)
+      if (row === undefined) {
+        shares.push(null)
+        close.push(null)
+        indexValues.push(indexByDate.get(date) ?? null)
+        deltaShares.push(null)
+        net.push(null)
+        continue
+      }
+      shares.push(row[1])
+      close.push(row[2])
+      indexValues.push(indexByDate.get(date) ?? null)
+      const delta = previous === undefined || previous[1] === undefined ? null : row[1] - previous[1]
+      const amount = delta === null || row[2] === null ? null : Math.round(delta * row[2])
+      deltaShares.push(delta)
+      net.push(amount)
+      previous = row
+    }
+    const latestRow = byDate.get(asOf)
+    const latestPrevious = at > 0 ? byDate.get(dates[at - 1]) : undefined
+    const latestDelta = latestRow === undefined || latestPrevious === undefined ? null : latestRow[1] - latestPrevious[1]
+    return {
+      ok: true,
+      data: {
+        code,
+        name: etf.name,
+        index: etf.index,
+        indexCode: INDEX_CODE_BY_NAME.get(etf.index) ?? null,
+        range: { param: range, from: windowDates[0] ?? null, to: asOf, days: windowDates.length },
+        dates: windowDates,
+        shares,
+        nav: null,
+        close,
+        index: indexValues,
+        deltaShares,
+        net,
+        latest: latestRow === undefined ? null : {
+          asOf,
+          shares: latestRow[1],
+          net: latestDelta === null || latestRow[2] === null ? null : Math.round(latestDelta * latestRow[2]),
+          flowRatePct: latestPrevious === undefined ? null : pct(ratio(latestDelta, latestPrevious[1])),
+        },
+      },
+    }
+  }
+
+  async function status() {
+    const state = await store.readState()
+    const live = syncState()
+    return {
+      state: live.running ? 'backfilling' : state.lastRunAt > 0 ? 'ready' : 'empty',
+      lastSyncAt: state.lastRunAt,
+      lastTradeDate: state.lastTradeDate,
+      progress: live.progress,
+      running: live.running,
+      phase: live.phase,
+      lastError: live.lastError,
+      gaps: state.gaps,
+      revisions: state.revisions,
+      pending: state.pending,
+      sources: state.sources,
+    }
+  }
+
+  return { overview, series, status }
+}

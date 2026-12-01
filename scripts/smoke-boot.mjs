@@ -58,6 +58,7 @@ const CLIENT_BUNDLES = [
   { dir: 'config', label: 'settings 卡片 bundle' },
   { dir: 'watchlist', label: '自选股客户端 bundle' },
   { dir: 'automation', label: '投研自动化客户端 bundle' },
+  { dir: 'national-team', label: '国家队动向客户端 bundle' },
 ].map((entry) => ({ ...entry, id: JSON.parse(readFileSync(join(ROOT, entry.dir, 'package.json'), 'utf8')).name }))
 
 /** Probe marker line; the parent process keys off it. */
@@ -126,6 +127,30 @@ async function watchlistFenceProbe(url, cookie) {
     cause = '回包不是 JSON'
   }
   return { anonymousStatus: anonymous.status, status: authed.status, items, cause, cacheControl: authed.headers.get('cache-control') }
+}
+
+/**
+ * Live fence + mount check for the national-team prefix route. `/status` is the cheapest read
+ * (one storage table) and still proves the storage domain opened, because an unmounted domain
+ * answers 503 store_unavailable instead of a state payload.
+ */
+async function nationalTeamFenceProbe(url, cookie) {
+  const signal = AbortSignal.timeout(15_000)
+  const origin = new URL(url).origin
+  const target = `${origin}/capital-national-team/status`
+  const anonymous = await fetch(target, { signal })
+  const authed = await fetch(target, { headers: cookie.length > 0 ? { cookie } : {}, signal })
+  let state = null
+  let cause = null
+  try {
+    const payload = JSON.parse(await authed.text())
+    state = typeof payload?.data?.state === 'string' ? payload.data.state : null
+    cause = payload?.code ? `${payload.code}${payload.message ? `：${payload.message}` : ''}` : null
+  } catch {
+    state = null
+    cause = '回包不是 JSON'
+  }
+  return { anonymousStatus: anonymous.status, status: authed.status, state, cause, cacheControl: authed.headers.get('cache-control') }
 }
 
 /**
@@ -529,6 +554,7 @@ let bundles
 let fence
 let skillFence
 let automationFence
+let nationalTeamFence
 try {
   if (result.ok) {
     console.log(`smoke-boot: ✅ ${result.reason}`)
@@ -577,6 +603,18 @@ try {
       } catch (error) {
         automationFence = { ok: false, error: String(error?.message ?? error) }
         console.log(`smoke-boot: ❌ 投研自动化路由探针失败：${automationFence.error}`)
+      }
+      // National-team host row: fenced route + storage domain (unmounted storage answers 503).
+      try {
+        nationalTeamFence = await nationalTeamFenceProbe(url, bundles.cookie ?? '')
+        const fenceOk = bundles.cookie.length === 0
+          ? nationalTeamFence.status === 200
+          : nationalTeamFence.anonymousStatus === 401 && nationalTeamFence.status === 200
+        nationalTeamFence.ok = fenceOk && nationalTeamFence.state !== null && nationalTeamFence.cacheControl === 'no-store'
+        console.log(`smoke-boot: ${nationalTeamFence.ok ? '✅' : '❌'} /capital-national-team/status 围栏：匿名 HTTP ${nationalTeamFence.anonymousStatus}（应 401）、带 cookie HTTP ${nationalTeamFence.status}（应 200），state=${nationalTeamFence.state ?? '?'}${nationalTeamFence.cause ? `，原因=${nationalTeamFence.cause}` : ''}`)
+      } catch (error) {
+        nationalTeamFence = { ok: false, error: String(error?.message ?? error) }
+        console.log(`smoke-boot: ❌ 国家队动向路由探针失败：${nationalTeamFence.error}`)
       }
       // The skill-doc route is only real in a host; test both catalog ends (own path layout each).
       try {
@@ -674,5 +712,6 @@ const positiveOk = result.ok
   // ⛔ The skill-doc route: anonymous rejected, closed set 404, disk read only on a hit.
   && (bundles?.fetched !== true || skillFence?.ok === true)
   && (bundles?.fetched !== true || automationFence?.ok === true)
+  && (bundles?.fetched !== true || nationalTeamFence?.ok === true)
 // The negative control is expected to fail: only ask whether the signature fired.
 process.exit(positiveOk && gateFired !== undefined ? 0 : 1)

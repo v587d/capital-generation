@@ -32,6 +32,12 @@ Capital Generation 是运行在 [DeepSeek Harness](https://github.com/deepseek-a
 
 模板清单、运行预算与通知设置见 [README 的 CapGen 投研自动化](https://github.com/v587d/capital-generation#capgen-automation)。
 
+## 国家队动向
+
+左侧栏的「国家队动向」用沪深交易所每日披露的官方 ETF 份额（T+1）看宽基 ETF 的资金方向：20 只代表性 ETF、7 个宽基指数分组，逐日净申赎金额，以及方向、强度、广度、持续性与「指数涨跌 vs 资金方向」的背离。金额是估算值、含全部投资者，不代表任何特定机构账户的买卖。
+
+口径与页面说明见 [README 的国家队动向](https://github.com/v587d/capital-generation#national-team)。
+
 ## 版本与回滚
 
 - 插件页的「版本」段只检查比当前更新的版本；旧版本不会出现在列表里。
@@ -45,5 +51,6 @@ Capital Generation 是运行在 [DeepSeek Harness](https://github.com/deepseek-a
 - [网页检索能力表](https://github.com/v587d/capital-generation/blob/main/docs/web-retriever-capabilities.md)
 - [高级分析师](https://github.com/v587d/capital-generation#senior-analyst)
 - [投研自动化](https://github.com/v587d/capital-generation#capgen-automation)
+- [国家队动向](https://github.com/v587d/capital-generation#national-team)
 - [常见问题](https://github.com/v587d/capital-generation#常见问题)
 - [更新日志](https://github.com/v587d/capital-generation/blob/main/CHANGELOG.md)

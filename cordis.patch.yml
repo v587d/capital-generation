@@ -54,6 +54,14 @@
     - id: capital-watchlist
       name: './watchlist/index.js'
 
+# ── 国家队动向 (host plane) ───────────────────────────────────────────────────
+# Same injection reason and the same literal path-like `name` rule as chart-ui/watchlist. The row
+# reaches the exchanges itself and imports ../lib/sources/official-etf-shares.js + tencent-http.js
+# (shared parsers), so no second copy of the official-share or K-line parsing lives in the package.
+- insert:
+    - id: capital-national-team
+      name: './national-team/index.js'
+
 # ── CapGen 投研自动化 (host plane) ─────────────────────────────────────────────
 # Independent from the official `ui-schedule` row: no `schedules` main/sidebar id, no
 # turnTail, no right-sidebar kind. The page is host-plane for the same injection reason

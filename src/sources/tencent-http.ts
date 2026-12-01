@@ -1119,13 +1119,14 @@ function createSource(options: {
  * It runs the same executors and row parsers as `get_kline` (a second parser would drift), and it is
  * the only place that knows the desk shows 万股 for 科创板 while the main board reports 手.
  */
-export async function fetchDailyBars(input: { thscode: string }, signal: AbortSignal, count = 120): Promise<{
+export async function fetchDailyBars(input: { thscode: string; adjust?: 'qfq' | 'hfq' | 'none' }, signal: AbortSignal, count = 120): Promise<{
   thscode: string
-  adjust: 'qfq'
+  adjust: 'qfq' | 'hfq' | 'none'
   bars: Array<{ date: string; open: number; high: number; low: number; close: number; volume: number }>
   volume_unit: 'lot' | 'share'
 }> {
   const thscode = typeof input.thscode === 'string' ? input.thscode.trim() : ''
+  const adjust = input.adjust ?? 'qfq'
   const upper = thscode.toUpperCase()
   const bars = (rows: JsonRecord[]) => rows.map((row) => ({
     date: String(row.date),
@@ -1137,18 +1138,18 @@ export async function fetchDailyBars(input: { thscode: string }, signal: AbortSi
   }))
 
   if (upper.endsWith('.HK')) {
-    const params = normalizeOffshoreKline({ code: thscode, period: 'day', adjust: 'qfq', count }, 'hk')
+    const params = normalizeOffshoreKline({ code: thscode, period: 'day', adjust, count }, 'hk')
     const { data } = await executeOffshoreKline(params, signal, 'hk')
-    return { thscode, adjust: 'qfq', bars: bars(data).slice(-count), volume_unit: 'share' }
+    return { thscode, adjust, bars: bars(data).slice(-count), volume_unit: 'share' }
   }
   if (/^[A-Z][A-Z0-9.]{0,9}\.[A-Z]{1,3}$/u.test(upper) && !/\.(SH|SZ|BJ)$/u.test(upper)) {
-    const params = normalizeOffshoreKline({ code: thscode, period: 'day', adjust: 'qfq', count }, 'us')
+    const params = normalizeOffshoreKline({ code: thscode, period: 'day', adjust, count }, 'us')
     const { data } = await executeOffshoreKline(params, signal, 'us')
-    return { thscode, adjust: 'qfq', bars: bars(data).slice(-count), volume_unit: 'share' }
+    return { thscode, adjust, bars: bars(data).slice(-count), volume_unit: 'share' }
   }
-  const { data } = await executeKline({ code: thscode, period: 'day', adjust: 'qfq', count }, signal)
+  const { data } = await executeKline({ code: thscode, period: 'day', adjust, count }, signal)
   // The endpoint answers count+1 rows; the pane asks for a window, so hand it exactly that.
-  return { thscode, adjust: 'qfq', bars: bars(data).slice(-count), volume_unit: volumeUnitOf(thscode) }
+  return { thscode, adjust, bars: bars(data).slice(-count), volume_unit: volumeUnitOf(thscode) }
 }
 
 export function createTencentSources(): DataSource[] {

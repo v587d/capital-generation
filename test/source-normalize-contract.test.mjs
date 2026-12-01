@@ -75,6 +75,7 @@ const SAMPLES = {
   sina_a50_futures: {},
   sse_etf_shares: {},
   szse_etf_shares: {},
+  szse_fund_scale_history: { fund_code: '159919', start_date: '2026-06-01', end_date: '2026-11-30' },
   chinamoney_repo_fixing: {},
   csindex_index_valuation: { index_code: '000300', start_date: '2026-11-01', end_date: '2026-11-20' },
   eastmoney_limit_up_pool: { trade_date: '2026-11-20' },

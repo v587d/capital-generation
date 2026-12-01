@@ -404,7 +404,7 @@ test('能力目录分片：taxonomy 完整、索引与单片预算各自成立�
   const { hub } = makeHub()
   for (const dataSource of [...createFuyaoRestSources(async () => 'key'), ...createTencentSources(), ...createEastmoneySources(), ...createSinaSources(), ...createOfficialSources(), ...createUsOfficialSources(), ...createCsindexSources(), ...createThsSources(), ...createPythonSources(async () => { throw new Error('catalog only') }), ...createWindSources(async () => 'key'), ...createFtshareSources(async () => 'key')]) hub.registerSource(dataSource)
   const names = hub.capabilityNames()
-  assert.equal(names.length, 173, '端点数量回归：分片断言必须覆盖全部已注册能力（含新浪 / 官方 / 中证 / 私有 Python 通道）')
+  assert.equal(names.length, 174, '端点数量回归：分片断言必须覆盖全部已注册能力（含新浪 / 官方 / 中证 / 私有 Python 通道）')
 
   // A missing production entry would fall into `meta`; stale entries would never be visible.
   assert.deepEqual(names.filter((name) => !Object.hasOwn(CATALOG_TAXONOMY, name)), [], '每个生产能力都必须在 catalog-taxonomy 里有 topic')

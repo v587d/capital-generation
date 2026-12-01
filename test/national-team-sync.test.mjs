@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { INDEX_GROUPS, POOL, POOL_BY_CODE } from '../national-team/etf-catalog.js'
+import { HORIZON_DAYS, createSync, newListings, szseWindows } from '../national-team/sync.js'
+import { memoryStore, settle } from './national-team-harness.mjs'
+
+const NOW = Date.parse('2026-12-01T10:00:00+08:00')
+const CALENDAR = ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-30']
+const CLOSE = { '2026-11-24': 4.0, '2026-11-25': 4.05, '2026-11-26': 4.1, '2026-11-27': 4.18, '2026-11-30': 4.183 }
+
+/** Shares move by a per-code constant; `2026-11-30` is mutable so the revision path is testable. */
+function sharesOn(date, code) {
+  const base = 1_000_000_000 + Number(code.slice(-3)) * 1_000_000
+  const day = { '2026-11-24': 0, '2026-11-25': 1_000_000, '2026-11-26': 2_000_000, '2026-11-27': 3_000_000, '2026-11-30': 4_000_000 }[date] ?? 0
+  return base + day
+}
+
+function fakeUpstream(overrides = {}) {
+  const calls = { sse: [], szse: [], closes: [] }
+  const upstream = {
+    calls,
+    async tradingCalendar() {
+      return CALENDAR
+    },
+    async sseSnapshot(date) {
+      const target = date ?? CALENDAR.at(-1)
+      calls.sse.push(target)
+      if (overrides.failSseDates?.includes(target)) throw new Error(`SSE down on ${target}`)
+      if (overrides.emptySseDates?.includes(target)) return []
+      return POOL.map((etf) => ({
+        trade_date: target,
+        fund_code: etf.code,
+        fund_name: etf.name,
+        shares: sharesOn(target, etf.code) + (overrides.shareDelta?.[`${target}|${etf.code}`] ?? 0),
+      }))
+    },
+    async szseSnapshot() {
+      return [{ trade_date: CALENDAR.at(-1), fund_code: '159999', fund_name: 'A500ETF测试', shares: 1 }]
+    },
+    async szseHistory(code, start, end) {
+      calls.szse.push({ code, start, end })
+      return {
+        code,
+        name: null,
+        rows: CALENDAR.filter((date) => date >= start && date <= end).map((date) => ({ trade_date: date, shares: sharesOn(date, code) })),
+      }
+    },
+    async closes(thscode) {
+      calls.closes.push(thscode)
+      return new Map(CALENDAR.map((date) => [date, CLOSE[date]]))
+    },
+    async indexSeries() {
+      return new Map(CALENDAR.map((date) => [date, 4000 + CALENDAR.indexOf(date)]))
+    },
+  }
+  return upstream
+}
+
+test('窗口切分：深交所单次查询不超过 183 天', () => {
+  const dates = []
+  for (let index = 0; index < 400; index += 1) {
+    dates.push(new Date(Date.UTC(2025, 0, 1) + index * 86_400_000).toISOString().slice(0, 10))
+  }
+  const windows = szseWindows(dates)
+  assert.ok(windows.length >= 3)
+  for (const [start, end] of windows) {
+    const span = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000
+    assert.ok(span <= 182, `${start}~${end} 跨 ${span} 天，超过 183 天上限`)
+  }
+  assert.equal(windows[0][0], dates[0])
+  assert.equal(windows.at(-1)[1], dates.at(-1))
+})
+
+test('新上市：快照里没见过的代码进入待确认队列，池内代码不进', () => {
+  const rows = [
+    { fund_code: '999999', fund_name: '新A500ETF' },
+    { fund_code: '510300', fund_name: '300ETF' },
+    { fund_code: '888888', fund_name: '某债券ETF' },
+  ]
+  const pending = newListings(rows, new Set())
+  assert.equal(pending[0].code, '999999', '名字命中宽基关键词的排在前面')
+  assert.ok(pending.some((row) => row.code === '888888'))
+  assert.equal(pending.some((row) => POOL_BY_CODE.has(row.code)), false)
+  assert.deepEqual(newListings(rows, new Set(['999999'])).map((row) => row.code), ['888888'])
+})
+
+test('首次同步：写入池内全部代码、最后交易日与新上市队列，第二轮幂等且只重读最近两天', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream()
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+
+  const state = await store.readState()
+  assert.equal(state.lastTradeDate, CALENDAR.at(-1))
+  assert.equal(state.backfill.to, CALENDAR.at(-1))
+  assert.ok(state.revisions >= 0)
+  assert.ok(state.pending.some((row) => row.code === '159999'), '深交所新代码应进入待确认队列')
+  assert.ok(state.universe.includes('159999'))
+
+  for (const etf of POOL) {
+    const series = await store.readSeries(etf.code)
+    assert.equal(series.rows.length, CALENDAR.length, `${etf.code} 应写满 ${CALENDAR.length} 个交易日`)
+    assert.equal(series.rows.at(-1)[1], sharesOn(CALENDAR.at(-1), etf.code))
+    assert.equal(series.rows.at(-1)[2], CLOSE[CALENDAR.at(-1)], `${etf.code} 收盘价应由 K 线补上`)
+  }
+
+  // One snapshot per trading day plus one market-wide snapshot for the new-listing queue.
+  assert.equal(upstream.calls.sse.length, CALENDAR.length + 1, '第一轮按交易日逐日取 SSE 快照 + 一次全市场快照')
+  upstream.calls.sse.length = 0
+  sync.sync()
+  await settle(sync)
+  // Only the two most recent published days are re-read; older days are already final.
+  assert.deepEqual(upstream.calls.sse, [CALENDAR.at(-1)].filter((date) => date >= '2026-11-29'))
+  const second = await store.readState()
+  assert.equal(second.revisions, state.revisions, '未变化的重读不应记修订')
+})
+
+test('修订：预估值被交易所改成另一份时记一次修订，而不是静默覆盖', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream()
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const before = (await store.readSeries('510300')).rows.at(-1)
+  const stateBefore = await store.readState()
+
+  upstream.sseSnapshot = ((original) => async (date) => {
+    const rows = await original(date)
+    const target = date ?? CALENDAR.at(-1)
+    return rows.map((row) => (target === CALENDAR.at(-1) && row.fund_code === '510300' ? { ...row, shares: row.shares + 500_000 } : row))
+  })(upstream.sseSnapshot)
+  sync.sync()
+  await settle(sync)
+  const after = (await store.readSeries('510300')).rows.at(-1)
+  assert.equal(after[1], before[1] + 500_000)
+  const stateAfter = await store.readState()
+  assert.ok(stateAfter.revisions > stateBefore.revisions, '修订计数必须增加')
+})
+
+test('上游失败：连续失败记入 gaps 与 sources，不抛到装配层，也不把缺口填成 0', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream({ failSseDates: CALENDAR })
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const state = await store.readState()
+  const snapshot = sync.snapshot()
+  assert.ok(snapshot.lastError === null || typeof snapshot.lastError === 'string')
+  assert.ok(state.gaps.length > 0, '失败日期应进入缺口列表')
+  assert.ok(state.gaps.every((gap) => gap.reason === 'fetch_failed' || gap.reason === 'no_snapshot'))
+  const series = await store.readSeries('510300')
+  assert.equal(series.rows.length, 0, '失败不得写入 0 份额')
+  assert.ok(state.sources.some((source) => source.name === 'sse'), '失败状态要按来源记录')
+})
+
+test('ensureFresh：存储新鲜时跳过，回补未完成时重新开跑', async () => {
+  const store = memoryStore()
+  const sync = createSync({ store, upstream: fakeUpstream(), now: () => NOW })
+  const first = await sync.ensureFresh()
+  assert.equal(first.skipped, false)
+  await settle(sync)
+  const second = await sync.ensureFresh()
+  assert.equal(second.skipped, true)
+
+  const state = await store.readState()
+  await store.putState({ ...state, backfill: { ...state.backfill, done: 0, total: 10 } })
+  const third = await sync.ensureFresh()
+  assert.equal(third.skipped, false, '回补未完成时下一层应续跑')
+  await settle(sync)
+})
+
+test('观察池：20 只、指数分组齐全、代码唯一且后缀与交易所一致', () => {
+  assert.equal(POOL.length, 20)
+  assert.equal(new Set(POOL.map((etf) => etf.code)).size, POOL.length)
+  for (const etf of POOL) {
+    const expected = /^(5|6)/.test(etf.code) ? 'SH' : 'SZ'
+    assert.equal(etf.exchange, expected, `${etf.code} 交易所后缀不符`)
+  }
+  for (const group of INDEX_GROUPS) {
+    assert.ok(POOL.some((etf) => etf.index === group.index), `指数组 ${group.index} 没有成员`)
+  }
+  assert.equal(HORIZON_DAYS, 252)
+})

@@ -1,4 +1,7 @@
-/** Official venue HTTP sources: SSE/SZSE ETF shares and CFETS repo fixings. One throttle chain per
- * upstream; row keys are remapped explicitly (§10.6) and 万份 is converted to 份 at this boundary. */
+/**
+ * Official venue HTTP DataSources: SSE/SZSE ETF shares and CFETS repo fixings. The ETF fetching lives
+ * in `official-etf-shares.ts` (a zero-plugin-dependency leaf that a host bundle imports directly);
+ * schemas, parameter normalization and output guards stay here.
+ */
 import type { DataSource } from '../data-collector/hub.js';
 export declare function createOfficialSources(): DataSource[];

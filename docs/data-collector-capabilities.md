@@ -2,7 +2,7 @@
 
 > 本表由 `npm run docs:capabilities` 从各 source 定义生成（Fuyao、Tencent、Eastmoney、Sina、交易所/货币网官方、中证指数、私有 Python 通道、Wind、FTShare），并由 `test/data-collector-capabilities.test.mjs` 断言与实现同步：新增端点若忘了重新生成，测试会失败。
 
-当前共 **173 个 capability**：同花顺 Fuyao 64 个，腾讯公开 HTTP 10 个，东方财富 HTTP 40 个，新浪公开 HTTP 4 个，交易所与货币网官方 3 个，美国官方与监管数据 9 个，中证指数 1 个，同花顺网页直连 2 个，私有 Python 通道 3 个，Wind 金融数据服务 3 个，FTShare（非凸科技） 34 个。参数后带 **\*** 表示必填。
+当前共 **174 个 capability**：同花顺 Fuyao 64 个，腾讯公开 HTTP 10 个，东方财富 HTTP 40 个，新浪公开 HTTP 4 个，交易所与货币网官方 4 个，美国官方与监管数据 9 个，中证指数 1 个，同花顺网页直连 2 个，私有 Python 通道 3 个，Wind 金融数据服务 3 个，FTShare（非凸科技） 34 个。参数后带 **\*** 表示必填。
 
 **复核方式**：Fuyao 能力可用 `npm run smoke:fuyao` 真实复核；Tencent 能力使用最小 smoke fixture 或按需真实请求复核；Eastmoney 能力使用固定 fixture，并按需执行公开网页 JSON smoke；新浪 / 交易所与货币网官方 / 中证指数走 `npm run contract:probe` 的日档巡检（零 key）；私有 Python 通道那三条需要本机私有运行时，巡检标记为 excluded、按需手跑；Wind 能力用 `npm run smoke:wind` 真实复核（需要 `WIND_API_KEY`，**按次消耗上游积分**）；FTShare 那几条同样走 `npm run contract:probe`（需要 `FTSHARE_API_KEY`；**免费档限流 10 QPS / burst 20**，取数一律经本模块的进程级节流链）。
 
@@ -261,6 +261,7 @@ data_collector 是唯一持有结构化行情/财务数据入口的子 Agent，�
 |---|---|---|---|---|---|
 | `sse_etf_shares` | `flow` | `/official/sse_etf_shares` | `trade_date` | 否 | 上交所 ETF 份额（按日归档，可查历史） |
 | `szse_etf_shares` | `flow` | `/official/szse_etf_shares` | `trade_date` | 否 | 深交所 ETF 份额（仅最新一天快照） |
+| `szse_fund_scale_history` | `flow` | `/official/szse_fund_scale_history` | `fund_code`\* `start_date`\* `end_date`\* | 否 | 深交所单只基金逐日份额历史（≤183 天/次） |
 | `chinamoney_repo_fixing` | `macro` | `/official/chinamoney_repo_fixing` | `start_date` `end_date` | 否 | 银行间回购定盘利率 FR/FDR 全历史 |
 
 ## 美国官方与监管数据（Treasury 收益率、NY Fed 基准利率、FINRA 做空、SEC 披露）

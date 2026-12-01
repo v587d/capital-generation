@@ -6,9 +6,10 @@ import type { DataSource } from '../data-collector/hub.js';
  */
 export declare function fetchDailyBars(input: {
     thscode: string;
+    adjust?: 'qfq' | 'hfq' | 'none';
 }, signal: AbortSignal, count?: number): Promise<{
     thscode: string;
-    adjust: 'qfq';
+    adjust: 'qfq' | 'hfq' | 'none';
     bars: Array<{
         date: string;
         open: number;

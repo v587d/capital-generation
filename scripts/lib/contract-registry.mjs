@@ -510,6 +510,7 @@ const OFFICIAL = [
     budgetMs: 60_000,
     note: '内部翻 39 页实测 11.5s，20s 默认预算会卡在边缘；只有最新一天快照',
   }),
+  ds('official', 'szse_fund_scale_history', 'daily', { fund_code: '159919', start_date: dayShift(-30), end_date: dayShift(-1) }, { expect: { minRows: 1 } }),
   ds('official', 'chinamoney_repo_fixing', 'daily', {}, { expect: { minRows: 200 }, note: 'FR 748 行 ∪ FDR 249 行；周末不追加' }),
 ]
 

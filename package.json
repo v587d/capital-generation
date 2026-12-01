@@ -1,6 +1,6 @@
 {
   "name": "@v587d/capital-generation",
-  "version": "2.32.2",
+  "version": "2.33.0",
   "description": "Capital Generation：面向中国散户的 AI 投资助手插件",
   "icon": "assets/cg-icon.png",
   "author": "v587d",
@@ -120,6 +120,7 @@
     "config",
     "watchlist",
     "automation",
+    "national-team",
     "preset",
     "selected-skills/catalog.js",
     "selected-skills/filter.js",
@@ -151,7 +152,7 @@
   },
   "scripts": {
     "clean": "node -e \"import('node:fs').then(({ rmSync }) => rmSync('lib', { recursive: true, force: true }))\"",
-    "build": "npm run clean && tsc && node scripts/copy-assets.mjs && npm run build:client && npm run build:config-client && npm run build:watchlist-client && npm run build:automation-client",
+    "build": "npm run clean && tsc && node scripts/copy-assets.mjs && npm run build:client && npm run build:config-client && npm run build:watchlist-client && npm run build:automation-client && npm run build:national-team-client",
     "build:client": "node scripts/build-client.mjs",
     "build:config-client": "node scripts/build-config-client.mjs",
     "build:watchlist-client": "node scripts/build-watchlist-client.mjs",
@@ -177,7 +178,8 @@
     "audit:tool-errors": "node scripts/audit-tool-errors.mjs",
     "audit:answers": "node scripts/audit-final-answers.mjs",
     "ptc:report": "node scripts/ptc-session-report.mjs",
-    "report:skill-usage": "node scripts/skill-usage-report.mjs"
+    "report:skill-usage": "node scripts/skill-usage-report.mjs",
+    "build:national-team-client": "node scripts/build-national-team-client.mjs"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.5 <0.2.3-0"

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createOfficialSources } from '../lib/sources/official-http.js'
+import { fetchSzseFundScaleHistory } from '../lib/sources/official-etf-shares.js'
 import { outputSchemaViolations } from './output-contract.mjs'
 
 const session = { id: 'official-source-test', header: { cwd: '/workspace/project' } }
@@ -91,10 +93,18 @@ const FDR_CSV = '\r\n2026-11-20,,,,,,1.26,1.37,1.34\r\n'
 
 const cfetsHandler = ({ frr = FRR_CSV, fdr = FDR_CSV } = {}) => (url) => response(url.includes('frr-chrt') ? frr : fdr)
 
+// fund_jjgm (single-fund scale history): the report answers one tab1 table; pages are 20 rows.
+const scaleTable = ({ recordcount = 0, pagecount = 0, pageno = 1, rows = [], error = null } = {}) => ([
+  { metadata: { catalogid: 'fund_jjgm', name: '基金规模', tabkey: 'tab1', pagesize: 20, pageno, pagecount, recordcount }, data: rows, error },
+])
+const scaleRow = (date, code, name, size) => ({ size_date: date, fund_code: code, security_short_name: name, current_size: size })
+const isoDay = (offset) => new Date(Date.UTC(2026, 5, 1) + offset * 86_400_000).toISOString().slice(0, 10)
+const scaleParams = { fund_code: '159919', start_date: '2026-11-20', end_date: '2026-11-30' }
+
 // ---- schema descriptors ----
 
 test('官方源 schema：capability 全注册，data_key / source_label / rowShape / 缓存齐备', () => {
-  assert.deepEqual(sources.map((entry) => entry.schema.capability).sort(), ['chinamoney_repo_fixing', 'sse_etf_shares', 'szse_etf_shares'])
+  assert.deepEqual(sources.map((entry) => entry.schema.capability).sort(), ['chinamoney_repo_fixing', 'sse_etf_shares', 'szse_etf_shares', 'szse_fund_scale_history'])
   for (const entry of sources) {
     const { schema } = entry
     assert.match(schema.name, /^get_[a-z0-9_]+$/)
@@ -107,16 +117,31 @@ test('官方源 schema：capability 全注册，data_key / source_label / rowSha
     assert.ok(schema.summary.length > 0 && schema.summary.length <= 50, `summary 超 50 字：${schema.summary.length}`)
     assert.ok(schema.description.includes('⛔'), 'description 要写清约束与坑')
     assert.equal(schema.input_schema.type, 'object')
-    assert.deepEqual(schema.input_schema.required, [])
+    // The only official capability with required params: the per-fund history needs the code and window.
+    const expectedRequired = schema.capability === 'szse_fund_scale_history' ? ['fund_code', 'start_date', 'end_date'] : []
+    assert.deepEqual([...schema.input_schema.required].sort(), [...expectedRequired].sort(), `${schema.capability} 的必填参数与契约不符`)
+    for (const name of schema.input_schema.required) assert.ok(Object.hasOwn(schema.input_schema.properties, name), `${schema.capability} 的必填参数 ${name} 未声明`)
     assert.equal(schema.input_schema.additionalProperties, false)
     assert.equal(schema.output_schema.type, 'array')
   }
+})
+
+test('szse_etf_shares：description 把「只有最新一天」限定在基金列表快照口径，并交叉引用新能力', () => {
+  const description = source('szse_etf_shares').schema.description
+  assert.match(description, /基金列表快照/, '「没有历史」必须限定为基金列表快照口径，不能写成深市没有历史')
+  assert.match(description, /这不等于深市没有历史/)
+  assert.ok(description.includes('get_szse_fund_scale_history'), '要交叉引用单只逐日历史能力')
+  assert.ok(source('szse_fund_scale_history').schema.description.includes('get_szse_etf_shares'), '新能力同样要说明与快照能力的区别')
 })
 
 test('normalizeParams 幂等：第二遍原样返回，且键名仍是模型声明过的那个（§10.7）', () => {
   const samples = {
     sse_etf_shares: [{}, { trade_date: '2026-11-20' }],
     szse_etf_shares: [{}, { trade_date: '2026-11-20' }],
+    szse_fund_scale_history: [
+      { fund_code: '159919', start_date: '2026-06-01', end_date: '2026-11-30' },
+      { fund_code: ' 159919 ', start_date: '2026-06-01', end_date: '2026-06-01' },
+    ],
     chinamoney_repo_fixing: [{}, { start_date: '2026-11-01', end_date: '2026-11-20' }, { end_date: '2026-11-20' }],
   }
   for (const [capability, paramsList] of Object.entries(samples)) {
@@ -142,7 +167,41 @@ test('normalizeParams 拒绝未声明参数，且 terms 由宽表列承担（不
   assert.throws(() => source('sse_etf_shares').normalizeParams({ term: 'fr007' }), /unsupported parameter: term/)
   assert.throws(() => source('szse_etf_shares').normalizeParams({ exchange: 'SH' }), /unsupported parameter: exchange/)
   assert.throws(() => source('chinamoney_repo_fixing').normalizeParams({ kind: 'FR' }), /unsupported parameter: kind/)
+  assert.throws(() => source('szse_fund_scale_history').normalizeParams({ ...scaleParams, trade_date: '2026-11-20' }), /unsupported parameter: trade_date/)
   assert.throws(() => source('chinamoney_repo_fixing').normalizeParams({ start_date: '2026-11-20', end_date: '2026-11-01' }), /must not be later/)
+})
+
+test('szse_fund_scale_history：参数校验响亮失败（跨度 >183 天、日期格式、start>end、非 6 位代码）', () => {
+  const normalize = (params) => source('szse_fund_scale_history').normalizeParams(params)
+  const fullWindow = { fund_code: '159919', start_date: '2026-06-01', end_date: '2026-11-30' }
+  assert.deepEqual(normalize(fullWindow), fullWindow, '实测有 124 行的整窗合法（起止相差 182 天）')
+  assert.equal(normalize({ ...fullWindow, fund_code: ' 159919 ' }).fund_code, '159919', '代码两端空白要归一')
+  assert.deepEqual(normalize({ ...fullWindow, start_date: '2026-05-31' }), { ...fullWindow, start_date: '2026-05-31' }, '起止相差 183 天（含）合法')
+  assert.throws(() => normalize({ ...fullWindow, start_date: '2026-05-30' }), /spans 184 days.*limit is 183/)
+  assert.throws(() => normalize({ ...fullWindow, start_date: '2026-05-15' }), /spans 199 days.*limit is 183/)
+  for (const bad of ['2026-13-01', '2026-1-3', '2026-02-30', '20260601', '', null, 20260601]) {
+    assert.throws(() => normalize({ ...fullWindow, start_date: bad }), /start_date/, `接受了 start_date=${JSON.stringify(bad)}`)
+    assert.throws(() => normalize({ ...fullWindow, end_date: bad }), /end_date/, `接受了 end_date=${JSON.stringify(bad)}`)
+  }
+  assert.throws(() => normalize({ ...fullWindow, start_date: '2026-11-01', end_date: '2026-10-01' }), /must not be later/)
+  for (const bad of ['15991', '1599194', 'abc123', '510300A', '', 159919, null]) {
+    assert.throws(() => normalize({ ...fullWindow, fund_code: bad }), /fund_code/, `接受了 fund_code=${JSON.stringify(bad)}`)
+  }
+  assert.throws(() => normalize({ start_date: '2026-06-01', end_date: '2026-11-30' }), /fund_code/)
+  assert.throws(() => normalize({ fund_code: '159919', end_date: '2026-11-30' }), /start_date/)
+  assert.throws(() => normalize({ fund_code: '159919', start_date: '2026-06-01' }), /end_date/)
+})
+
+test('szse_fund_scale_history：参数层就拒的窗口不发请求', async () => {
+  let calls = 0
+  await withFetch(
+    () => { calls += 1; throw new Error('参数层就该拒，不该发请求') },
+    () => assert.rejects(
+      () => execute('szse_fund_scale_history', { fund_code: '159919', start_date: '2026-05-15', end_date: '2026-11-30' }),
+      /spans 199 days.*limit is 183/,
+    ),
+  )
+  assert.equal(calls, 0)
 })
 
 // ---- sse_etf_shares ----
@@ -254,7 +313,7 @@ test('szse_etf_shares：内嵌 HTML 三列解析 + 千分位份额换算（2,156
 test('szse_etf_shares：trade_date 与快照日期不一致时响亮失败（⛔ 深市无历史）', async () => {
   await withFetch(
     () => response(szseTable({ rows: [szseRow('159919', 'A', '1,000.00')] })),
-    () => assert.rejects(() => execute('szse_etf_shares', { trade_date: '2023-01-03' }), /only the latest snapshot \(2026-11-20\), not 2023-01-03/),
+    () => assert.rejects(() => execute('szse_etf_shares', { trade_date: '2023-01-03' }), /only the latest fund-list snapshot \(2026-11-20\), not 2023-01-03/),
   )
   const same = await withFetch(
     () => response(szseTable({ rows: [szseRow('159919', 'A', '1,000.00')] })),
@@ -320,6 +379,120 @@ test('szse_etf_shares：HTML 形状改变时失败，不静默丢行；validateO
     () => assert.rejects(() => execute('szse_etf_shares', {}), /dqgm HTML shape changed/),
   )
   assert.equal(source('szse_etf_shares').validateOutput([]), false, '深市快照永远非空，空数组应被护栏拒绝')
+})
+
+// ---- szse_fund_scale_history ----
+
+test('szse_fund_scale_history：翻满 ceil(recordcount/20) 页、核对条数，输出按日期升序（上游降序）', async () => {
+  const dates = Array.from({ length: 45 }, (_, index) => isoDay(44 - index))
+  const pages = [dates.slice(0, 20), dates.slice(20, 40), dates.slice(40)]
+  const requestedPages = []
+  const requestedUrls = []
+  const data = await withFetch(
+    (url) => {
+      const parsed = new URL(url)
+      const pageNo = Number(parsed.searchParams.get('PAGENO'))
+      requestedPages.push(pageNo)
+      requestedUrls.push(parsed)
+      return response(scaleTable({ recordcount: 45, pagecount: 3, pageno: pageNo, rows: pages[pageNo - 1].map((date) => scaleRow(date, '159919', '沪深300ETF嘉实', '2,139,051.66')) }))
+    },
+    () => execute('szse_fund_scale_history', { fund_code: '159919', start_date: '2026-06-01', end_date: '2026-07-15' }),
+  ).then((result) => result.data)
+  assert.deepEqual(requestedPages, [1, 2, 3], '必须按 ceil(recordcount/20) 翻满')
+  assert.equal(requestedUrls[0].searchParams.get('CATALOGID'), 'fund_jjgm')
+  assert.equal(requestedUrls[0].searchParams.get('TABKEY'), 'tab1')
+  assert.equal(requestedUrls[0].searchParams.get('txtDm'), '159919')
+  assert.equal(requestedUrls[0].searchParams.get('txtStart'), '2026-06-01')
+  assert.equal(requestedUrls[0].searchParams.get('txtEnd'), '2026-07-15')
+  assert.equal(data.length, 45)
+  assert.deepEqual(data.map((row) => row.trade_date), [...dates].reverse(), '输出必须按日期升序（上游按日期降序返回）')
+  assert.deepEqual([...new Set(data.map((row) => row.fund_code))], ['159919'])
+  assert.deepEqual([...new Set(data.map((row) => row.fund_name))], ['沪深300ETF嘉实'])
+  assertDeclaredOutput('szse_fund_scale_history', data)
+})
+
+test('szse_fund_scale_history：万份带千分位换算成份，字符串换算不吃浮点误差（2,139,051.66 → 21,390,516,600）', async () => {
+  const data = await withFetch(
+    () => response(scaleTable({ recordcount: 2, pagecount: 1, rows: [scaleRow('2026-11-27', '159919', '沪深300ETF嘉实', '5,518,488.77'), scaleRow('2026-11-30', '159919', '沪深300ETF嘉实', '2,139,051.66')] })),
+    () => execute('szse_fund_scale_history', scaleParams),
+  ).then((result) => result.data)
+  assert.equal(data.length, 2)
+  assert.deepEqual(Object.keys(data[0]).sort(), ['fund_code', 'fund_name', 'shares', 'trade_date'])
+  assert.deepEqual(data.map((row) => row.trade_date), ['2026-11-27', '2026-11-30'])
+  assert.deepEqual(data.map((row) => row.shares), [55184887700, 21390516600])
+  for (const row of data) assert.ok(Number.isSafeInteger(row.shares), 'shares 必须是整数份')
+  assert.equal(data[1].shares, 21390516600, '实测对账值：159919 2026-11-30')
+  assert.notEqual(5518488.77 * 1e4, data[0].shares, '⛔ 不许改回浮点乘法（5,518,488.77×1e4 = 55,184,887,699.99999）')
+  assertDeclaredOutput('szse_fund_scale_history', data)
+})
+
+test('szse_fund_scale_history：非交易区间 / 非深市代码回成功空数组（合法空，不报错、不重试）', async () => {
+  for (const params of [scaleParams, { ...scaleParams, fund_code: '510300' }, { ...scaleParams, fund_code: '000000' }]) {
+    let calls = 0
+    const result = await withFetch(
+      () => { calls += 1; return response(scaleTable({ recordcount: 0, pagecount: 0, rows: [] })) },
+      () => execute('szse_fund_scale_history', params),
+    )
+    assert.deepEqual(result.data, [], `${params.fund_code} 应回成功空数组`)
+    assert.equal(calls, 1, '合法空也要只问一次，不重试')
+    assert.ok(source('szse_fund_scale_history').validateOutput([]), '合法空是空数组')
+    assertDeclaredOutput('szse_fund_scale_history', result.data)
+  }
+})
+
+test('szse_fund_scale_history：条数不符 / 空页 / 代码不一致 / 日期重复 / 表格错误都响亮失败', async () => {
+  await withFetch(
+    () => response(scaleTable({ recordcount: 3, pagecount: 1, rows: [scaleRow('2026-11-30', '159919', 'A', '1,000.00')] })),
+    () => assert.rejects(() => execute('szse_fund_scale_history', scaleParams), /returned 1 rows but recordcount=3/),
+  )
+  await withFetch(
+    (url) => {
+      const pageNo = Number(new URL(url).searchParams.get('PAGENO'))
+      const rows = pageNo === 1 ? Array.from({ length: 20 }, (_, index) => scaleRow(isoDay(20 - index), '159919', 'A', '1,000.00')) : []
+      return response(scaleTable({ recordcount: 21, pagecount: 2, pageno: pageNo, rows }))
+    },
+    () => assert.rejects(() => execute('szse_fund_scale_history', scaleParams), /page 2\/2 is empty/),
+  )
+  await withFetch(
+    () => response(scaleTable({ recordcount: 1, pagecount: 1, rows: [scaleRow('2026-11-30', '159920', 'A', '1,000.00')] })),
+    () => assert.rejects(() => execute('szse_fund_scale_history', scaleParams), /returned 159920 for requested 159919/),
+  )
+  await withFetch(
+    () => response(scaleTable({ recordcount: 2, pagecount: 1, rows: [scaleRow('2026-11-30', '159919', 'A', '1,000.00'), scaleRow('2026-11-30', '159919', 'A', '2,000.00')] })),
+    () => assert.rejects(() => execute('szse_fund_scale_history', scaleParams), /repeats 2026-11-30/),
+  )
+  // 实测形态：超半年时上游回一张 recordcount=0 的表 + 表格级 error，不是空页
+  await withFetch(
+    () => response([{ metadata: { catalogid: 'fund_jjgm', tabkey: 'tab1', pagesize: 20, pageno: 1, pagecount: 0, recordcount: 0 }, data: [], error: '日期不合法，起止时间段超过半年。' }]),
+    () => assert.rejects(() => execute('szse_fund_scale_history', scaleParams), /reported "日期不合法，起止时间段超过半年。"/),
+  )
+  await withFetch(
+    () => response(scaleTable({ recordcount: 0, pagecount: 0, rows: [scaleRow('2026-11-30', '159919', 'A', '1,000.00')] })),
+    () => assert.rejects(() => execute('szse_fund_scale_history', scaleParams), /recordcount=0 but page 1 has 1 rows/),
+  )
+})
+
+test('official-etf-shares 叶子：只依赖 ../net/throttle.js，直接调用也守住窗口（host 绕过 DataSource 归一化）', async () => {
+  const built = readFileSync(new URL('../lib/sources/official-etf-shares.js', import.meta.url), 'utf8')
+  assert.deepEqual([...built.matchAll(/^import [^\n]*? from '([^']+)'/gm)].map((match) => match[1]), ['../net/throttle.js'],
+    '叶子模块只能依赖零依赖的 ../net/throttle.js，否则宿主包会被拖进插件树')
+  await withFetch(
+    () => { throw new Error('参数层就该拒，不该发请求') },
+    async () => {
+      await assert.rejects(() => fetchSzseFundScaleHistory({ code: '159919', start: '2026-05-15', end: '2026-11-30' }, signal), /spans 199 days.*limit is 183/)
+      await assert.rejects(() => fetchSzseFundScaleHistory({ code: '159919', start: '2026-11-01', end: '2026-10-01' }, signal), /reversed/)
+      await assert.rejects(() => fetchSzseFundScaleHistory({ code: 'ABC', start: '2026-11-01', end: '2026-11-02' }, signal), /six-digit/)
+    },
+  )
+  const history = await withFetch(
+    () => response(scaleTable({ recordcount: 2, pagecount: 1, rows: [scaleRow('2026-11-30', '159919', '沪深300ETF嘉实', '2,139,051.66'), scaleRow('2026-11-27', '159919', '沪深300ETF嘉实', '2,156,961.66')] })),
+    () => fetchSzseFundScaleHistory({ code: '159919', start: '2026-11-20', end: '2026-11-30' }, signal),
+  )
+  assert.deepEqual(history, {
+    code: '159919',
+    name: '沪深300ETF嘉实',
+    rows: [{ trade_date: '2026-11-27', shares: 21569616600 }, { trade_date: '2026-11-30', shares: 21390516600 }],
+  }, '宿主直接 import 的返回值形状就是 { code, name, rows }，且已按日期升序')
 })
 
 // ---- chinamoney_repo_fixing ----

@@ -33,6 +33,12 @@ Built-in task templates cover news, quotes, reviews, research, portfolios and mo
 
 See [README CapGen automation](https://github.com/v587d/capital-generation#capgen-automation) for templates, budgets and notifications.
 
+## National-team flows
+
+The sidebar entry **National Team** reads the official daily ETF share disclosures from the Shanghai and Shenzhen exchanges (T+1) to show where broad-base ETF money went: 20 representative ETFs across 7 broad indices, daily net subscription amounts, four readings (direction, strength, breadth, persistence) and a divergence check between index moves and fund flows. Amounts are estimates covering all investors, not any specific institution's trades.
+
+See [README National Team](https://github.com/v587d/capital-generation#national-team) for definitions.
+
 ## Versions and rollback
 
 - The **Versions** section only checks for versions newer than the installed one; older versions are never listed.
@@ -46,5 +52,6 @@ See [README CapGen automation](https://github.com/v587d/capital-generation#capge
 - [Web retrieval capabilities](https://github.com/v587d/capital-generation/blob/main/docs/web-retriever-capabilities.md)
 - [Senior analyst](https://github.com/v587d/capital-generation#senior-analyst)
 - [Research automation](https://github.com/v587d/capital-generation#capgen-automation)
+- [National Team](https://github.com/v587d/capital-generation#national-team)
 - [FAQ](https://github.com/v587d/capital-generation#常见问题)
 - [Changelog](https://github.com/v587d/capital-generation/blob/main/CHANGELOG.md)
