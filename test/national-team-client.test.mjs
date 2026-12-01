@@ -296,18 +296,25 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购 · 共 2 组背离'), `背离卡文案错：${divergenceText}`)
   // 五张头卡各带一个「!」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
   const hintButtons = classNodes(tree, 'cnt-hintbtn')
-  assert.equal(hintButtons.length, 5, '五张头卡各要一个计算规则入口')
-  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
+  assert.equal(hintButtons.length, 6, '五张头卡 + 流入率列各要一个计算规则入口')
+  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
   const rules = hintButtons.map((button) => button.props['aria-label'])
   assert.ok(rules[0].includes('不复权收盘价'), rules[0])
   assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
   assert.ok(rules[2].includes('不是金额占比'), rules[2])
   assert.ok(rules[3].includes('120 个交易日'), rules[3])
   assert.ok(rules[4].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[4]}`)
+  assert.ok(rules[5].includes('上一交易日份额'), `流入率口径要写明分母：${rules[5]}`)
   // 两张表的标题与首列同边距；只有第一列左对齐，其余列（含表头）右对齐。
   assert.equal(classNodes(tree, 'cnt-cardhead-table').length, 2, '两张表的标题都要跟首列 10px 边距对齐')
   const headers = []
   walk(tree, (node) => { if (node.type === 'th') headers.push(node) })
+  const headerTexts = headers.map((th) => (th.children ?? []).filter((child) => typeof child === 'string').join(''))
+  assert.ok(headerTexts.includes('份额变动(亿份)'), `Δ份额 应改名为份额变动：${headerTexts.join(' | ')}`)
+  assert.equal(headerTexts.some((text) => text.includes('Δ份额')), false, '表头不得再出现 Δ份额')
+  const flowIndex = headerTexts.indexOf('流入率(%)')
+  assert.ok(flowIndex >= 0, '缺少流入率列')
+  assert.equal(headers[flowIndex].children[1], '流入率(%)', '? 要放在标签左侧，右对齐的标签右边缘才不动')
   const leftHeaders = (slice) => slice.filter((th) => th.props.className === 'cnt-thleft').length
   assert.equal(leftHeaders(headers.slice(0, 9)), 1, '分指数表只有指数列左对齐')
   assert.equal(leftHeaders(headers.slice(9)), 1, '单只明细只有代码列左对齐：简称 / 跟踪指数与其他列一致右对齐')
@@ -347,7 +354,7 @@ test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区�
 test('字典：提示框文案中英齐备，样式已注入', () => {
   const { dictionaries, css } = mount()
   const { zh, en } = dictionaries[NS]
-  for (const key of ['tip.net', 'tip.cum', 'tip.week']) {
+  for (const key of ['tip.net', 'tip.cum', 'tip.week', 'hint.flowRate']) {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
@@ -361,6 +368,7 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
   assert.ok(css.includes('.cnt-hint:hover .cnt-hintbody'), '规则气泡要在悬停时展开')
   assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
   assert.equal(css.includes('cnt-notedays'), false, '区间说明与它的定宽槽都应已删除')
+  assert.match(css, /\.cnt-table th \.cnt-hintbody \{[^}]*right: 0/, '表头提示气泡要靠表头右侧展开')
   assert.match(css, /\.cnt-cardhead-table \{[^}]*padding-left: 10px/, '表卡标题左侧留白必须与首列 10px 对齐')
   // 排序箭头若占宽度，右对齐的表头就会比下面的数字左偏 13px。
   assert.match(css, /\.cnt-sortmark \{[^}]*position: absolute/, '排序箭头必须绝对定位，不占表头宽度')

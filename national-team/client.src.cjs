@@ -68,6 +68,7 @@ const zh = {
   'basis.nav': '按净值估算',
   'hint.direction': '当日池净额 = Σ（当日份额 − 上一交易日份额）× 当日不复权收盘价，20 只加总后取符号：正为净申购、负为净赎回。金额是估算值、含全部投资者。',
   'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当日）。≥1.5 强、≥0.8 偏强、≥0.35 中性、其余偏弱；副行「×0.60 倍」就是该比值，前 20 日有效样本不足 5 日显示「未校准」。',
+  'hint.flowRate': '流入率(%) = 当日 Δ份额 ÷ 上一交易日份额 × 100%。正值为净申购、负值为净赎回；分母是上一交易日该 ETF 的份额（不是规模，也不含价格变动）。',
   'hint.breadth': '当日净申购的成员数 ÷ 当日有数据的成员数（共 20 只）。副行「流入 5 · 流出 15」是只数，不是金额占比，也不是指数组数。',
   'hint.persistence': '从最新交易日往前数连续同向（净申购或净赎回）的交易日数，遇到相反方向即停。固定回看 120 个交易日，与区间切换无关。',
   'hint.divergence': '逐个指数组比较「当日该组指数涨跌幅」与「当日该组净额符号」，符号相反记一次背离——各组跟着自己跟踪的指数比，不统一用沪深300。「有」= 至少一个组背离；副行是第一个背离组（组名、指数当日涨跌幅、资金方向）并标出共几组。两条腿都取当日，与区间切换无关。',
@@ -119,7 +120,7 @@ const zh = {
   'col.name': '简称',
   'col.track': '跟踪指数',
   'col.shares': '份额(亿份)',
-  'col.deltaShares': 'Δ份额(亿份)',
+  'col.deltaShares': '份额变动(亿份)',
   'col.netAmount': '净申赎(亿元)',
   'col.flowRate': '流入率(%)',
   'col.scale': '规模(亿元)',
@@ -145,7 +146,7 @@ const zh = {
   'detail.legendIndex': '指数（%）',
   'detail.recent': '最近 10 日净申赎',
   'detail.colDate': '日期',
-  'detail.colDelta': 'Δ份额(亿份)',
+  'detail.colDelta': '份额变动(亿份)',
   'detail.colNet': '净申赎(亿元)',
   'empty.title': '尚未同步',
   'empty.body': '还没有官方份额数据，先执行一次同步。',
@@ -204,6 +205,7 @@ const en = {
   'basis.nav': 'Estimated at NAV',
   'hint.direction': 'Pool net = Σ(today shares − previous session shares) × today unadjusted close, summed over 20 ETFs, then signed: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
   'hint.strength': '|today net| ÷ mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, else weak; the "×0.60" line is that ratio. Fewer than 5 usable sessions reads "uncalibrated".',
+  'hint.flowRate': 'Flow rate (%) = today Δshares ÷ previous-session shares × 100. Positive = net subscription, negative = net redemption; the denominator is the ETF\'s own share count, not its scale, and no price change is involved.',
   'hint.breadth': 'ETFs with net subscription ÷ ETFs that disclosed today (20 in the pool). The "In 5 · Out 15" line counts funds, not money share, and not index groups.',
   'hint.persistence': 'Consecutive sessions of the same sign (net subscription or net redemption) counted back from the latest session; stops at the first opposite day. Fixed 120-session lookback, independent of the range tabs.',
   'hint.divergence': 'Per index group, compare that group\'s own index change today with that group\'s net sign: opposite signs count as one divergence — each group is measured against its tracked index, not against a shared 沪深300. “Yes” means at least one group diverges; the line names the first one (group, index move, money direction) plus the group count. Both legs are today only, independent of the range tabs.',
@@ -255,7 +257,7 @@ const en = {
   'col.name': 'Name',
   'col.track': 'Index',
   'col.shares': 'Shares (100M)',
-  'col.deltaShares': 'ΔShares (100M)',
+  'col.deltaShares': 'Share change (100M)',
   'col.netAmount': 'Net (CNY 100M)',
   'col.flowRate': 'Flow rate (%)',
   'col.scale': 'Scale (CNY 100M)',
@@ -281,7 +283,7 @@ const en = {
   'detail.legendIndex': 'Index (%)',
   'detail.recent': 'Net flow, last 10 sessions',
   'detail.colDate': 'Date',
-  'detail.colDelta': 'ΔShares (100M)',
+  'detail.colDelta': 'Share change (100M)',
   'detail.colNet': 'Net (CNY 100M)',
   'empty.title': 'Not synced yet',
   'empty.body': 'No official share data yet — run a sync first.',
@@ -348,11 +350,13 @@ const CSS = `
 .cnt-statcard { gap: 4px; padding: 12px 14px; }
 .cnt-cardlabel { display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); }
 .cnt-statcard { position: relative; }
-.cnt-hint { display: inline-flex; }
+.cnt-hint { display: inline-flex; vertical-align: middle; }
 .cnt-hintbtn { width: 14px; height: 14px; padding: 0; border: .5px solid var(--dsw-alias-border-l3); border-radius: 50%; background: transparent; color: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10px; line-height: 12px; font-weight: 600; cursor: help; }
 .cnt-hintbtn:hover { border-color: var(--dsw-alias-label-secondary); color: var(--dsw-alias-label-primary); }
 .cnt-hintbody { position: absolute; z-index: 3; top: calc(100% + 6px); left: 8px; right: 8px; padding: 8px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-weight: 400; letter-spacing: 0; white-space: normal; opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
 .cnt-hint:hover .cnt-hintbody, .cnt-hint:focus-within .cnt-hintbody { opacity: 1; visibility: visible; }
+.cnt-table th .cnt-hint { margin-right: 4px; }
+.cnt-table th .cnt-hintbody { left: auto; right: 0; width: max-content; max-width: 240px; text-align: left; }
 .cnt-cardvalue { font-size: 19px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cnt-cardsub { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cnt-up { color: var(--cnt-up); }
@@ -779,13 +783,17 @@ function RangeTabs({ range, onChange, t }) {
     }))
 }
 
+function Hint({ label, hint }) {
+  return h('span', { className: 'cnt-hint' },
+    h('button', { type: 'button', className: 'cnt-hintbtn', 'aria-label': `${label}：${hint}` }, '?'),
+    h('span', { className: 'cnt-hintbody', 'aria-hidden': 'true' }, hint))
+}
+
 function StatCard({ label, value, sub, tone, hint }) {
   return h('div', { className: 'cnt-card cnt-statcard' },
     h('div', { className: 'cnt-cardlabel' },
       h('span', null, label),
-      hint === undefined || hint === null ? null : h('span', { className: 'cnt-hint' },
-        h('button', { type: 'button', className: 'cnt-hintbtn', 'aria-label': `${label}：${hint}` }, '?'),
-        h('span', { className: 'cnt-hintbody', 'aria-hidden': 'true' }, hint))),
+      hint === undefined || hint === null ? null : h(Hint, { label, hint })),
     h('div', { className: tone === undefined ? 'cnt-cardvalue' : `cnt-cardvalue ${tone}` }, value),
     h('div', { className: 'cnt-cardsub', title: sub }, sub))
 }
@@ -1126,7 +1134,7 @@ function EtfTable({ etfs, onOpen, t }) {
             h('th', { scope: 'col' }, t('col.shares')),
             h('th', { scope: 'col' }, t('col.deltaShares')),
             h('th', { scope: 'col' }, t('col.netAmount')),
-            h('th', { scope: 'col' }, t('col.flowRate')),
+            h('th', { scope: 'col' }, h(Hint, { label: t('col.flowRate'), hint: t('hint.flowRate') }), t('col.flowRate')),
             h('th', { scope: 'col' }, t('col.scale')),
             h('th', { scope: 'col' }, t('col.amount')),
             h('th', { scope: 'col' }, t('col.close')))),
