@@ -147,7 +147,7 @@ const t = (key) => mounted.dictionaries[NS].zh[key] ?? key
 /** Renders the chart, wires the wrapper ref to a fixed viewport box, and returns the hover helpers. */
 function chartWithHover(mod, chart = CHART) {
   resetHooks()
-  const tree = renderChart(mod, { chart, asOf: '2026-11-30', t })
+  const tree = renderChart(mod, { chart, t })
   const wrap = classNodes(tree, 'cnt-chartwrap')[0]
   assert.ok(wrap, '柱图必须包一层相对定位容器（提示框以它为坐标系）')
   wrap.props.ref.current = { getBoundingClientRect: () => VIEW }
@@ -155,7 +155,7 @@ function chartWithHover(mod, chart = CHART) {
   assert.equal(hits.length, chart.labels.length, '每根柱子都要有自己的整列热区')
   return {
     hover: (index, point) => hits[index].props.onMouseMove(point),
-    render: () => renderChart(mod, { chart, asOf: '2026-11-30', t }),
+    render: () => renderChart(mod, { chart, t }),
   }
 }
 
@@ -215,13 +215,41 @@ test('悬停柱体：缺口日显示 —，周聚合补「周合计」说明', (
 test('悬停柱体：移出图表后提示框消失（状态不残留）', () => {
   const { mod } = mount()
   resetHooks()
-  const tree = renderChart(mod, { chart: CHART, asOf: '2026-11-30', t })
+  const tree = renderChart(mod, { chart: CHART, t })
   const wrap = classNodes(tree, 'cnt-chartwrap')[0]
   wrap.props.ref.current = { getBoundingClientRect: () => VIEW }
   classNodes(tree, 'cnt-hit')[0].props.onMouseMove({ clientX: 100, clientY: 100 })
-  assert.equal(classNodes(renderChart(mod, { chart: CHART, asOf: '2026-11-30', t }), 'cnt-tip').length, 1)
+  assert.equal(classNodes(renderChart(mod, { chart: CHART, t }), 'cnt-tip').length, 1)
   wrap.props.onMouseLeave()
-  assert.equal(classNodes(renderChart(mod, { chart: CHART, asOf: '2026-11-30', t }), 'cnt-tip').length, 0)
+  assert.equal(classNodes(renderChart(mod, { chart: CHART, t }), 'cnt-tip').length, 0)
+})
+
+test('卡片标题带单位与数据截止日：图内不再重复轴单位与「截至」', () => {
+  const { mod } = mount()
+  resetHooks()
+  const data = {
+    asOf: '2026-11-30',
+    series: { dates: CHART.labels, net: CHART.net, cum: CHART.cum },
+    direction: null,
+    groups: [],
+    etfs: [],
+    range: { from: '2026-08-26', to: '2026-11-30', days: 63 },
+  }
+  const tree = mod.Overview({ data, onOpenEtf: () => {}, t })
+  const titles = classNodes(tree, 'cnt-cardtitle').map(textOf)
+  assert.equal(titles[0], '每日净申赎（单位：亿元，截至 2026-11-30）')
+  assert.equal(titles[1], '累计净申赎（单位：亿元，截至 2026-11-30）')
+  // The unit lives in the title now; the plot text must not repeat it, and the cum note keeps only 按周聚合.
+  const notes = classNodes(tree, 'cnt-cardnote').map(textOf)
+  assert.equal(notes.length, 1, `只有每日卡片保留右侧区间说明：${notes.join(' | ')}`)
+  assert.ok(notes[0].includes('2026-08-26 起 · 63 个交易日'), notes[0])
+  assert.equal(notes[0].includes('2026-11-30'), false, '区间说明不得再重复标题里的截止日')
+  assert.equal(notes[0].includes('亿元'), false, '右侧说明不得再写单位')
+  for (const svg of classNodes(tree, 'cnt-chartsvg')) {
+    const text = textOf(svg)
+    assert.equal(text.includes('亿元'), false, `图内不再重复轴单位：${text}`)
+    assert.equal(text.includes('截至'), false, `图内不再重复截止日：${text}`)
+  }
 })
 
 test('字典：提示框文案中英齐备，样式已注入', () => {

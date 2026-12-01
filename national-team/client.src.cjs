@@ -89,12 +89,13 @@ const zh = {
   'divergence.none': '无',
   'chart.daily': '每日净申赎',
   'chart.cum': '累计净申赎',
+  'chart.dailyTitle': '每日净申赎（单位：{unit}，截至 {asOf}）',
+  'chart.cumTitle': '累计净申赎（单位：{unit}，截至 {asOf}）',
   'unit.yi': '亿元',
   'unit.sharesYi': '亿份',
-  'chart.asOf': '截至',
   'chart.week': '按周聚合',
   'chart.empty': '区间内没有可绘制的数据',
-  'chart.range': '{from} ~ {to} · {days} 个交易日',
+  'chart.range': '{from} 起 · {days} 个交易日',
   'tip.net': '净申赎',
   'tip.cum': '区间累计',
   'tip.week': '周合计',
@@ -219,12 +220,13 @@ const en = {
   'divergence.none': 'None',
   'chart.daily': 'Daily net flow',
   'chart.cum': 'Cumulative net flow',
+  'chart.dailyTitle': 'Daily net flow (unit: {unit}, as of {asOf})',
+  'chart.cumTitle': 'Cumulative net flow (unit: {unit}, as of {asOf})',
   'unit.yi': 'CNY 100M',
   'unit.sharesYi': '100M shares',
-  'chart.asOf': 'As of',
   'chart.week': 'Aggregated weekly',
   'chart.empty': 'Nothing to plot in this range',
-  'chart.range': '{from} ~ {to} · {days} sessions',
+  'chart.range': 'from {from} · {days} sessions',
   'tip.net': 'Net flow',
   'tip.cum': 'Cumulative',
   'tip.week': 'Weekly total',
@@ -788,8 +790,8 @@ function DirectionCards({ direction, t }) {
     h(StatCard, { label: t('card.divergence'), value: divergence.label, sub: divergence.detail }))
 }
 
-const BAR_VIEW = { width: 960, height: 224, left: 72, right: 20, top: 18, bottom: 28 }
-const CUM_VIEW = { width: 960, height: 208, left: 72, right: 20, top: 18, bottom: 28 }
+const BAR_VIEW = { width: 960, height: 224, left: 72, right: 20, top: 12, bottom: 28 }
+const CUM_VIEW = { width: 960, height: 208, left: 72, right: 20, top: 12, bottom: 28 }
 const DETAIL_VIEW = { width: 960, height: 300, left: 78, right: 66, top: 18, bottom: 28 }
 
 const TIP_SIDE_MAX = 230
@@ -817,7 +819,7 @@ function NetTooltip({ tip, chart, t }) {
   chart.weekly ? h('div', { className: 'cnt-tipnote' }, t('tip.week')) : null)
 }
 
-function NetBarsChart({ chart, asOf, t }) {
+function NetBarsChart({ chart, t }) {
   const [tip, setTip] = useState(null)
   const wrapRef = useRef(null)
   // A new range rebuilds the point list, so any held index must go before it points at another day.
@@ -862,8 +864,6 @@ function NetBarsChart({ chart, asOf, t }) {
       preserveAspectRatio: 'xMidYMid meet',
       onMouseLeave: () => setTip(null),
     },
-    h('text', { className: 'cnt-axisunit', x: 2, y: 11 }, unit),
-    asOf === null ? null : h('text', { className: 'cnt-axis', x: lastTickX, y: 11, textAnchor: 'end' }, `${t('chart.asOf')} ${asOf}`),
     gridValues.map((value, order) => {
       const y = scaleY(value)
       return h('g', { key: `cnt-bar-grid-${order}` },
@@ -909,7 +909,7 @@ function NetBarsChart({ chart, asOf, t }) {
     tip === null ? null : h(NetTooltip, { tip, chart, t }))
 }
 
-function CumLineChart({ chart, asOf, t }) {
+function CumLineChart({ chart, t }) {
   const values = chart.cum
   if (values === null) return h('div', { className: 'cnt-chartempty' }, t('chart.empty'))
   const count = values.length
@@ -941,8 +941,6 @@ function CumLineChart({ chart, asOf, t }) {
     'aria-label': `${t('chart.cum')} · ${unit}`,
     preserveAspectRatio: 'xMidYMid meet',
   },
-  h('text', { className: 'cnt-axisunit', x: 2, y: 11 }, unit),
-  asOf === null ? null : h('text', { className: 'cnt-axis', x: lastTickX, y: 11, textAnchor: 'end' }, `${t('chart.asOf')} ${asOf}`),
   gridValues.map((value, order) => {
     const y = scaleY(value)
     return h('g', { key: `cnt-cum-grid-${order}` },
@@ -1113,26 +1111,28 @@ function Overview({ data, onOpenEtf, t }) {
   const chart = useMemo(() => buildFlowChart(series), [series])
   const range = data.range ?? null
   const rangeNote = range !== null && typeof range === 'object' && typeof range.from === 'string' && typeof range.to === 'string'
-    ? fill(t('chart.range'), { from: range.from, to: range.to, days: isFiniteNumber(range.days) ? range.days : NONE })
+    ? fill(t('chart.range'), { from: range.from, days: isFiniteNumber(range.days) ? range.days : NONE })
     : null
   const weekly = chart !== null && chart.weekly === true
+  const asOf = typeof data.asOf === 'string' ? data.asOf : null
+  const dailyTitle = asOf === null ? t('chart.daily') : fill(t('chart.dailyTitle'), { unit: t('unit.yi'), asOf })
   return h('div', { className: 'cnt-overview' },
     h(DirectionCards, { direction: data.direction ?? null, t }),
     h('section', { className: 'cnt-card' },
       h('div', { className: 'cnt-cardhead' },
-        h('span', { className: 'cnt-cardtitle' }, t('chart.daily')),
+        h('span', { className: 'cnt-cardtitle' }, dailyTitle),
         h('span', { className: 'cnt-cardnote' }, [rangeNote, weekly ? t('chart.week') : null].filter((part) => part !== null).join(' · '))),
       h('div', { className: 'cnt-chartbody' },
         h('div', { className: 'cnt-legend' },
           h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-up' }), t('dir.inflow')),
           h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-down' }), t('dir.outflow'))),
-        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(NetBarsChart, { chart, asOf: typeof data.asOf === 'string' ? data.asOf : null, t }))),
+        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(NetBarsChart, { chart, t }))),
     h('section', { className: 'cnt-card' },
       h('div', { className: 'cnt-cardhead' },
-        h('span', { className: 'cnt-cardtitle' }, t('chart.cum')),
-        h('span', { className: 'cnt-cardnote' }, `${t('unit.yi')}${weekly ? ` · ${t('chart.week')}` : ''}`)),
+        h('span', { className: 'cnt-cardtitle' }, asOf === null ? t('chart.cum') : fill(t('chart.cumTitle'), { unit: t('unit.yi'), asOf })),
+        weekly ? h('span', { className: 'cnt-cardnote' }, t('chart.week')) : null),
       h('div', { className: 'cnt-chartbody' },
-        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(CumLineChart, { chart, asOf: typeof data.asOf === 'string' ? data.asOf : null, t }))),
+        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(CumLineChart, { chart, t }))),
     h(GroupTable, { groups: data.groups, t }),
     h(EtfTable, { etfs: data.etfs, onOpen: onOpenEtf, t }))
 }
@@ -1532,3 +1532,4 @@ exports.name = ENTRY_NAME
 exports.inject = ['slots', 'locale']
 exports.apply = apply
 exports.NetBarsChart = NetBarsChart
+exports.Overview = Overview
