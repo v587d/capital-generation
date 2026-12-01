@@ -362,6 +362,9 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
   assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
   assert.equal(css.includes('cnt-notedays'), false, '区间说明与它的定宽槽都应已删除')
   assert.match(css, /\.cnt-cardhead-table \{[^}]*padding-left: 10px/, '表卡标题左侧留白必须与首列 10px 对齐')
+  // 排序箭头若占宽度，右对齐的表头就会比下面的数字左偏 13px。
+  assert.match(css, /\.cnt-sortmark \{[^}]*position: absolute/, '排序箭头必须绝对定位，不占表头宽度')
+  assert.match(css, /\.cnt-table th \{[^}]*position: relative/, '箭头以表头单元格为定位基准')
 })
 
 test('提示框不教人用：图例里没有「悬停…」一类说明', () => {

@@ -409,13 +409,14 @@ const CSS = `
 .cnt-scroll { overflow-x: auto; }
 .cnt-table { width: 100%; min-width: 840px; border-collapse: collapse; font-size: 12.5px; }
 .cnt-table-wide { min-width: 1000px; }
-.cnt-table th { padding: 9px 10px; font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); text-align: right; white-space: nowrap; border-bottom: .5px solid var(--dsw-alias-border-l2); }
+.cnt-table th { position: relative; padding: 9px 10px; font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); text-align: right; white-space: nowrap; border-bottom: .5px solid var(--dsw-alias-border-l2); }
 .cnt-table td { padding: 9px 10px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; border-bottom: .5px solid var(--dsw-alias-border-l2); }
 .cnt-table th:first-child, .cnt-table td:first-child, .cnt-table .cnt-thleft { text-align: left; }
 .cnt-table tbody tr:last-child td { border-bottom: none; }
 .cnt-sortbtn { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; padding: 2px 0; border: none; border-radius: 4px; background: transparent; color: inherit; font-family: inherit; font-size: inherit; line-height: inherit; font-weight: inherit; cursor: pointer; }
 .cnt-sortbtn:hover { color: var(--dsw-alias-label-primary); }
-.cnt-sortmark { width: 10px; font-size: 10px; color: var(--dsw-alias-state-business-primary); }
+.cnt-sortmark { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; color: var(--dsw-alias-state-business-primary); }
+.cnt-thleft .cnt-sortmark { position: static; margin-left: 3px; transform: none; }
 .cnt-etfrow { cursor: pointer; }
 .cnt-etfrow:hover td { background: var(--dsw-alias-interactive-bg-hover); }
 .cnt-etfrow[data-gap="true"] td { color: var(--dsw-alias-label-secondary); }
