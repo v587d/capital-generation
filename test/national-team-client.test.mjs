@@ -235,7 +235,8 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
     etfs: [],
     range: { from: '2026-08-26', to: '2026-11-30', days: 63 },
   }
-  const tree = mod.Overview({ data, onOpenEtf: () => {}, t })
+  const changes = []
+  const tree = mod.Overview({ data, range: '3m', onRangeChange: (id) => changes.push(id), onOpenEtf: () => {}, t })
   const titles = classNodes(tree, 'cnt-cardtitle').map(textOf)
   assert.equal(titles[0], '每日净申赎（单位：亿元，截至 2026-11-30）')
   assert.equal(titles[1], '累计净申赎（单位：亿元，截至 2026-11-30）')
@@ -250,6 +251,45 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
     assert.equal(text.includes('亿元'), false, `图内不再重复轴单位：${text}`)
     assert.equal(text.includes('截至'), false, `图内不再重复截止日：${text}`)
   }
+  // 区间切换搬到图右上角：三颗平铺 tab，默认选中当前区间，点选回调生效。
+  const tabs = classNodes(tree, 'cnt-tab')
+  assert.deepEqual(tabs.map(textOf), ['近3个月', '近6个月', '近一年'])
+  assert.deepEqual(tabs.map((tab) => tab.props['aria-selected']), ['true', 'false', 'false'])
+  assert.equal(classNodes(tree, 'cnt-tabs')[0].props.role, 'tablist')
+  tabs[2].props.onClick()
+  assert.deepEqual(changes, ['1y'], '点「近一年」必须回调新区间')
+  assert.equal(classNodes(tree, 'cnt-pill').length, 0, '页头不再保留下拉胶囊')
+})
+
+test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区间', () => {
+  const { mod } = mount()
+  resetHooks()
+  const detail = {
+    name: '沪深300ETF',
+    index: '沪深300',
+    dates: ['2026-11-27', '2026-11-30'],
+    shares: [3.1 * 1e10, 3.2 * 1e10],
+    close: [4.1, 4.2],
+    index: [4500, 4510],
+    deltaShares: [null, 1e9],
+    net: [null, 4.2e9],
+    latest: { shares: 3.2e10, net: 4.2e9, flowRatePct: 3.2, asOf: '2026-11-30' },
+  }
+  const changes = []
+  const tree = mod.DetailView({
+    selected: '510300',
+    series: { status: 'ready', data: detail },
+    onBack: () => {},
+    onRetry: () => {},
+    range: '6m',
+    onRangeChange: (id) => changes.push(id),
+    t,
+  })
+  const tabs = classNodes(tree, 'cnt-tab')
+  assert.deepEqual(tabs.map(textOf), ['近3个月', '近6个月', '近一年'])
+  assert.equal(tabs[1].props['aria-selected'], 'true', '详情页应高亮当前区间')
+  tabs[0].props.onClick()
+  assert.deepEqual(changes, ['3m'])
 })
 
 test('字典：提示框文案中英齐备，样式已注入', () => {
@@ -259,9 +299,10 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
+  assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')
   // Regression: the readout must size to its content — a squeezed box wrapped 「区间累计」 onto two lines.
   assert.match(css, /\.cnt-tip \{[^}]*width: max-content/, '提示框必须按内容定宽')
   assert.match(css, /\.cnt-tip \{[^}]*white-space: nowrap/, '提示框每行不许折行')

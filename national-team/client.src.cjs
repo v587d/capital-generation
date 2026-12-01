@@ -6,7 +6,6 @@ const {
   IconChevronDownOutlineRegular,
   IconDataOutlineRegular,
   IconRefreshOutlineRegular,
-  Menu,
 } = require('@deepseek-ai/dsh-client-ui-primitives')
 
 const ENTRY_NAME = 'capital-national-team'
@@ -46,9 +45,9 @@ const zh = {
   coverage: '覆盖',
   coverageMissing: '缺口 {n} 只',
   'range.label': '区间',
-  'range.3m': '3月',
-  'range.6m': '6月',
-  'range.1y': '1年',
+  'range.3m': '近3个月',
+  'range.6m': '近6个月',
+  'range.1y': '近一年',
   refresh: '刷新',
   refreshing: '刷新中…',
   sync: '同步数据',
@@ -177,9 +176,9 @@ const en = {
   coverage: 'Coverage',
   coverageMissing: '{n} gaps',
   'range.label': 'Range',
-  'range.3m': '3M',
-  'range.6m': '6M',
-  'range.1y': '1Y',
+  'range.3m': 'Last 3 months',
+  'range.6m': 'Last 6 months',
+  'range.1y': 'Last year',
   refresh: 'Refresh',
   refreshing: 'Refreshing…',
   sync: 'Sync data',
@@ -319,10 +318,10 @@ const CSS = `
 .cnt-progressfill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; background: var(--dsw-alias-state-business-primary); transition: width .3s ease; }
 .cnt-progresstext { flex: none; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .cnt-headactions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
-.cnt-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 168px; height: 34px; padding: 0 12px; border: none; border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 20px; cursor: pointer; }
-.cnt-pill:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-accent); color: var(--dsw-alias-label-primary); }
-.cnt-pill:disabled { opacity: .45; cursor: not-allowed; }
-.cnt-pill span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cnt-tabs { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; padding: 2px; border-radius: 10px; background: var(--dsw-alias-bg-module-platform); }
+.cnt-tab { height: 30px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.cnt-tab:hover { color: var(--dsw-alias-label-primary); }
+.cnt-tab[aria-selected="true"] { background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary); font-weight: 600; }
 .cnt-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12.5px; line-height: 20px; font-weight: 500; cursor: pointer; }
 .cnt-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .cnt-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -342,7 +341,7 @@ const CSS = `
 .cnt-up { color: var(--cnt-up); }
 .cnt-down { color: var(--cnt-down); }
 .cnt-flat { color: var(--cnt-flat); }
-.cnt-cardhead { display: flex; align-items: baseline; gap: 12px; padding: 12px 14px 0; }
+.cnt-cardhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 12px 14px 0; }
 .cnt-cardtitle { flex: none; font-size: 12.5px; line-height: 18px; font-weight: 600; }
 .cnt-cardnote { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .cnt-chartbody { padding: 8px 12px 12px; }
@@ -724,40 +723,32 @@ function sortGroups(groups, sort) {
   })
 }
 
-const RANGE_LABEL_KEYS = new Map(RANGE_OPTIONS.map((option) => [option.id, option.labelKey]))
+const RANGE_IDS = RANGE_OPTIONS.map((option) => option.id)
 
-function RangeCapsule({ range, onChange, t }) {
-  const [open, setOpen] = useState(false)
-  const trigger = useRef(null)
-  const currentKey = RANGE_LABEL_KEYS.get(range) ?? 'range.3m'
-  const currentLabel = t(currentKey)
-  const items = RANGE_OPTIONS.map((option) => ({ id: option.id, label: t(option.labelKey) }))
-  const selectRange = (id) => {
-    setOpen(false)
-    trigger.current?.focus?.({ preventScroll: true })
-    if (id !== range) onChange(id)
+/** Range lives on the charts it re-scales: segmented tabs in the net-flow card head. */
+function RangeTabs({ range, onChange, t }) {
+  const move = (step) => {
+    const next = RANGE_IDS[(RANGE_IDS.indexOf(range) + step + RANGE_IDS.length) % RANGE_IDS.length]
+    if (next !== undefined && next !== range) onChange(next)
   }
-  return h(Menu, {
-    open,
-    anchor: h('button', {
-      ref: trigger,
-      type: 'button',
-      className: 'cnt-pill',
-      'aria-haspopup': 'menu',
-      'aria-expanded': open ? 'true' : 'false',
-      'aria-label': `${t('range.label')}: ${currentLabel}`,
-      title: `${t('range.label')}: ${currentLabel}`,
-      onClick: () => setOpen((value) => !value),
-    },
-    h('span', null, currentLabel),
-    h(IconChevronDownOutlineRegular, { size: 14 })),
-    items,
-    selectedId: range,
-    onSelect: selectRange,
-    onClose: () => setOpen(false),
-    align: 'end',
-    portal: true,
-  })
+  const onKeyDown = (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    move(event.key === 'ArrowRight' ? 1 : -1)
+  }
+  return h('div', { className: 'cnt-tabs', role: 'tablist', 'aria-label': t('range.label'), onKeyDown },
+    RANGE_OPTIONS.map((option) => {
+      const selected = range === option.id
+      return h('button', {
+        key: option.id,
+        type: 'button',
+        role: 'tab',
+        className: 'cnt-tab',
+        'aria-selected': selected ? 'true' : 'false',
+        tabIndex: selected ? 0 : -1,
+        onClick: () => onChange(option.id),
+      }, t(option.labelKey))
+    }))
 }
 
 function StatCard({ label, value, sub, tone }) {
@@ -1106,12 +1097,12 @@ function EtfTable({ etfs, onOpen, t }) {
             })))))
 }
 
-function Overview({ data, onOpenEtf, t }) {
+function Overview({ data, range, onRangeChange, onOpenEtf, t }) {
   const series = data.series ?? null
   const chart = useMemo(() => buildFlowChart(series), [series])
-  const range = data.range ?? null
-  const rangeNote = range !== null && typeof range === 'object' && typeof range.from === 'string' && typeof range.to === 'string'
-    ? fill(t('chart.range'), { from: range.from, days: isFiniteNumber(range.days) ? range.days : NONE })
+  const rangeInfo = data.range ?? null
+  const rangeNote = rangeInfo !== null && typeof rangeInfo === 'object' && typeof rangeInfo.from === 'string' && typeof rangeInfo.to === 'string'
+    ? fill(t('chart.range'), { from: rangeInfo.from, days: isFiniteNumber(rangeInfo.days) ? rangeInfo.days : NONE })
     : null
   const weekly = chart !== null && chart.weekly === true
   const asOf = typeof data.asOf === 'string' ? data.asOf : null
@@ -1121,6 +1112,7 @@ function Overview({ data, onOpenEtf, t }) {
     h('section', { className: 'cnt-card' },
       h('div', { className: 'cnt-cardhead' },
         h('span', { className: 'cnt-cardtitle' }, dailyTitle),
+        h(RangeTabs, { range, onChange: onRangeChange, t }),
         h('span', { className: 'cnt-cardnote' }, [rangeNote, weekly ? t('chart.week') : null].filter((part) => part !== null).join(' · '))),
       h('div', { className: 'cnt-chartbody' },
         h('div', { className: 'cnt-legend' },
@@ -1167,7 +1159,7 @@ function DetailRecent({ data, t }) {
               h('td', { className: toneOf(row.net) }, yiText(row.net))))))))
 }
 
-function DetailView({ selected, series, onBack, onRetry, t }) {
+function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, t }) {
   const data = series.status === 'ready' ? series.data : null
   const model = useMemo(() => buildDetailModel(data), [data])
   const latest = data?.latest ?? null
@@ -1184,7 +1176,8 @@ function DetailView({ selected, series, onBack, onRetry, t }) {
         h('span', null, name === null ? selected : name),
         h('span', { className: 'cnt-detailcode' }, selected)),
       h('div', { className: 'cnt-detailmeta' },
-        [index, asOf === null ? null : `${t('detail.asOf')} ${asOf}`].filter((part) => part !== null).join(' · '))),
+        [index, asOf === null ? null : `${t('detail.asOf')} ${asOf}`].filter((part) => part !== null).join(' · ')),
+      h(RangeTabs, { range, onChange: onRangeChange, t })),
     h('div', { className: 'cnt-bignums' },
       h('div', { className: 'cnt-bignum' },
         h('div', { className: 'cnt-bignumlabel' }, t('detail.shares')),
@@ -1451,10 +1444,12 @@ function Page({ t }) {
         series,
         onBack: () => setSelected(null),
         onRetry: () => setDetailToken((value) => value + 1),
+        range,
+        onRangeChange: setRange,
         t,
       })
     }
-    return h(Overview, { data, onOpenEtf: setSelected, t })
+    return h(Overview, { data, range, onRangeChange: setRange, onOpenEtf: setSelected, t })
   })()
   const overviewError = overview.code !== null && data !== null
   const syncError = data !== null && data.state === 'error' && overview.code === null
@@ -1473,7 +1468,6 @@ function Page({ t }) {
             basisKey === null ? null : h('span', { className: 'cnt-metaitem' }, t(basisKey))),
           effectiveState === 'backfilling' ? h(ProgressBar, { progress, t }) : null),
         h('div', { className: 'cnt-headactions' },
-          h(RangeCapsule, { range, onChange: setRange, t }),
           h('button', { type: 'button', className: 'cnt-btn', disabled: syncing, onClick: () => { void sync() } }, syncing ? t('syncing') : t('sync')),
           h('button', { type: 'button', className: 'cnt-btn cnt-btnprimary', disabled: refreshing, onClick: refresh },
             h(IconRefreshOutlineRegular, { size: 14 }),
@@ -1533,3 +1527,4 @@ exports.inject = ['slots', 'locale']
 exports.apply = apply
 exports.NetBarsChart = NetBarsChart
 exports.Overview = Overview
+exports.DetailView = DetailView
