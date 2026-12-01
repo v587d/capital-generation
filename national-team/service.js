@@ -21,6 +21,8 @@ import {
 
 export const RANGES = ['3m', '6m', '1y']
 const RANGE_DAYS = { '3m': 63, '6m': 126, '1y': 252 }
+/** Headline-card lookback: fixed, so the range tabs can only re-scale the two charts. */
+const METRIC_DAYS = 120
 const MIN_COVERAGE_RATIO = 0.6
 /** The T-day snapshot published in the evening is provisional until the next morning. */
 const PROVISIONAL_HOUR = 15
@@ -103,13 +105,14 @@ export function createService({ store, sync, now = () => Date.now() }) {
     }
 
     const at = dates.indexOf(asOf)
-    const windowSize = RANGE_DAYS[range]
+    const chartDays = RANGE_DAYS[range]
     // One extra anchor day so the window's first bar has a previous close to subtract.
-    const workingDates = dates.slice(Math.max(0, at - windowSize), at + 1)
+    const workingDates = dates.slice(Math.max(0, at - Math.max(chartDays, METRIC_DAYS)), at + 1)
     const built = buildFlows(POOL_CODES, rowsByCode, workingDates)
-    const flows = built.flows.length > 1 ? built.flows.slice(1) : []
+    const metricFlows = built.flows.length > 1 ? built.flows.slice(1) : []
+    const flows = metricFlows.slice(-chartDays)
     // Attach per-code amounts for group slices without rebuilding the alignment.
-    for (const flow of flows) {
+    for (const flow of metricFlows) {
       const index = workingDates.indexOf(flow.date)
       const perCode = new Map()
       if (index > 0) {
@@ -123,24 +126,24 @@ export function createService({ store, sync, now = () => Date.now() }) {
 
     const local = localParts(stamp)
     const provisional = asOf === local.date && local.hour >= PROVISIONAL_HOUR
-    const today = flows.at(-1)
+    const today = metricFlows.at(-1)
     const totals = summarize([today].filter(Boolean))
-    const sums = windowSums(flows)
+    const sums = windowSums(metricFlows)
     const breadthToday = breadth([...((today?.byCode ?? new Map()).values())])
-    const strengthRatio = strength(flows)
-    const persistenceState = persistence(flows)
-
-    const indexWindowStart = flows[0]?.date ?? asOf
+    const strengthRatio = strength(metricFlows)
+    // 「连续 N 日」 is a property of the data, not of the selected chart range.
+    const persistenceState = persistence(tail(metricFlows, METRIC_DAYS))
+    const previousDate = at > 0 ? dates[at - 1] : null
     // One pass per group: today's buy/sell/breadth plus the multi-day sums shared by cards and table.
     const groupStats = INDEX_GROUPS.map((group) => {
       const codes = POOL.filter((etf) => etf.index === group.index).map((etf) => etf.code)
       const codeSet = new Set(codes)
-      const groupFlows = flows.map((flow) => {
+      const groupFlows = metricFlows.map((flow) => {
         let net = 0
         for (const [code, amount] of flow.byCode ?? []) if (codeSet.has(code)) net += amount
         return { ...flow, net }
       })
-      const amounts = [...(flows.at(-1)?.byCode ?? new Map()).entries()]
+      const amounts = [...(today?.byCode ?? new Map()).entries()]
         .filter(([code]) => codeSet.has(code))
         .map(([, amount]) => amount)
       // A group with no reported member on the asOf day is `null`, not 0: the page must show a gap,
@@ -149,7 +152,8 @@ export function createService({ store, sync, now = () => Date.now() }) {
       const buy = covered ? amounts.reduce((sum, amount) => (amount > 0 ? sum + amount : sum), 0) : null
       const net = covered ? amounts.reduce((sum, amount) => sum + amount, 0) : null
       const windowNet = windowSums(groupFlows)
-      const change = indexChange(indexMap.get(group.indexCode)?.rows ?? [], indexWindowStart, asOf)
+      // Same session on both legs: 「指数当日收益符号 vs 池净额符号」, never the chart window.
+      const change = indexChange(indexMap.get(group.indexCode)?.rows ?? [], previousDate ?? asOf, asOf)
       return {
         index: group.index,
         count: codes.length,
@@ -160,26 +164,19 @@ export function createService({ store, sync, now = () => Date.now() }) {
         cum5: windowNet['5d'],
         cum20: windowNet['20d'],
         cum60: windowNet['60d'],
-        windowNet: groupFlows.reduce((sum, flow) => sum + flow.net, 0),
         indexChgPct: change,
       }
     })
 
+    // Only real disagreements are listed; the card reads 有/无 from this array.
     const divergence = groupStats
-      .filter((group) => group.count > 0 && ((group.net ?? 0) !== 0 || group.indexChgPct !== null))
+      .filter((group) => group.net !== null && group.net !== 0 && group.indexChgPct !== null)
       .map((group) => {
-        const direction = group.windowNet >= 0 ? 'inflow' : 'outflow'
-        const aligned = group.indexChgPct === null ? null : (direction === 'inflow' ? group.indexChgPct >= 0 : group.indexChgPct <= 0)
-        return {
-          index: group.index,
-          flow: group.windowNet,
-          indexChgPct: group.indexChgPct,
-          aligned,
-          label: group.indexChgPct === null
-            ? `${direction === 'inflow' ? '净申购' : '净赎回'}（指数缺数据）`
-            : `指数 ${group.indexChgPct >= 0 ? '+' : ''}${group.indexChgPct.toFixed(2)}%，${direction === 'inflow' ? '净申购' : '净赎回'}${aligned ? '' : '（背离）'}`,
-        }
+        const direction = group.net > 0 ? 'inflow' : 'outflow'
+        const aligned = direction === 'inflow' ? group.indexChgPct >= 0 : group.indexChgPct <= 0
+        return { index: group.index, flow: group.net, indexChgPct: group.indexChgPct, aligned }
       })
+      .filter((item) => item.aligned === false)
 
     const groups = groupStats.map((group) => ({
       index: group.index,

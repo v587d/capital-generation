@@ -247,7 +247,15 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   const data = {
     asOf: '2026-11-30',
     series: { dates: CHART.labels, net: CHART.net, cum: CHART.cum },
-    direction: null,
+    direction: {
+      net: 2e9,
+      buy: 2e9,
+      sell: 0,
+      breadth: { inflow: 5, outflow: 15, flat: 0, total: 20 },
+      strength: { ratio: 0.6, label: '中性' },
+      persistence: { sign: 1, days: 1 },
+      divergence: [{ index: '沪深300', flow: 2e9, indexChgPct: -0.85, aligned: false }],
+    },
     groups: [],
     etfs: [],
     range: { from: '2026-08-26', to: '2026-11-30', days: 63 },
@@ -276,6 +284,11 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   tabs[2].props.onClick()
   assert.deepEqual(changes, ['1y'], '点「近一年」必须回调新区间')
   assert.equal(classNodes(tree, 'cnt-pill').length, 0, '页头不再保留下拉胶囊')
+  // 背离卡取当日两腿，文案按语言拼（服务端不再下发中文标签）
+  const divergenceCard = classNodes(tree, 'cnt-statcard').at(-1)
+  const divergenceText = textOf(divergenceCard)
+  assert.ok(divergenceText.includes('有'), `背离卡应显示「有」：${divergenceText}`)
+  assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购'), `背离卡文案错：${divergenceText}`)
 })
 
 test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区间', () => {

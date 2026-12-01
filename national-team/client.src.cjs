@@ -687,14 +687,14 @@ function strengthText(t, strength) {
   return NONE
 }
 
+/** Server sends both legs of the latest session; the wording is built here so it follows the locale. */
 function divergenceText(t, divergence) {
   const list = Array.isArray(divergence) ? divergence.filter((item) => item !== null && typeof item === 'object') : []
   if (list.length === 0) return { label: t('divergence.none'), detail: NONE }
   const first = list[0]
-  const detail = typeof first.label === 'string' && first.label.length > 0
-    ? first.label
-    : `${typeof first.index === 'string' ? first.index : NONE} ${pctText(first.indexChgPct)} ${yiText(first.flow)}`
-  return { label: t('divergence.has'), detail: detail }
+  const name = typeof first.index === 'string' && first.index.length > 0 ? first.index : NONE
+  const direction = isFiniteNumber(first.flow) ? (first.flow > 0 ? t('dir.inflow') : t('dir.outflow')) : NONE
+  return { label: t('divergence.has'), detail: `${name} ${pctText(first.indexChgPct)} · ${direction}` }
 }
 
 const GROUP_COLUMNS = [
