@@ -35,7 +35,7 @@ See [README CapGen automation](https://github.com/v587d/capital-generation#capge
 
 ## National-team flows
 
-The sidebar entry **National Team** reads the official daily ETF share disclosures from the Shanghai and Shenzhen exchanges (T+1) to show where broad-base ETF money went: 20 representative ETFs across 7 broad indices, daily net subscription amounts, four readings (direction, strength, breadth, persistence) and a divergence check between index moves and fund flows. Amounts are estimates covering all investors, not any specific institution's trades.
+The sidebar entry **National Team** reads the official daily ETF share disclosures from the Shanghai and Shenzhen exchanges (T+1) to show where broad-base ETF money went: 20 representative ETFs across 7 broad indices, daily net subscription amounts, four readings (direction, strength, breadth, persistence) and a divergence check between index moves and fund flows. The net-flow chart switches between the last 3 / 6 months and the last year, and hovering any session shows that day's net amount plus the running total; metric cards and the flow-rate / close-price column headers carry a "?" with the calculation, and "Basis & disclaimer" beside the page title expands the full note on hover. Amounts are estimates covering all investors, not any specific institution's trades.
 
 See [README National Team](https://github.com/v587d/capital-generation#national-team) for definitions.
 
