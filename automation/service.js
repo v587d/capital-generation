@@ -458,6 +458,18 @@ export function createAutomationService(options) {
     }
   }
 
+  async function symbolView(query = {}) {
+    if (boardService === undefined || typeof boardService.symbolView !== 'function') {
+      throw new AutomationError('board_unavailable', '看板服务暂时不可用。', 503)
+    }
+    try {
+      return await boardService.symbolView(query)
+    } catch (error) {
+      if (error?.boardError === true) throw new AutomationError(error.code, error.message, error.status ?? 400)
+      throw error
+    }
+  }
+
   async function confirmTodo(input) {
     if (boardService === undefined || typeof boardService.confirmTodo !== 'function') {
       throw new AutomationError('board_unavailable', '看板服务暂时不可用。', 503)
@@ -598,6 +610,7 @@ export function createAutomationService(options) {
     listRuns,
     runHistory,
     board,
+    symbolView,
     confirmTodo,
     decideTodo,
     retryBrief,

@@ -81,8 +81,8 @@
   `aria-controls` 指的正是这块。悬空 id 与空面板都不报错，只有读屏用户付账。入账本 **L28**。
 - **点技能名打开的是官方 `Modal`（非 headless），原文走一条自注册的本机路由**：header、标题、关闭按钮、Esc、
   点遮罩关闭与焦点归还都归它，我们只给 `open`/`onClose`/`title`/`closeLabel`/`description`（slug 挂在
-  `description`）与正文；`open` 为假时它自己 `return null` ⇒ 68 行各挂一颗也不占 DOM。事实与自选股弹窗同属
-  一颗组件，一起探在 **L19**。⛔ **开合必须是点击**：先前用的 `HoverCard` 只认 `onPointerEnter` + 500ms 计时，
+  `description`）与正文；`open` 为假时它自己 `return null` ⇒ 68 行各挂一颗也不占 DOM。非 headless `Modal` 的
+  props 与开合行为就是按 config 自家这一处（「精选 Skills 详情」）进的账，探针在 **L19**。⛔ **开合必须是点击**：先前用的 `HoverCard` 只认 `onPointerEnter` + 500ms 计时，
   且**点锚点会把它关掉**——"点名字没反应、也不报错"是那个控件的语义（2026-10-10 实机），不是 handler 写错。
   ① 取数挂在 `onPointerEnter` / `onFocus`（悬停预热 ⇒ 点开那一瞬就有内容）与 `onClick` 上，**没悬停也没点击
   就一份都不取**（68 份合计约 325 KB，打进 bundle 就是每次开插件页都付一遍）；② 它 portal 到 body 且默认只有

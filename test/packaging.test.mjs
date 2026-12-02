@@ -66,6 +66,8 @@ test('打包闸门：vendored 图表库与构建产物都在发布清单里', (t
     'automation/index.js',
     'automation/client.js',
     'automation/defaults.js',
+    // Run-prompt holdings snapshot: a missing module breaks every scheduled run at import time.
+    'automation/holdings.js',
     'automation/task-icons.js',
     'automation/TABLER-ICONS-LICENSE',
     'automation/workspaces.js',

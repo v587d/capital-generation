@@ -1050,3 +1050,75 @@ test('TODO 撤回决定：换过说法的同一件事也一起放开', async () 
   assert.equal(open.todos[0].ackedAt, undefined, '整件事回到待处理')
   assert.equal(open.stats.todos, 1)
 })
+
+test('标的切片：同一套聚合只取一只票，已决与过期待办不出现，来源按运行倒序', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store, { title: '午间快照' })
+  await addBrief(store, task, {
+    key: 'symbol-1',
+    finishedAt: '2026-11-03T00:40:32.876Z',
+    items: [
+      { kind: 'verify', title: '指南针全天成交额能否补到13.61亿元', symbol: '300803.SZ', dueAt: '2026-11-05', sourceQuote: '量能 0.87' },
+      { kind: 'track', title: '指南针若仍无公告则降为可移出候选', symbol: '300803', dueAt: '2026-11-06', sourceQuote: '10-22 至 11-21 只有一条三季报' },
+      { kind: 'track', title: '过期条件不该出现在切片里', symbol: '300803.SZ', dueAt: '2026-10-01', sourceQuote: '旧条件' },
+      { kind: 'track', title: '茅台的独立跟踪', symbol: '600519.SH', sourceQuote: '茅台批价' },
+    ],
+    stocks: [
+      { symbol: '300803.SZ', name: '指南针', roles: ['holding'], note: '放量滞涨' },
+      { symbol: '600519.SH', name: '贵州茅台', roles: ['watch'], note: '批价回升' },
+    ],
+  })
+  const second = await makeTask(store, { title: '每日复盘' })
+  await addBrief(store, second, {
+    key: 'symbol-2',
+    finishedAt: '2026-11-04T00:40:32.876Z',
+    items: [{ kind: 'track', title: '指南针主力资金是否转正', symbol: '300803.SZ', sourceQuote: '主力净流出' }],
+    stocks: [{ symbol: '300803.SZ', name: '指南针', roles: ['holding'], note: '主力仍净流出' }],
+  })
+  const service = boardService(store)
+  const view = await service.symbolView({ symbol: '300803', tz: TZ })
+  assert.equal(view.symbolKey, '300803.SZ', '裸代码也要归一到同一只票')
+  assert.equal(view.name, '指南针')
+  assert.equal(view.stock.note, '主力仍净流出', '最新一条个股动态')
+  assert.equal(view.todoCount, 3, '过期条件与其它标的不计入待办数')
+  assert.deepEqual(
+    view.todos.map((item) => item.title).sort(),
+    ['指南针主力资金是否转正', '指南针全天成交额能否补到13.61亿元', '指南针若仍无公告则降为可移出候选'].sort(),
+  )
+  assert.ok(view.todos.every((item) => typeof item.sessionId === 'string'), '每条待办都带来源 session')
+  assert.equal(view.sources.length, 2)
+  assert.equal(view.sources[0].taskTitle, '每日复盘', '来源按运行时间倒序')
+  assert.equal(view.sources[0].sessionId, 'session-symbol-2')
+  assert.equal(view.sources[1].taskTitle, '午间快照')
+
+  await service.confirmTodo(view.todos.find((item) => item.title.includes('全天成交额')).id)
+  const after = await service.symbolView({ symbol: '300803.SZ', tz: TZ })
+  assert.equal(after.todoCount, 2, '已确认的待办不再占切片')
+})
+
+test('标的切片：空标的拒绝；没有记录的代码返回空切片而不是错误', async () => {
+  const { store } = await makeStore()
+  const service = boardService(store)
+  await assert.rejects(() => service.symbolView({ symbol: '   ' }), (error) => error.code === 'invalid_query')
+  const view = await service.symbolView({ symbol: '999999.SZ', tz: TZ })
+  assert.equal(view.ok, true)
+  assert.equal(view.stock, null)
+  assert.equal(view.todoCount, 0)
+  assert.deepEqual(view.todos, [])
+  assert.deepEqual(view.sources, [])
+})
+
+test('标的切片：港股指数 HSI.HK 与简报里的 HSI 视为同一只', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'hsi',
+    finishedAt: '2026-11-04T00:40:32.876Z',
+    items: [{ kind: 'track', title: '恒指能否收回 20 日线', symbol: 'HSI', sourceQuote: '港股指数' }],
+    stocks: [{ symbol: 'HSI', name: '恒生指数', roles: ['watch'], note: '单日 −1.55%' }],
+  })
+  const view = await boardService(store).symbolView({ symbol: 'HSI.HK', tz: TZ })
+  assert.equal(view.stock.note, '单日 −1.55%')
+  assert.equal(view.todos.length, 1)
+  assert.equal(view.todos[0].title, '恒指能否收回 20 日线')
+})

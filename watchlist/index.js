@@ -1149,6 +1149,22 @@ export function createRouteHandler(service, options = {}) {
         return sendBusiness(res, logUpstreamFailure(options.logger, 'trend', thscode, await service.trend({ thscode, refresh: searchParams.get('refresh') === '1' })))
       }
       if (method === 'GET' && pathname === '/search') return sendBusiness(res, await service.search(searchParams.get('q') ?? ''))
+      if (method === 'GET' && pathname === '/related') {
+        if (typeof options.readRelated !== 'function') {
+          return send(res, 200, { ok: false, code: 'related_unavailable' })
+        }
+        const thscode = searchParams.get('thscode') ?? ''
+        const tz = searchParams.get('tz') ?? ''
+        try {
+          const related = await options.readRelated({ thscode, tz: tz === '' ? undefined : tz })
+          return send(res, 200, related)
+        } catch (error) {
+          return send(res, 200, {
+            ok: false,
+            code: typeof error?.code === 'string' ? error.code : 'related_unavailable',
+          })
+        }
+      }
       send(res, 404, { ok: false, code: 'not_found', message: 'unknown watchlist route' })
     } catch (error) {
       send(res, 503, { ok: false, code: 'store_unavailable', message: '自选股存储不可用', cause: storeCause(error) })
@@ -1205,6 +1221,36 @@ export function apply(ctx) {
 
   ctx.provide('capitalWatchlist', service)
 
+  /**
+   * Watchlist detail reads one symbol's slice of the automation board. The automation row may be
+   * absent or still settling, so this is a soft read: no data hides the block, it never fails the
+   * watchlist. Successful answers are cached briefly because opening a row costs a board aggregate.
+   */
+  const relatedCache = new Map()
+  const RELATED_TTL_MS = 60_000
+  const readRelated = async ({ thscode, tz }) => {
+    const key = `${thscode}|${tz ?? ''}`
+    const hit = relatedCache.get(key)
+    if (hit !== undefined && Date.now() - hit.at < RELATED_TTL_MS) return hit.value
+    let automation
+    try {
+      automation = ctx.get('capitalAutomation')
+    } catch {
+      automation = undefined
+    }
+    if (typeof automation?.symbolView !== 'function') return { ok: false, code: 'related_unavailable' }
+    try {
+      const value = await automation.symbolView({ symbol: thscode, ...(tz === undefined ? {} : { tz }) })
+      if (value?.ok === true) {
+        relatedCache.set(key, { at: Date.now(), value })
+        if (relatedCache.size > 60) relatedCache.delete(relatedCache.keys().next().value)
+      }
+      return value
+    } catch (error) {
+      return { ok: false, code: typeof error?.code === 'string' ? error.code : 'related_unavailable' }
+    }
+  }
+
   // Warm-up logs domain failures only; no latch — each route retries and reports loudly.
   service.list().catch((error) => {
     ctx.logger?.error?.(`capital-watchlist: 域预热失败，下一次动作会重试（${storeCause(error)}）`)
@@ -1231,7 +1277,7 @@ export function apply(ctx) {
         const dispose = webCtx.webServer.register({
           kind: 'prefix',
           path: ROUTE_PATH,
-          handler: createRouteHandler(service, { authorize, logger: ctx.logger }),
+          handler: createRouteHandler(service, { authorize, readRelated, logger: ctx.logger }),
         })
         return () => {
           if (typeof dispose === 'function') dispose()

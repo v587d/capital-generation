@@ -477,6 +477,30 @@ test('看板 GET 允许 5 个 query 参数，未知/超限参数仍被白名单�
   }
 })
 
+test('标的切片 GET 只接受 symbol 与 tz，未知参数仍被白名单拒绝', async () => {
+  let seen
+  const boardService = {
+    async symbolView(query) {
+      seen = query
+      return { ok: true, symbolKey: '300803.SZ', symbol: '300803.SZ', stock: null, todoCount: 0, todos: [], sources: [] }
+    },
+  }
+  const { handler } = harness({ boardService })
+  const response = await call(handler, {
+    method: 'GET',
+    url: '/capital-automation/symbol?symbol=300803.SZ&tz=Asia%2FShanghai',
+  })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.json().symbolKey, '300803.SZ')
+  assert.deepEqual(seen, { symbol: '300803.SZ', tz: 'Asia/Shanghai' })
+  const rejected = await call(handler, {
+    method: 'GET',
+    url: '/capital-automation/symbol?symbol=300803.SZ&days=30',
+  })
+  assert.equal(rejected.statusCode, 400)
+  assert.equal(rejected.json().code, 'invalid_query')
+})
+
 test('TODO 确认：POST /board/todos/confirm 只接受字符串 id', async () => {
   let seen
   const boardService = {

@@ -598,6 +598,57 @@ function aggregateStocks(entries, todos, firstSeenByKey = new Map(), watchlistRo
   return rows.map((entry) => entry.row)
 }
 
+/**
+ * HK indices are written both `HSI.HK` and `HSI`; numeric stems are not aliased, or `000001.SZ`
+ * would collapse into Shanghai's `000001.SH`. Same rule as the watchlist order alias.
+ */
+function symbolKeyMatches(candidate, wanted) {
+  if (candidate === wanted) return true
+  return wanted.endsWith('.HK') && !/^\d{5}\.HK$/.test(wanted) && candidate === wanted.slice(0, -3)
+}
+
+/**
+ * Provenance for one instrument: which runs mentioned it, newest first. The page-wide `stocks`
+ * rows deliberately drop this to keep the board small; the watchlist detail reads one symbol.
+ */
+function sourcesForSymbol(entries, matches) {
+  const seen = new Set()
+  const sources = []
+  for (const { run, brief } of entries) {
+    if (brief.status !== 'ready') continue
+    if (!brief.stocks.some((stock) => matches(stockSymbolKey(stock.symbol)))) continue
+    if (seen.has(run.id)) continue
+    seen.add(run.id)
+    sources.push({
+      runId: run.id,
+      taskTitle: run.taskTitle,
+      finishedAt: run.finishedAt ?? run.queuedAt,
+      sessionId: run.sessionId ?? null,
+    })
+    if (sources.length >= 3) break
+  }
+  return sources
+}
+
+/** Wire shape for one open TODO: tracking state and provenance, none of the decision plumbing. */
+function todoSummaryOf(item) {
+  return {
+    id: item.id,
+    kind: item.kind,
+    title: item.title,
+    ...(item.detail === undefined ? {} : { detail: item.detail }),
+    ...(item.dueAt === undefined ? {} : { dueAt: item.dueAt }),
+    ...(item.dueLabel === undefined ? {} : { dueLabel: item.dueLabel }),
+    status: item.watch?.status ?? null,
+    checkedAt: item.watch?.checkedAt ?? null,
+    ...(item.taskTitle === undefined ? {} : { taskTitle: item.taskTitle }),
+    ...(item.finishedAt === undefined ? {} : { finishedAt: item.finishedAt }),
+    sessionId: item.sessionId ?? null,
+    seenCount: item.seenCount ?? 1,
+    lastSeenAt: item.lastSeenAt,
+  }
+}
+
 function aggregateGaps(entries, firstSeenByKey = new Map()) {
   const byKey = new Map()
   for (const { run, brief } of entries) {
@@ -940,6 +991,47 @@ export function createBoardService(options) {
     return todosFor(parseBoardQuery(query, now))
   }
 
+  /**
+   * One instrument's slice of the board for surfaces that are not the board page (the watchlist
+   * detail header). Same aggregation as `board()`, minus cards / gaps / health, so the two views
+   * cannot disagree about what is open or where it came from.
+   */
+  async function symbolView(query = {}) {
+    const raw = typeof query.symbol === 'string' ? query.symbol.trim() : ''
+    if (raw.length === 0 || raw.length > 40) {
+      throw new BoardError('invalid_query', 'symbol 不能为空。')
+    }
+    const symbolKey = stockSymbolKey(raw)
+    const parsed = parseBoardQuery({ days: '30', tz: query.tz }, now)
+    const { entries, historyEntries } = await entriesFor(parsed)
+    const todos = await todosFor(parsed, { entries, historyEntries })
+    const active = todos.filter((item) => item.ackedAt === undefined && item.deferredAt === undefined
+      && !todoExpired(item, parsed.to, parsed.timeZone))
+    const firstSeen = firstSeenMaps(historyEntries)
+    const stocks = aggregateStocks(entries, active, firstSeen.stocks, await watchlistRows())
+    const matches = (candidate) => symbolKeyMatches(candidate, symbolKey)
+    const stock = stocks.find((row) => matches(row.symbolKey))
+    const related = active.filter((item) => matches(item.symbolKey ?? stockSymbolKey(item.symbol)))
+    return {
+      ok: true,
+      generatedAt: iso(now()),
+      range: { days: 30, from: parsed.from ?? null, to: parsed.to },
+      symbolKey,
+      symbol: stock?.symbol ?? raw,
+      name: stock?.name ?? null,
+      stock: stock === undefined ? null : {
+        roles: stock.roles,
+        note: stock.note ?? null,
+        nextAt: stock.nextAt ?? null,
+        firstSeenAt: stock.firstSeenAt,
+        lastSeenAt: stock.lastSeenAt,
+      },
+      todoCount: related.length,
+      todos: related.map(todoSummaryOf).slice(0, 12),
+      sources: sourcesForSymbol(entries, matches),
+    }
+  }
+
   async function closeWatch(todoId, at) {
     const watches = await store.listTodoWatches()
     const watch = watches.find((entry) => entry.todoId === todoId)
@@ -1101,5 +1193,5 @@ export function createBoardService(options) {
     return { id: result.id, confirmedAt: result.decidedAt }
   }
 
-  return { board, openTodos, confirmTodo, decideTodo, decisionMemory }
+  return { board, openTodos, symbolView, confirmTodo, decideTodo, decisionMemory }
 }

@@ -52,7 +52,7 @@ const BUNDLED_UI_REASON = (() => {
     return undefined
   }
 })()
-const BUNDLED_UI_PROBES = new Set(['L15', 'L19', 'L22', 'L23', 'L24', 'L26', 'L27', 'L28'])
+const BUNDLED_UI_PROBES = new Set(['L15', 'L19', 'L23', 'L26', 'L27', 'L28'])
 
 /** One probe per surface, returning { id, title, status, detail }. */
 const probes = [
@@ -525,41 +525,16 @@ const probes = [
     },
   },
   {
-    id: 'L18',
-    title: '客户端命令贡献面 ctx.commandUi.register(CommandContribution) 与菜单过滤的匹配字段',
-    why: '自选股入口就是这一行：`available(session)` 每次候选重新求值（只在 Capital 会话出现的唯一判据），而菜单过滤只匹配 label/detail——上游把匹配字段改掉，`/watch` 就再也过滤不到别名（行在，搜不到）。',
-    run() {
-      const contractFile = join(PKG('dsh-client-ui-commands'), 'lib/types/client/contract.d.ts')
-      const contract = readIfPresent(contractFile)
-      if (contract === undefined) return { status: FAIL, detail: `读不到 ${contractFile}` }
-      const shellFile = join(PKG('dsh-client-ui-commands'), 'lib/client.js')
-      const shell = readIfPresent(shellFile)
-      if (shell === undefined) return { status: FAIL, detail: `读不到 ${shellFile}` }
-      const checks = [
-        ['贡献项接口仍在（name/label/description/icon/available/ui）', /export interface CommandContribution \{/, contract, contractFile],
-        ['available 以 ClientSessionContext 为准入判据', /available\(session: ClientSessionContext\): boolean/, contract, contractFile],
-        ['action 形态的 run(session)', /run\(session: ClientSessionContext\): void/, contract, contractFile],
-        ['register(contribution) 返回 disposer', /register\(contribution: CommandContribution\): \(\) => void/, contract, contractFile],
-        ['菜单过滤仍只对 label 与 detail 做大小写不敏感 substring', /o\.label\.toLowerCase\(\)\.includes\(query\)/, shell, shellFile],
-        ['typed 路径仍按注册名直查贡献项（bare token，不靠过滤面）', /this\.live\.contributions\.get\(typedName\)/, shell, shellFile],
-      ]
-      const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
-      return missing.length === 0
-        ? { status: PASS, detail: 'commandUi 贡献面、过滤字段与 bare-token 直查都仍在（所以菜单行可以只留中文，`/watchlist`↵ 照开）' }
-        : { status: FAIL, detail: `命令贡献面变了：${missing.join(' / ')}（见账本 L18；改 capital-watchlist 客户端半边，不要改探针）` }
-    },
-  },
-  {
     id: 'L19',
-    title: '座位 conversation.input.overlay（kind list / scope session）与官方 Modal 的 props / headless 卡片底板 / 非 headless 的开合与标题面',
-    why: '自选股弹窗挂在这个座位上，而座位是**常驻**的（客户端 bundle 在 host 平面，与 preset 无关）：上游改 kind/scope 或改 Modal props，症状是弹窗打不开或刷新按钮落点失效。面板用 `headless: true` 自绘全部几何，所以**卡片底板**（`.dialog` 的 background / radius / overflow / flex）也进了账目：官方散列类够不着，这四条漂了只能靠这条探针点名。'
-      + '「精选 Skills」的「详情」用的是**非 headless** 的同一颗组件（官方给 header、标题、关闭按钮、Esc 与遮罩），'
-      + '所以"关着时返回 null""closeLabel 落在关闭按钮上""description 仍渲染"也是我们的账：35 行各挂一个浮层'
-      + '就是把卡片埋掉，而默认 380px 那一档宽度是「详情」必须自己覆掉的东西。',
+    title: '官方 Modal（非 headless）的 props 面、开合与标题面：自选股工作台「添加自选股」与 config「精选 Skills 详情」',
+    why: '两处用的是**同一颗非 headless** 的官方组件（header、标题、关闭按钮、Esc、遮罩与焦点归还都归它）：'
+      + '自选股工作台标题行的「添加自选股」与「精选 Skills」每行的「详情」。四种漂移都不会抛错：'
+      + '① props 改名（`title` / `closeLabel` / `description` / `footer` / `contentClassName` / `className`）'
+      + ' ⇒ 传参静默丢，弹窗没标题或关不掉；② 关着时不 `return null` ⇒ 35 行各挂一个浮层等于把卡片埋掉；'
+      + '③ `aria-modal` / `aria-label` 不再由它发 ⇒ 对话框语义与关闭按钮的可达名一起消失；'
+      + '④ 默认宽度不再是 `min(380px, 100%)` 那一档 ⇒ 「详情」自己覆宽度那条要重看。'
+      + '探针只挑字符串字面量，不押 `css$NN` 那种每次构建都会改的散列名。',
     run() {
-      const slotsFile = join(PKG('dsh-client-ui-conversation'), 'lib/types/client/contract/slots.d.ts')
-      const slots = readIfPresent(slotsFile)
-      if (slots === undefined) return { status: FAIL, detail: `读不到 ${slotsFile}` }
       const modalFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/Modal.d.ts')
       const modal = readIfPresent(modalFile)
       if (modal === undefined) return { status: FAIL, detail: `读不到 ${modalFile}` }
@@ -569,19 +544,9 @@ const probes = [
       const implFile = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
       const impl = readIfPresent(implFile)
       if (impl === undefined) return { status: FAIL, detail: `读不到 ${implFile}` }
-      const overlay = /'conversation\.input\.overlay': \{\s*kind: 'list';\s*scope: 'session';/.test(slots)
-      const props = ['open', 'onClose', 'title', 'closeLabel', 'footer', 'contentClassName', 'shortcutModal', 'headless']
+      const props = ['open', 'onClose', 'title', 'closeLabel', 'description', 'footer', 'contentClassName', 'className']
       const missingProps = props.filter((name) => !new RegExp(`\\b${name}\\??:`).test(modal))
-      // A headless card only gets the .dialog base: backdrop / radius / shadow / overflow are the
-      // host's, geometry is ours. Any drift leaves an edgeless overlay or content outside the radius.
-      const card = [
-        ['background 仍来自 layer-2 token', /background: var\(--dsw-alias-bg-layer-2\)/],
-        ['圆角仍来自 panel token', /border-radius: var\(--dsw-radius-panel\)/],
-        ['卡片仍是 overflow:hidden（确认层与滚动区靠它裁边）', /overflow: hidden/],
-        ['卡片仍是 flex column（我们把 padding 收到 0）', /display: flex;\s*flex-direction: column/],
-      ]
-      const missingCard = card.filter(([label, pattern]) => !pattern.test(modalCss)).map(([label]) => label)
-      // The "details" panel depends on these five: match string literals, never css$NN hashes.
+      // Non-headless usage only needs these string literals: never css$NN hashes.
       const chrome = [
         ['关着时返回 null（35 行「详情」不许各挂一个浮层）', /if \(!open\) return null/, impl, implFile],
         ['对话框语义仍由 aria-modal 给出（标题走 aria-label，我们只出 title）', /"aria-modal": "true"/, impl, implFile],
@@ -592,15 +557,11 @@ const probes = [
       ]
       const missingChrome = chrome.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , source]) => `${label}（${source}）`)
-      const missing = []
-      if (!overlay) missing.push(`overlay 座位不再是 list/session（${slotsFile}）`)
-      if (/headerActions|[aA]ctions\?:/.test(modal)) missing.push(`Modal 出现了 header 动作位，刷新工具条落点要重看（${modalFile}）`)
+      const missing = [...missingChrome]
       if (missingProps.length > 0) missing.push(`Modal 缺 props：${missingProps.join(' / ')}（${modalFile}）`)
-      if (missingCard.length > 0) missing.push(`headless 卡片底板变了：${missingCard.join(' / ')}（${modalCssFile}）`)
-      if (missingChrome.length > 0) missing.push(...missingChrome)
       return missing.length === 0
-        ? { status: PASS, detail: "overlay 座位仍是 list/session，Modal props、headless 卡片底板与非 headless 的开合/标题面都未变（无 header 动作位）" }
-        : { status: FAIL, detail: `弹窗座位或外壳变了：${missing.join(' / ')}（见账本 L19）` }
+        ? { status: PASS, detail: '非 headless Modal 的 props、关着返回 null、aria-modal / aria-label / 遮罩关闭与默认 380px 宽度都仍在' }
+        : { status: FAIL, detail: `弹窗外壳变了：${missing.join(' / ')}（见账本 L19）` }
     },
   },
   {
@@ -637,59 +598,9 @@ const probes = [
     },
   },
   {
-    id: 'L21',
-    title: '客户端读会话 preset：ctx.sessions.list 快照里的 byId[].projectionValues.agentPreset',
-    why: '`available(session)` 只拿到 sessionId（ClientSessionContext 的全体就一个字段），所以「只在 Capital 会话出现」这条判据必须走 sessions 快照投影。上游把投影键改名或把字段从行里去掉，症状是自选股行**在所有会话都不出现**（静默）。',
-    run() {
-      const sessionsFile = join(PKG('dsh-api-session-controller'), 'lib/types/client/contract/sessions.d.ts')
-      const sessions = readIfPresent(sessionsFile)
-      if (sessions === undefined) return { status: FAIL, detail: `读不到 ${sessionsFile}` }
-      const serviceFile = join(PKG('dsh-api-session-controller'), 'lib/types/client/sessions/service.d.ts')
-      const service = readIfPresent(serviceFile)
-      if (service === undefined) return { status: FAIL, detail: `读不到 ${serviceFile}` }
-      const registryFile = join(PKG('dsh-agent-preset-registry'), 'lib/types/types.d.ts')
-      const registry = readIfPresent(registryFile)
-      if (registry === undefined) return { status: FAIL, detail: `读不到 ${registryFile}` }
-      const checks = [
-        ['sessions 服务面暴露 list 快照', /list: ObservableSnapshot<SessionListState>/, sessions, sessionsFile],
-        ['投影可催读（缺席时不轮询、只催一次）', /refreshProjections\(sessionId: SessionId\)/, sessions, sessionsFile],
-        ['byId 行仍在（我们的读法：byId[sessionId]?.projectionValues?.agentPreset）', /byId: Record<SessionId, SessionSummary>/, service, serviceFile],
-        ['projectionValues 仍是可选字段（未落地时整段缺席）', /projectionValues\?:/, service, serviceFile],
-        ['投影键仍是 agentPreset', /agentPreset: string \| null/, registry, registryFile],
-      ]
-      const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
-      return missing.length === 0
-        ? { status: PASS, detail: 'sessions 快照投影与 agentPreset 键都仍在' }
-        : { status: FAIL, detail: `会话投影读取面变了：${missing.join(' / ')}（见账本 L21；capital-watchlist 的 available 判据依赖它）` }
-    },
-  },
-  {
-    id: 'L22',
-    title: '半透明菜单材质是一对：--dsw-specific-menu + --dsw-menu-backdrop-filter（深色描边由宿主按 [data-menu-material] 翻）',
-    why: '自选股下拉浮在自己的清单行上。填充本身是半透明的（安装态浅 58% / 深 45%），可读性全靠配套的模糊；上游把模糊 token 改名或撤掉 [data-menu-material] 那条深色描边规则，症状是"下拉和底下的清单高度重叠"——正是 2026-09-29 用户报的那一条，功能 CSS 里不许写主题选择器，所以我们只能靠这个钩子拿深色的 l3 描边。',
-    run() {
-      const themeFile = join(PKG('dsh-client-ui-theme'), 'lib/client.js')
-      const theme = readIfPresent(themeFile)
-      if (theme === undefined) return { status: FAIL, detail: `读不到 ${themeFile}` }
-      const surfaceFile = join(PKG('dsh-client-ui-primitives'), 'lib/MenuSurface.module.css')
-      const surface = readIfPresent(surfaceFile)
-      if (surface === undefined) return { status: FAIL, detail: `读不到 ${surfaceFile}` }
-      const checks = [
-        ['菜单模糊仍是 blur（我们照它配对声明）', /--dsw-menu-backdrop-filter:blur\(/, theme],
-        ['填充 token 仍在且是半透明（var 引用或带 alpha 的字面量）', /--dsw-specific-menu:var\(--dsw-menu-surface-fill\)|--dsw-specific-menu:#[0-9a-f]{6}[0-9a-f]{2}/i, theme],
-        ['深色描边钩子仍在（[data-menu-material] → border-l3）', /\[data-menu-material\]\{--dsw-elevation-stroke-color:var\(--dsw-alias-border-l3\)\}/, theme],
-        ['官方菜单面仍是「填充 + backdrop-filter」成对写法（我们的用法有据）', /backdrop-filter:\s*var\(--dsw-menu-backdrop-filter\)/, surface],
-      ]
-      const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label]) => label)
-      return missing.length === 0
-        ? { status: PASS, detail: '菜单材质的填充、模糊与深色描边钩子都在（改名会静默让下拉透视出底下的清单行）' }
-        : { status: FAIL, detail: `菜单材质契约变了：${missing.join(' / ')}（见账本 L22；capital-watchlist 的下拉可读性依赖它）` }
-    },
-  },
-  {
     id: 'L23',
     title: '行内「更多」菜单用官方 Menu primitive：props 面（open / anchor / items / children / selectedIds / onSelect / onClose / align / side / portal / listClassName）、条目字段（id / label / icon / danger / disabled）、组件行 MenuItemButton（danger / separatorBefore）、portal 列表压在模态之上、Escape 在 capture 阶段被菜单吃掉',
-    why: '自选股每行的「置顶 / 标记持仓 / 移除」菜单就是它。这些事都不会抛错、只会用起来不对：① 清单区是 overflow:auto 的滚动容器，非 portal 的就地浮层会被裁掉（最后几行点开什么都看不见）；② 官方 Modal 的 Escape 是 document 上的层栈监听，菜单若不在 capture 阶段 preventDefault，按 Esc 会把整个面板关掉；③ portal 列表的 z-index 掉到模态遮罩之下时，菜单画在遮罩里——看得见影子、点不着；④ 持仓的比例步进行靠的是**组件行排在数据行之后**这一条（官方把 `children` 接在 `items.map(...)` 后面），换成"children 在前"或"不渲染 children"，步进器就会掉到「移除」下面，或者干脆没了座位；⑤ 勾选态靠 `selectedIds` + 尾部那道勾，破坏行靠 `MenuItemButton` 的 `separatorBefore` 发丝线。',
+    why: '自选股工作台每行的「更多」菜单（置顶 / 持仓开关 / 比例步进 / 移除）就是它。这些事都不会抛错、只会用起来不对：① 清单区是 overflow:auto 的滚动容器，非 portal 的就地浮层会被裁掉（最后几行点开什么都看不见）；② 官方 Modal 的 Escape 是 document 上的层栈监听，菜单若不在 capture 阶段 preventDefault，按 Esc 会把整个面板关掉；③ portal 列表的 z-index 掉到模态遮罩之下时，菜单画在遮罩里——看得见影子、点不着；④ 持仓的比例步进行靠的是**组件行排在数据行之后**这一条（官方把 `children` 接在 `items.map(...)` 后面），换成"children 在前"或"不渲染 children"，步进器就会掉到「移除」下面，或者干脆没了座位；⑤ 「移除」靠 `MenuItemButton` 的 `separatorBefore` 发丝线与上方的持仓簇隔开；`selectedIds` + 尾勾是上游能力（2026-10-09 起本仓不再使用，账仍记着：哪天要用得先知道它还在）。',
     run() {
       const file = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
       const text = readIfPresent(file)
@@ -706,10 +617,10 @@ const probes = [
         ['Escape 仍由菜单在 capture 阶段处理（Modal 的层栈检查 event.defaultPrevented）', /document\.addEventListener\("keydown", onEscape, true\)/, text],
         ['外点收起仍是 pointerdown（点别的行/弹窗内容即关，不用我们补监听）', /document\.addEventListener\("pointerdown", onPointerDown\)/, text],
         ['条目里的 disabled 仍会禁用整行（第一行的「置顶」与步进到界的 −/+ 靠它置灰）', /disabled: entry\.disabled/, text],
-        // Four more dependencies introduced when holding moved into the menu.
-        ['组件行仍排在数据行**之后**（步进行贴着「标记持仓」、发丝线在「移除」上，靠的就是这一条）', /\[\s*items\.map\(renderEntry\),\s*children\s*\]/, text],
-        ['selectedIds 仍能点亮多行，选中行仍带尾部那道勾（selection 默认 check）', /const selected = entry\.id === selectedId \|\| selectedIds\?\.includes\(entry\.id\) === true/, text],
-        ['勾选态仍是渲染 IconCheckOutlineRegular（改名或换成 fill 就是"标没标"看不出来）', /selected && selection === "check" && jsx\(IconCheckOutlineRegular/, text],
+        // Upstream-only dependencies (repo no longer uses a tail check; the row's state is on the Switch).
+        ['组件行仍排在数据行**之后**（步进行贴着持仓开关、发丝线在「移除」上，靠的就是这一条）', /\[\s*items\.map\(renderEntry\),\s*children\s*\]/, text],
+        ['上游仍支持 selectedIds 点亮多行，选中行仍带尾部那道勾（本仓不用，账仍记着）', /const selected = entry\.id === selectedId \|\| selectedIds\?\.includes\(entry\.id\) === true/, text],
+        ['上游的尾勾仍是渲染 IconCheckOutlineRegular（本仓不用，哪天要用得先知道它还在）', /selected && selection === "check" && jsx\(IconCheckOutlineRegular/, text],
         ['MenuItemButton 仍导出、仍吃 separatorBefore / danger / onSelect（「移除」那一颗就是它）', /function MenuItemButton\(\{[\s\S]{0,220}?separatorBefore = false[\s\S]{0,80}?\}\)/, text],
         ['separatorBefore 仍画一条 role="separator" 的发丝线（掉了「移除」就又贴回持仓那一簇）', /role: "separator"/, text],
         ['方向键走位仍只跳过 disabled（步进键置灰后不该把焦点踢出列表）', /list\.querySelectorAll\("button:not\(:disabled\)"\)/, text],
@@ -720,35 +631,7 @@ const probes = [
       else if (menuZ <= modalZ) missing.push(`portal 列表的 z-index（${menuZ}）不再高于模态（${modalZ}）`)
       return missing.length === 0
         ? { status: PASS, detail: `Menu primitive 的 props / 条目字段 / portal 层级（${menuZ} > ${modalZ}）/ Escape 归属都仍在` }
-        : { status: FAIL, detail: `行内菜单依赖的 Menu primitive 契约变了：${missing.join(' / ')}（见账本 L23；capital-watchlist 的行内菜单依赖它）` }
-    },
-  },
-  {
-    id: 'L24',
-    title: 'session scope 座位的框架标准件：SessionStandardProps 里的 inputActions（captureInsertion / insertText / setDraft / submit），按座位 scope 选',
-    why: '自选股面板每行的「预测」与「复盘」要把一句话**追加**进当前会话的输入框，用的是框架送给每个 session scope 组件的标准件，不是我们自己 inject 的 facility。三条都会**静默**失效：① 座位 scope 从 `session` 变 `session-maybe`（或标准件改名）→ 组件拿到 undefined，点按钮什么都不发生；② `insertText` 的返回值语义变（不再"没插进去就 false"）→ 面板收起来了、话却没进输入框，用户以为发出去了；③ `captureInsertion` 的 revision 守卫消失 → 异步插入会覆盖用户随后敲的内容。',
-    run() {
-      const slotsFile = join(PKG('dsh-client-ui-slots'), 'lib/types/index.d.ts')
-      const slots = readIfPresent(slotsFile)
-      if (slots === undefined) return { status: FAIL, detail: `读不到 ${slotsFile}` }
-      const seatFile = join(PKG('dsh-client-ui-conversation'), 'lib/types/client/contract/slots.d.ts')
-      const seat = readIfPresent(seatFile)
-      if (seat === undefined) return { status: FAIL, detail: `读不到 ${seatFile}` }
-      const inputFile = join(PKG('dsh-client-ui-conversation'), 'lib/types/client/contract/input.d.ts')
-      const input = readIfPresent(inputFile)
-      if (input === undefined) return { status: FAIL, detail: `读不到 ${inputFile}` }
-      const checks = [
-        ['标准件仍按 scope 选（session → SessionStandardProps）', /ScopeStandardProps<S extends SlotScope> = \(S extends 'session' \? SessionStandardProps/, slots, slotsFile],
-        ['标准件的定义仍是"送给每个 session scope 座位组件"', /delivered to every session-scope slot component/, slots, slotsFile],
-        ['conversation 的合并面里 inputActions 是标准件之一', /inputActions: InputActions;/, seat, seatFile],
-        ['我们坐的那一格仍是 session scope（标准件因此才会送达）', /'conversation\.input\.overlay': \{\s*kind: 'list';\s*scope: 'session';/, seat, seatFile],
-        ['公开动作面仍带 captureInsertion（revision 守卫的来源）', /captureInsertion\(\): TokenSpan;/, input, inputFile],
-        ['insertText 仍是"插不进去回 false"（面板收不收全靠它）', /insertText\(text: string, span: TokenSpan\): boolean;/, input, inputFile],
-      ]
-      const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
-      return missing.length === 0
-        ? { status: PASS, detail: '标准件送达条件、overlay 座位的 scope 与 insertText / captureInsertion 签名都仍在' }
-        : { status: FAIL, detail: `写输入框的那条面变了：${missing.join(' / ')}（见账本 L24；capital-watchlist 的「预测 / 复盘」依赖它）` }
+        : { status: FAIL, detail: `行内菜单依赖的 Menu primitive 契约变了：${missing.join(' / ')}（见账本 L23；capital-watchlist 工作台的行菜单依赖它）` }
     },
   },
   {
@@ -844,7 +727,7 @@ const probes = [
   {
     id: 'L27',
     title: '官方 Switch primitive：props 面（checked / onChange / label / disabled / title / className）、它是 button[role="switch"] 且**视觉状态读 aria-checked**、onChange 收到的是下一个状态',
-    why: '自选股每行那颗「持仓」开关就是它（住在 capital-watchlist 的 Menu children 里，见 L23）。四种漂移都不报错：'
+    why: '自选股工作台每行「更多」菜单里那颗「持仓」开关就是它（住在 capital-watchlist 的 Menu children 里，见 L23）。四种漂移都不报错：'
       + '① 改成非受控、或 onChange 改收事件对象 ⇒ 我们那句 `next ? markHolding : clearHolding` 点错方向，'
       + '开关自己动了而域里什么都没写；② 视觉不再跟着 aria-checked 走（改用平行 class 或内部 state）⇒ 读屏与屏上'
       + '各说一套，而这一行我们**不画任何勾选态图标**，状态只有它一处能说；③ 换成非 button 元素或 role 改名 ⇒ '

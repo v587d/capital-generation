@@ -130,6 +130,43 @@ async function watchlistFenceProbe(url, cookie) {
 }
 
 /**
+ * Live proof that the watchlist detail reads one symbol's automation slice across host rows
+ * (watchlist route → `capitalAutomation.symbolView`). A fresh profile has no briefs, so the
+ * payload is empty but still `ok: true`; the route reports `automation_unavailable` while the
+ * automation runtime is still starting, and this retries instead of caching that state.
+ */
+async function watchlistRelatedProbe(url, cookie) {
+  const signal = AbortSignal.timeout(20_000)
+  const origin = new URL(url).origin
+  const target = `${origin}/capital-watchlist/related?thscode=000001.SH&tz=Asia%2FShanghai`
+  const anonymous = await fetch(target, { signal })
+  const headers = cookie.length > 0 ? { cookie } : {}
+  let status = 0
+  let cacheControl = null
+  let payload
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const response = await fetch(target, { headers, signal })
+    status = response.status
+    cacheControl = response.headers.get('cache-control')
+    try {
+      payload = JSON.parse(await response.text())
+    } catch {
+      payload = undefined
+    }
+    if (payload?.ok === true) break
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  return {
+    anonymousStatus: anonymous.status,
+    status,
+    cacheControl,
+    symbolKey: payload?.symbolKey ?? null,
+    todoCount: typeof payload?.todoCount === 'number' ? payload.todoCount : null,
+    code: typeof payload?.code === 'string' ? payload.code : null,
+  }
+}
+
+/**
  * Live fence + mount check for the national-team prefix route. `/status` is the cheapest read
  * (one storage table) and still proves the storage domain opened, because an unmounted domain
  * answers 503 store_unavailable instead of a state payload.
@@ -555,6 +592,7 @@ let fence
 let skillFence
 let automationFence
 let nationalTeamFence
+let relatedFence
 try {
   if (result.ok) {
     console.log(`smoke-boot: ✅ ${result.reason}`)
@@ -580,6 +618,22 @@ try {
       } catch (error) {
         fence = { ok: false, error: String(error?.message ?? error) }
         console.log(`smoke-boot: ❌ 自选股路由探针失败：${fence.error}`)
+      }
+      // Cross-row read: the watchlist route must reach the automation service in a real boot.
+      try {
+        relatedFence = await watchlistRelatedProbe(url, bundles.cookie ?? '')
+        const fenceOk = bundles.cookie.length === 0
+          ? relatedFence.status === 200
+          : relatedFence.anonymousStatus === 401 && relatedFence.status === 200
+        relatedFence.ok = fenceOk
+          && relatedFence.symbolKey === '000001.SH'
+          && relatedFence.todoCount === 0
+          && relatedFence.code === null
+          && relatedFence.cacheControl === 'no-store'
+        console.log(`smoke-boot: ${relatedFence.ok ? '✅' : '❌'} /capital-watchlist/related 跨行读取：匿名 HTTP ${relatedFence.anonymousStatus}（应 401）、带 cookie HTTP ${relatedFence.status}（应 200），symbolKey=${relatedFence.symbolKey ?? '?'}，todos=${relatedFence.todoCount ?? '?'}，code=${relatedFence.code ?? '—'}，cache-control=${relatedFence.cacheControl}`)
+      } catch (error) {
+        relatedFence = { ok: false, error: String(error?.message ?? error) }
+        console.log(`smoke-boot: ❌ 自选股读投研切片探针失败：${relatedFence.error}`)
       }
       // The automation page's API is only real in a host row: the route + fixed domain + profile
       // filter are exercised together here.
@@ -709,6 +763,7 @@ const positiveOk = result.ok
   // requestRejection lets any local process read/write the user's watchlist
   // (docs/dev/chart-presentation.md §6.1).
   && (bundles?.fetched !== true || fence?.ok === true)
+  && (bundles?.fetched !== true || relatedFence?.ok === true)
   // ⛔ The skill-doc route: anonymous rejected, closed set 404, disk read only on a hit.
   && (bundles?.fetched !== true || skillFence?.ok === true)
   && (bundles?.fetched !== true || automationFence?.ok === true)

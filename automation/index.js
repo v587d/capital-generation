@@ -82,6 +82,8 @@ export function createAutomationRuntime(options) {
   })
   let briefs
   let watches
+  // One loader for both readers: the radar's display tiering and the run prompt snapshot.
+  const watchlistRows = watchlistLoader(ctx, logger)
   const runner = createRunRunner({
     ctx,
     store,
@@ -99,6 +101,7 @@ export function createAutomationRuntime(options) {
       return briefs?.recordVerifierBrief({ ...payload, summary })
     },
     buildPromptContext: (payload) => watches?.promptContextFor(payload.task),
+    loadHoldings: watchlistRows,
     now,
     logger,
   })
@@ -117,7 +120,7 @@ export function createAutomationRuntime(options) {
     scheduler,
     asks,
     now,
-    loadWatchlist: watchlistLoader(ctx, logger),
+    loadWatchlist: watchlistRows,
   })
   watches = createTodoWatchService({
     store,
@@ -284,6 +287,12 @@ export function apply(ctx) {
   })
 
   const service = lazyService(currentService)
+  // Read-only face for other host rows (the watchlist detail reads one symbol's board slice).
+  // A plain object, not the lazy proxy: cordis treats any object with a truthy tracker symbol as
+  // traceable, and a proxy's catch-all `get` would answer that symbol with a function.
+  ctx.provide('capitalAutomation', {
+    symbolView: (query) => service.symbolView(query),
+  })
   const handler = createAutomationRouteHandler(service, {
     authorize: authorizeFactory(ctx),
     logger,

@@ -19,7 +19,7 @@ function harness(options = {}) {
     now: () => 1_790_586_000_000,
     ...(options.service ?? {}),
   })
-  const handler = createRouteHandler(service, { authorize: options.authorize, logger: options.logger })
+  const handler = createRouteHandler(service, { authorize: options.authorize, readRelated: options.readRelated, logger: options.logger })
   return { service, fake, handler }
 }
 
@@ -543,4 +543,69 @@ test('/trend：代码格式与上游故障各有稳定错误码，不把整条�
   } finally {
     stub.restore()
   }
+})
+
+test('投研切片 GET /related：认证先于读取，取不到时回不可用而不是空数据', async () => {
+  let touched = 0
+  const guarded = createRouteHandler({ list: async () => ({ ok: true, items: [] }) }, {
+    authorize: () => 401,
+    readRelated: async () => { touched += 1; return { ok: true } },
+  })
+  const denied = await call(guarded, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ' })
+  assert.equal(denied.statusCode, 401)
+  assert.equal(touched, 0, '被拒的请求不许读投研切片')
+
+  let seen
+  const { handler } = harness({
+    authorize: () => undefined,
+    readRelated: async (input) => {
+      seen = input
+      return { ok: true, symbolKey: '300803.SZ', stock: null, todos: [], sources: [] }
+    },
+  })
+  const response = await call(handler, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ&tz=Asia%2FShanghai' })
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.json().symbolKey, '300803.SZ')
+  assert.deepEqual(seen, { thscode: '300803.SZ', tz: 'Asia/Shanghai' })
+
+  const failing = createRouteHandler({ list: async () => ({ ok: true, items: [] }) }, {
+    authorize: () => undefined,
+    readRelated: async () => { throw Object.assign(new Error('boom'), { code: 'board_unavailable' }) },
+  })
+  const fallback = await call(failing, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ' })
+  assert.equal(fallback.statusCode, 200)
+  assert.deepEqual(fallback.json(), { ok: false, code: 'board_unavailable' })
+
+  const unwired = createRouteHandler({ list: async () => ({ ok: true, items: [] }) }, { authorize: () => undefined })
+  const missing = await call(unwired, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ' })
+  assert.deepEqual(missing.json(), { ok: false, code: 'related_unavailable' })
+})
+
+test('apply()：/related 读 capitalAutomation.symbolView，成功结果 60 秒内复用', async () => {
+  const routes = []
+  const fake = createFakeDomain()
+  const calls = []
+  const harness = fakeCtx({
+    webServer: { register: (route) => { routes.push(route); return () => {} } },
+    services: {
+      storageDomain: { open: () => fake.domain },
+      capitalAutomation: {
+        symbolView: async (input) => {
+          calls.push(input)
+          return { ok: true, symbolKey: '300803.SZ', symbol: '300803.SZ', stock: null, todoCount: 0, todos: [], sources: [] }
+        },
+      },
+    },
+  })
+  apply(harness.ctx)
+  assert.equal(routes.length, 1)
+  const first = httpFixture({ method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ&tz=Asia%2FShanghai' })
+  await routes[0].handler(first.req, first.res)
+  assert.equal(first.res.statusCode, 200)
+  assert.equal(first.res.json().symbolKey, '300803.SZ')
+  assert.deepEqual(calls, [{ symbol: '300803.SZ', tz: 'Asia/Shanghai' }])
+
+  const again = httpFixture({ method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ&tz=Asia%2FShanghai' })
+  await routes[0].handler(again.req, again.res)
+  assert.equal(calls.length, 1, '同一标的 60 秒内不重复聚合')
 })

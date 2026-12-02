@@ -322,8 +322,8 @@ const RETRIEVER = [
     params: { kind: 'questions', page: 1, pageSize: 3 },
     shadow: {
       since: '2026-10-08', verdict: 'HTTP_STATUS 403',
-      evidence: 'hosted(Azure AS8075) 3/3 稳定 403 WAF；国内出口(上海联通 AS17621) 3/3 稳定 200 + 11.5KB HTML',
-      revisit: '2026-12-01',
+      evidence: 'hosted(Azure AS8075) 3/3 稳定 403 WAF；国内出口(上海联通 AS17621) 3/3 稳定 200 + 11.5KB HTML；2026-12-02 国内出口按生产参数(type=10&pageSize=3&lastid=-1&show=1&page=1)复测仍 200 + 11.3KB HTML（hosted 侧未复测，维持影子）',
+      revisit: '2027-01-02',
     },
   }),
   pr('retriever', 'sseinfo_qa_company', 'weekly', {
@@ -331,8 +331,8 @@ const RETRIEVER = [
     budgetMs: 90_000,
     shadow: {
       since: '2026-10-08', verdict: 'HTTP_STATUS 403',
-      evidence: '同 sseinfo_qa；另一次 code→uid 解析要串行 10–13 个请求，预算单列',
-      revisit: '2026-12-01',
+      evidence: '同 sseinfo_qa；另一次 code→uid 解析要串行 10–13 个请求，预算单列；2026-12-02 未单独复测（走同一上游），复核日随 sseinfo_qa 顺延',
+      revisit: '2027-01-02',
     },
   }),
 ]

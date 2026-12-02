@@ -241,6 +241,9 @@ async function dispatch({ req, method, suffix, url, service, requestId }) {
   if (suffix === '/board' && method === 'GET') {
     return { body: await service.board(queryOf(url, new Set(['days', 'tz', 'limit', 'before', 'category']), 5)) }
   }
+  if (suffix === '/symbol' && method === 'GET') {
+    return { body: await service.symbolView(queryOf(url, new Set(['symbol', 'tz']), 2)) }
+  }
   if (suffix === '/board/todos/confirm' && method === 'POST') {
     return { body: await service.confirmTodo(await readBody(req)) }
   }
