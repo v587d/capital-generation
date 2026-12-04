@@ -1,5 +1,6 @@
 /**
- * Incremental sync: official share snapshots → storage, idempotent by `(code, trade_date)`.
+ * Incremental sync: official share snapshots → storage, idempotent by `(code, trade_date)`, plus the
+ * P2 disclosure passes (unit NAV, 汇金 anchor, institution share) and one turnover snapshot.
  *
  * The desk must survive a closed GUI (no scheduler lease): every page open calls `ensureFresh`
  * and the work runs as one single-flight background task, resumable on the next call. Backfill is
@@ -7,6 +8,8 @@
  * snapshot is consumed for the new-listing queue, never stored row by row.
  */
 import { INDEX_GROUPS, POOL, POOL_BY_CODE, POOL_CODES, thscodeOf, reviewScoreOf } from './etf-catalog.js'
+import { ANCHOR_REPORT, ANNUAL_REPORT_DATES, pickInstitutions, summarizeHolders } from './holders-metrics.js'
+import { beijingParts } from './time.js'
 
 /** Trading days of history; 252 ≈ one year and covers both 183-day SZSE windows. */
 export const HORIZON_DAYS = 252
@@ -19,6 +22,12 @@ const GAP_WINDOW_DAYS = 30
 const MAX_GAPS = 240
 const MAX_PENDING = 60
 const MAX_CONSECUTIVE_FAILURES = 3
+/** 底仓/机构占比一年只变一两次：缓存一天，命中就不发请求。 */
+export const HOLDERS_TTL_MS = 24 * 3_600_000
+/** 报告日总份额回看窗口：报告日若不是交易日，深交所按「不晚于报告日」的最近一条取值。 */
+const TOTAL_WINDOW_DAYS = 10
+/** 收盘后再采信成交额快照：盘中抓到的只是半天的量，不能覆盖上一交易日的完整值。 */
+const CLOSE_HOUR = 15
 
 const DAY_MS = 86_400_000
 const dateOf = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -94,6 +103,8 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
 
     const state = await store.readState()
     const seriesMap = await store.readAllSeries()
+    const navMap = await store.readAllNav()
+    const calibration = await store.readCalibration()
     const existing = (code) => new Set((seriesMap.get(code)?.rows ?? []).map((row) => row[0]))
 
     const shCodes = POOL.filter((etf) => etf.exchange === 'SH').map((etf) => etf.code)
@@ -112,7 +123,14 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
       .filter((plan) => plan.windows.length > 0)
 
     const refreshUniverse = state.universe.length === 0 || now() - (state.lastRunAt || 0) > UNIVERSE_REFRESH_MS
-    progress.total = sseDates.length + szPlans.reduce((sum, plan) => sum + plan.windows.length, 0) + POOL_CODES.length + INDEX_GROUPS.length + (refreshUniverse ? 2 : 0)
+    // 凭据缺失时整段跳过，而不是让 40 次必然失败的调用把 sources 刷满。
+    const fuyaoReady = await upstream.holdersCredential()
+    const holdersDue = fuyaoReady && (calibration === null || now() - (calibration.capturedAt || 0) > HOLDERS_TTL_MS)
+    const missingTotalDates = holdersDue
+      ? ANNUAL_REPORT_DATES.filter((date) => calibration?.totals?.[date] === undefined)
+      : []
+    const holdersCalls = holdersDue ? POOL_CODES.length * 2 + missingTotalDates.length + missingTotalDates.length * szCodes.length : 0
+    progress.total = sseDates.length + szPlans.reduce((sum, plan) => sum + plan.windows.length, 0) + POOL_CODES.length + INDEX_GROUPS.length + (refreshUniverse ? 2 : 0) + holdersCalls
     progress.done = 0
 
     const gaps = []
@@ -199,6 +217,32 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
       progress.done += 1
     }
 
+    // Unit NAV is the preferred 金额 price basis; it only backfills once, then tracks the latest date.
+    if (fuyaoReady) {
+      const navTarget = latestPublished === '' ? lastCal : latestPublished
+      const navNeeded = POOL.filter((etf) => {
+        const rows = navMap.get(etf.code)?.rows ?? []
+        return rows.length === 0 || rows[rows.length - 1][0] < navTarget
+      })
+      progress.total += navNeeded.length
+      phase = 'nav'
+      for (const etf of navNeeded) {
+        try {
+          const stored = navMap.get(etf.code)?.rows ?? []
+          // Two years on the first pass: the share window is 252 trading days and one calendar year
+          // would leave the first weeks without NAV, silently dropping the whole page to close basis.
+          const pairs = stored.length === 0
+            ? await upstream.navRange(thscodeOf(etf), 'twoyear')
+            : await upstream.navLatest(thscodeOf(etf))
+          markSource('fuyao')
+          if (pairs.length > 0) await store.putNavRows(etf.code, pairs)
+        } catch (error) {
+          markSource('fuyao', error)
+        }
+        progress.done += 1
+      }
+    }
+
     phase = 'indices'
     for (const group of INDEX_GROUPS) {
       try {
@@ -210,6 +254,106 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
       }
       progress.done += 1
     }
+
+    // 底仓与机构占比：披露期数据，缓存到期才重取；排名报告期的份额单位已在 holders-metrics 校准。
+    if (holdersDue) {
+      phase = 'holders'
+      const entries = []
+      let failure = null
+      let okCount = 0
+      for (const etf of POOL) {
+        try {
+          const rows = await upstream.topHolders(thscodeOf(etf))
+          markSource('fuyao')
+          okCount += 1
+          entries.push({ code: etf.code, reports: summarizeHolders(rows), institutions: { asOf: null, insPositionPct: null } })
+        } catch (error) {
+          markSource('fuyao', error)
+          failure = failure ?? failureReasonOf(error)
+          entries.push({ code: etf.code, reports: [], institutions: { asOf: null, insPositionPct: null } })
+        }
+        progress.done += 1
+      }
+      for (const entry of entries) {
+        try {
+          const rows = await upstream.institutions(`${entry.code}.${POOL_BY_CODE.get(entry.code)?.exchange ?? 'SH'}`)
+          markSource('fuyao')
+          okCount += 1
+          entry.institutions = pickInstitutions(rows)
+        } catch (error) {
+          markSource('fuyao', error)
+          failure = failure ?? failureReasonOf(error)
+        }
+        progress.done += 1
+      }
+      const totals = { ...(calibration?.totals ?? {}) }
+      for (const date of missingTotalDates) {
+        try {
+          const snapshot = await upstream.sseSnapshot(date)
+          markSource('sse')
+          const byCode = new Map(snapshot.map((row) => [row.fund_code, row.shares]))
+          const day = { ...(totals[date] ?? {}) }
+          for (const code of shCodes) {
+            const shares = byCode.get(code)
+            if (Number.isFinite(shares) && shares > 0) day[code] = shares
+          }
+          totals[date] = day
+        } catch (error) {
+          markSource('sse', error)
+        }
+        progress.done += 1
+        for (const code of szCodes) {
+          try {
+            const start = dateOfOffset(date, -TOTAL_WINDOW_DAYS)
+            const result = await upstream.szseHistory(code, start, date)
+            markSource('szse')
+            let row
+            for (const item of result.rows) {
+              if (item.trade_date > date) continue
+              if (row === undefined || item.trade_date > row.trade_date) row = item
+            }
+            if (row !== undefined && row.shares > 0) {
+              totals[date] = { ...(totals[date] ?? {}), [code]: row.shares }
+            }
+          } catch (error) {
+            markSource('szse', error)
+          }
+          progress.done += 1
+        }
+      }
+      // A pass where every request failed must not look like a fresh cache: the next open retries.
+      if (okCount > 0) {
+        await store.putCalibration({
+          capturedAt: now(),
+          anchorReport: ANCHOR_REPORT,
+          reason: failure,
+          totals,
+          entries,
+        })
+      }
+    }
+
+    // 成交额只有一个快照，没有历史能力：只在收盘后采信完整值，且只保留最新一期。
+    phase = 'quotes'
+    progress.total += 1
+    try {
+      const rows = await upstream.quotes(POOL.map((etf) => thscodeOf(etf)))
+      markSource('tencent')
+      const dates = new Set(rows.map((row) => row.tradeDate).filter((date) => date !== null))
+      const tradeDate = dates.size === 1 ? [...dates][0] : null
+      const stamp = beijingParts(now())
+      if (tradeDate !== null && (tradeDate < stamp.date || stamp.hour >= CLOSE_HOUR)) {
+        const amountByCode = {}
+        for (const row of rows) {
+          if (row.tradeDate !== tradeDate) continue
+          amountByCode[row.code] = row.amountYuan === null ? null : row.amountYuan
+        }
+        await store.putQuotes({ tradeDate, capturedAt: now(), amountByCode })
+      }
+    } catch (error) {
+      markSource('tencent', error)
+    }
+    progress.done += 1
 
     let pending = state.pending
     let universe = state.universe
@@ -281,7 +425,24 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     return { running: true }
   }
 
-  /** Page-open gate: only start when storage is stale or the last backfill did not finish. */
+  /**
+   * P2 caches are empty on the first open after an upgrade, while `lastRunAt` is still fresh inside
+   * the 8h window — without this gate the anchor and NAV would stay empty until the next window.
+   * Only "never fetched at all" counts: partial results are retried by the normal freshness gate,
+   * otherwise a genuinely absent fund (or an intraday turnover snapshot) would force a sync per open.
+   */
+  async function p2CachesEmpty() {
+    try {
+      // 没有密钥就永远补不上：再触发只会让每次打开页面都白跑一轮行情请求。
+      if (!(await upstream.holdersCredential())) return false
+      if ((await store.readCalibration()) === null) return true
+      return (await store.readAllNav()).size === 0
+    } catch {
+      return false
+    }
+  }
+
+  /** Page-open gate: only start when storage is stale, the last backfill did not finish, or P2 caches are empty. */
   async function ensureFresh(maxAgeMs = FRESH_MS) {
     if (running) return { running: true, skipped: false }
     let state
@@ -293,7 +454,7 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     }
     const stale = state.lastRunAt === 0 || now() - state.lastRunAt > maxAgeMs
     const incomplete = state.backfill.done < state.backfill.total
-    if (!stale && !incomplete) return { running: false, skipped: true }
+    if (!stale && !incomplete && !(await p2CachesEmpty())) return { running: false, skipped: true }
     return { ...run(), skipped: false }
   }
 
@@ -302,6 +463,17 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     sync: run,
     snapshot: () => ({ running, phase, progress: { ...progress }, lastError }),
   }
+}
+
+/** Capability errors carry a stable code; only a missing key becomes a page-facing reason. */
+function failureReasonOf(error) {
+  return error?.code === 'credential_missing' ? 'credential_missing' : 'upstream_failed'
+}
+
+function dateOfOffset(date, days) {
+  const stamp = Date.parse(`${date}T00:00:00Z`)
+  if (!Number.isFinite(stamp)) return date
+  return new Date(stamp + days * DAY_MS).toISOString().slice(0, 10)
 }
 
 function dedupeGaps(gaps) {

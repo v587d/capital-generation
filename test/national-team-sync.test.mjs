@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { INDEX_GROUPS, POOL, POOL_BY_CODE } from '../national-team/etf-catalog.js'
 import { HORIZON_DAYS, createSync, newListings, szseWindows } from '../national-team/sync.js'
+import { emptyState } from '../national-team/store.js'
 import { memoryStore, settle } from './national-team-harness.mjs'
 
 const NOW = Date.parse('2026-12-01T10:00:00+08:00')
@@ -17,7 +18,8 @@ function sharesOn(date, code) {
 }
 
 function fakeUpstream(overrides = {}) {
-  const calls = { sse: [], szse: [], closes: [] }
+  const calls = { sse: [], szse: [], closes: [], nav: [], quotes: 0, topHolders: [] }
+  const ms = (date) => Date.parse(`${date}T00:00:00+08:00`)
   const upstream = {
     calls,
     async tradingCalendar() {
@@ -52,6 +54,34 @@ function fakeUpstream(overrides = {}) {
     },
     async indexSeries() {
       return new Map(CALENDAR.map((date) => [date, 4000 + CALENDAR.indexOf(date)]))
+    },
+    async holdersCredential() {
+      return overrides.credentialMissing !== true
+    },
+    async topHolders(thscode) {
+      calls.topHolders.push(thscode)
+      if (overrides.failHolders === true) throw new Error('Fuyao 底仓接口不可用')
+      return [
+        { holder_name: '中央汇金投资有限责任公司', hold_share: 100_000, hold_rate_pct: 10, report_date_ms: ms('2025-12-31') },
+        { holder_name: '中央汇金资产管理有限责任公司', hold_share: 50_000, hold_rate_pct: 5, report_date_ms: ms('2025-12-31') },
+        { holder_name: '中央汇金投资有限责任公司', hold_share: 90_000, hold_rate_pct: 9, report_date_ms: ms('2024-12-31') },
+        { holder_name: '某保险股份有限公司', hold_share: 1_000, hold_rate_pct: 0.1, report_date_ms: ms('2025-12-31') },
+      ]
+    },
+    async institutions() {
+      return [{ merge_scope: 'merged', report_date_ms: ms('2026-06-30'), ins_position: 42 }]
+    },
+    async navLatest(thscode) {
+      calls.nav.push({ thscode, range: 'latest' })
+      return [[CALENDAR.at(-1), 4.2]]
+    },
+    async navRange(thscode) {
+      calls.nav.push({ thscode, range: 'twoyear' })
+      return CALENDAR.map((date) => [date, 4.2])
+    },
+    async quotes(thscodes) {
+      calls.quotes += 1
+      return thscodes.map((thscode) => ({ code: thscode.slice(0, 6), tradeDate: CALENDAR.at(-1), amountYuan: 1_000_000_000 }))
     },
   }
   return upstream
@@ -106,8 +136,9 @@ test('首次同步：写入池内全部代码、最后交易日与新上市队�
     assert.equal(series.rows.at(-1)[2], CLOSE[CALENDAR.at(-1)], `${etf.code} 收盘价应由 K 线补上`)
   }
 
-  // One snapshot per trading day plus one market-wide snapshot for the new-listing queue.
-  assert.equal(upstream.calls.sse.length, CALENDAR.length + 1, '第一轮按交易日逐日取 SSE 快照 + 一次全市场快照')
+  // Per trading day + one market-wide snapshot for the new-listing queue + one per annual report date
+  // (fund total shares at 2024/2025 year-end, needed by 解释度).
+  assert.equal(upstream.calls.sse.length, CALENDAR.length + 1 + 2, '第一轮按交易日逐日取 SSE 快照 + 全市场快照 + 两个报告日总份额')
   upstream.calls.sse.length = 0
   sync.sync()
   await settle(sync)
@@ -182,4 +213,88 @@ test('观察池：20 只、指数分组齐全、代码唯一且后缀与交易�
     assert.ok(POOL.some((etf) => etf.index === group.index), `指数组 ${group.index} 没有成员`)
   }
   assert.equal(HORIZON_DAYS, 252)
+})
+
+test('底仓：一轮写入汇金两户合并、机构占比与两个报告日总份额', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream()
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+
+  const calibration = await store.readCalibration()
+  assert.ok(calibration !== null, '底仓数据必须落库')
+  assert.equal(calibration.anchorReport, '2025-12-31')
+  assert.equal(calibration.reason, null)
+  const entry = calibration.entries.find((item) => item.code === '510300')
+  const annual = entry.reports.find((item) => item.report === '2025-12-31')
+  assert.equal(annual.investShare, 1_000_000_000, '万份 ×10000 = 份')
+  assert.equal(annual.assetShare, 500_000_000)
+  assert.equal(annual.holdShare, 1_500_000_000)
+  assert.equal(entry.institutions.insPositionPct, 42)
+  assert.equal(calibration.totals['2025-12-31']['510300'], sharesOn('2025-12-31', '510300'), '报告日总份额来自当日交易所快照')
+  assert.equal(calibration.totals['2024-12-31']['510300'], sharesOn('2024-12-31', '510300'))
+  // 保险户与 2022 年报不进底仓。
+  assert.equal(entry.reports.length, 2)
+  assert.equal(entry.reports.some((item) => item.report === '2022-12-31'), false)
+})
+
+test('净值：首轮拉两年区间回补，第二轮已覆盖到最新日就不再请求', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream()
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  assert.equal(upstream.calls.nav.length, POOL.length)
+  assert.equal(upstream.calls.nav.every((call) => call.range === 'twoyear'), true, '首轮回补要一次拿够两年')
+  const nav = await store.readAllNav()
+  assert.equal(nav.size, POOL.length)
+  assert.deepEqual(nav.get('510300').rows.at(-1), [CALENDAR.at(-1), 4.2])
+
+  sync.sync()
+  await settle(sync)
+  assert.equal(upstream.calls.nav.length, POOL.length, '已有最新净值时不再发请求')
+})
+
+test('成交额：盘中快照不落库，收盘后才覆盖，且只保留一个交易日', async () => {
+  const intraday = fakeUpstream()
+  intraday.quotes = async () => POOL.map((etf) => ({ code: etf.code, tradeDate: '2026-12-01', amountYuan: 5_000_000_000 }))
+  const morningStore = memoryStore()
+  const morning = createSync({ store: morningStore, upstream: intraday, now: () => NOW })
+  morning.sync()
+  await settle(morning)
+  assert.equal(await morningStore.readQuotes(), null, '盘中半天成交额不得当成当日完整值')
+
+  const eveningAt = Date.parse('2026-12-01T20:00:00+08:00')
+  const eveningStore = memoryStore()
+  const evening = createSync({ store: eveningStore, upstream: fakeUpstream(), now: () => eveningAt })
+  evening.sync()
+  await settle(evening)
+  const quotes = await eveningStore.readQuotes()
+  assert.equal(quotes.tradeDate, CALENDAR.at(-1))
+  assert.equal(quotes.amountByCode['510300'], 1_000_000_000)
+})
+
+test('缺凭据：跳过底仓与净值两段，不产生整片必然失败的请求', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream({ credentialMissing: true })
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  assert.equal(upstream.calls.topHolders.length, 0, '没有 Fuyao 密钥时不应逐只试底仓')
+  assert.equal(upstream.calls.nav.length, 0, '没有 Fuyao 密钥时不应逐只试净值')
+  assert.equal(await store.readCalibration(), null)
+  assert.equal(upstream.calls.quotes, 1, '成交额走腾讯公开快照，不依赖密钥')
+})
+
+test('升级后首次打开：存储虽新鲜但底仓/净值缓存为空时仍补一次', async () => {
+  const store = memoryStore()
+  const sync = createSync({ store, upstream: fakeUpstream(), now: () => NOW })
+  // 模拟 P1 留下的「刚刚同步过、但没有 P2 缓存」的存储。
+  await store.putState({ ...emptyState(), lastRunAt: NOW, lastTradeDate: CALENDAR.at(-1), backfill: { from: CALENDAR[0], to: CALENDAR.at(-1), done: 10, total: 10 } })
+  const first = await sync.ensureFresh()
+  assert.equal(first.skipped, false, '没有底仓/净值缓存时必须补一次')
+  await settle(sync)
+  const second = await sync.ensureFresh()
+  assert.equal(second.skipped, true, 'P2 缓存补齐后回到 8 小时窗口判断')
 })

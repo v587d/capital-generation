@@ -3,6 +3,7 @@
  * domain (`capital_national_team`), one auth-fenced prefix route. Network is page-triggered only;
  * there is no background timer because the GUI process may not be running at the 16:30 close.
  */
+import { createCapabilityBridge } from './capability-bridge.js'
 import { createRouteHandler, ROUTE_PATH } from './route.js'
 import { createService } from './service.js'
 import { createStore, domainSpec } from './store.js'
@@ -17,15 +18,18 @@ export { ROUTE_PATH, domainSpec }
  * `openDomain` must return the official storage domain handle.
  */
 export function createNationalTeam(options = {}) {
-  const { openDomain, upstream = createUpstream(), now = () => Date.now(), logger } = options
+  const { openDomain, upstream = createUpstream(), now = () => Date.now(), logger, holderCredential = null } = options
   if (typeof openDomain !== 'function') throw new Error('createNationalTeam requires openDomain')
   const store = createStore({ openDomain, now })
   const sync = createSync({ store, upstream, now, logger })
-  const service = createService({ store, sync, now })
+  const service = createService({ store, sync, now, holderCredential })
   return { store, sync, service, close: () => store.close() }
 }
 
 export function apply(ctx) {
+  // Data comes from this bundle's registered capabilities; the bridge resolves the credential ref and
+  // key per call, so a key saved in settings takes effect on the next sync without a restart.
+  const capabilities = createCapabilityBridge(ctx)
   const desk = createNationalTeam({
     openDomain: () => {
       let storage
@@ -38,12 +42,15 @@ export function apply(ctx) {
       return storage.open(domainSpec)
     },
     logger: ctx.logger,
+    upstream: createUpstream({ capabilities }),
+    holderCredential: () => capabilities.credentialPresent('fuyao'),
   })
 
   ctx.provide('capitalNationalTeam', {
     overview: (range) => desk.service.overview(range),
     series: (code, range) => desk.service.series(code, range),
     status: () => desk.service.status(),
+    holders: () => desk.service.holders(),
     sync: () => desk.sync.sync(),
   })
 

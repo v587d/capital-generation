@@ -65,18 +65,41 @@ const zh = {
   'state.revised': '已修订 {n} 处',
   'basis.close': '按收盘价估算',
   'basis.nav': '按净值估算',
+  'summary.label': '一句话结论',
+  'summary.today': '当日{direction} {net} 亿元',
+  'summary.cum20': '近 20 日累计 {cum20} 亿元',
+  'summary.rank': '力度处于近一年 {pct} 分位（样本 {n} 个交易日）',
+  'summary.rankNa': '分位样本不足（{n} 个交易日）',
+  'summary.bp': '近 20 日净额占池规模 {bp} bp',
+  'summary.join': '，',
+  'summary.end': '。',
+  'summary.quoteMismatch': '成交额快照为 {date}，与份额日不同，单只表暂不展示成交额。',
+  'state.lastSync': '最近成功同步',
+  'state.gapCount': '缺口 {n} 条',
+  'state.anomaly': '{market} 份额连续两日未变',
+  'state.anomalyOk': '份额自检正常',
+  'state.quote': '成交额快照 {date}',
+  'state.marketSH': '沪市',
+  'state.marketSZ': '深市',
   'hint.direction': '当日净额 = 20 只 ETF 各自的（今日份额 − 上一交易日份额）× 当日不复权收盘价，再加总：正数为净申购、负数为净赎回。金额为估算值，含全部投资者。',
-  'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当天）。≥1.5 强、≥0.8 偏强、≥0.35 中性，其余偏弱；下面的「×0.60 倍」就是这个比值，历史不足 5 天时显示「未校准」。',
+  'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当天）。≥1.5 强、≥0.8 偏强、≥0.35 中性，其余偏弱；下面的「×0.60 倍」就是这个比值，历史不足 5 天时显示「未校准」；再后面的分位是当日净额在最近 252 个交易日中的位置，样本不足 60 日不给。',
   'hint.flowRate': '流入率(%) = 当日份额变动 ÷ 上一交易日份额 × 100%。正值为净申购、负值为净赎回；分母是上一交易日该 ETF 的份额，不是规模。',
   'hint.close': '二级市场收盘价（交易所收盘价），不是基金单位净值。净申赎金额和规模都按它估算，与基金真实净值会有折溢价偏差。',
   'hint.breadth': '今天净申购的只数 ÷ 今天有数据的只数（共 20 只）。下面的「流入 5 · 流出 15」是只数，不是金额占比。',
   'hint.persistence': '从最新交易日往前数，连续净申购（或连续净赎回）的交易日数，遇到反向即停；最多回看最近 120 个交易日。',
   'hint.divergence': '把每个指数组的「指数当日涨跌」与「该组当日资金方向」放在一起看：指数跌但净申购、或指数涨但净赎回，就算一次背离。各组比的是自己跟踪的指数，不统一用沪深300。「有」= 至少一组背离，下面给出第一个背离组和总组数。',
+  'hint.percentile': '分位 = 当前值在最近 252 个交易日同口径数值中的位置：越高越偏流入（100% = 近一年最大流入），越低越偏流出。样本不足 60 个交易日不给分位，样本数随值一起显示。',
+  'hint.bp': '近 20 日净额 ÷ 当日池规模 × 10000，单位 bp（万分之一）。池子规模变化时金额不可比，bp 可以跨时间比较。',
+  'hint.amount': '成交额来自最新行情快照（万元换算为亿元）。本页没有历史成交额数据，只在快照交易日与份额日期一致时显示，否则为「—」。',
+  'hint.holder': '汇金 2025 年报披露的持有份额，以及它占当日总份额的比例。分子固定在年报、不随日频份额重算；当日总份额低于年报持仓时停止计算，直接写「必然已减持」。',
   'card.direction': '方向',
   'card.strength': '强度',
   'card.breadth': '广度',
   'card.persistence': '持续性',
   'card.divergence': '背离',
+  'card.percentileN': '分位 {pct}（{n} 日）',
+  'card.percentileNote': '分位 {pct}（近一年 {n} 日）',
+  'card.percentileNa': '分位样本不足',
   'dir.inflow': '净申购',
   'dir.outflow': '净赎回',
   'dir.flat': '持平',
@@ -126,6 +149,9 @@ const zh = {
   'col.scale': '规模(亿元)',
   'col.amount': '成交额(亿元)',
   'col.close': '收盘价',
+  'col.amountHint': '成交额',
+  'col.percentile': '当日分位',
+  'col.holder': '国家队持仓',
   'sort.asc': '升序',
   'sort.desc': '降序',
   'sort.none': '未排序',
@@ -147,6 +173,45 @@ const zh = {
   'detail.colDate': '日期',
   'detail.colDelta': '份额变动(亿份)',
   'detail.colNet': '净申赎(亿元)',
+  'detail.matrix': '近 10 日净申赎矩阵',
+  'detail.matrixUnit': '单位：亿元',
+  'detail.matrixNote': '行=交易日，列=池内 ETF；空白=当日未披露。',
+  'detail.anchor': '汇金底仓',
+  'detail.anchorShare': '2025 年报持股',
+  'detail.anchorPct': '占当日总份额',
+  'detail.instPct': '机构占比',
+  'detail.anchorBroken': '总份额已低于年报持仓，必然已减持',
+  'holders.title': '汇金底仓与机构占比',
+  'holders.sub': '汇金为 2025 年年报静态值，此后基金定期报告不再披露前十大持有人；机构占比取最新报告期。',
+  'holders.reports': '{date} 报告期',
+  'holders.colCode': '代码',
+  'holders.colName': '简称',
+  'holders.col2024': '2024 年报(亿份)',
+  'holders.colInterim': '2025 中报(亿份)',
+  'holders.col2025': '2025 年报(亿份)',
+  'holders.colPct': '占当日总份额',
+  'holders.colInst': '机构占比',
+  'holders.broken': '必然已减持',
+  'holders.brokenHint': '当日总份额已低于 2025 年报持仓，说明汇金必然发生过净赎回；本页不推算还剩多少。',
+  'holders.explain': '解释度 {value}%',
+  'holders.explainNote': '汇金净增 {hold} 亿份 ÷ 基金净增 {total} 亿份',
+  'holders.explainMissing': '缺报告期总份额，不给解释度',
+  'holders.explainInconsistent': '持仓与总份额口径不一致，不给解释度',
+  'holders.explainWeak': '基金份额变动不足底仓 5%，不给解释度',
+  'holders.coverage': '{n}/{total} 只有汇金年报持仓',
+  'holders.empty': '没有可用的年报持仓数据',
+  'holders.unavailable.credential_missing': '未配置 Fuyao 密钥，底仓与机构占比暂不可用；到插件设置里填写密钥后重新同步。',
+  'holders.unavailable.not_synced': '底仓数据尚未同步，同步完成后自动出现。',
+  'holders.unavailable.upstream_failed': '底仓数据上次读取失败，稍后会自动重试。',
+  'holders.instNote': '全部机构，不是汇金',
+  'gaps.title': '数据缺口',
+  'gaps.empty': '最近 30 天没有缺口',
+  'gaps.colCode': '代码',
+  'gaps.colDate': '日期',
+  'gaps.colReason': '原因',
+  'gaps.reason.no_snapshot': '交易所当日无快照',
+  'gaps.reason.not_in_snapshot': '不在当日快照内',
+  'gaps.reason.fetch_failed': '取数失败',
   'empty.title': '尚未同步',
   'empty.body': '还没有官方份额数据，先执行一次同步。',
   'error.title': '读取失败',
@@ -161,13 +226,15 @@ const zh = {
   'error.unauthorized': '登录状态已失效，请重新登录后再试',
   'error.network': '网络请求失败',
   'error.unknown': '未知错误',
-  'footer.summary': '份额来自交易所官方披露（T+1）；金额为估算值，不代表任何特定机构。',
+  'footer.summary': '份额来自交易所官方披露（T+1）；金额为估算值，含全部投资者，不代表任何特定机构。',
   'footer.basisTitle': '估算口径',
-  'footer.basisBody': '份额来自上交所/深交所官方披露（T+1 确认），金额为按当日收盘价估算的净申购/赎回，含全部投资者，不代表任何特定机构账户的买卖。',
+  'footer.basisBody': '份额来自上交所/深交所官方披露（T+1 确认），金额为按当日收盘价或单位净值估算的净申购/赎回，含全部投资者，不代表任何特定机构账户的买卖。成交额取自最新行情快照，只在快照交易日与份额日一致时展示；底仓为年报静态值。本页所有数值来自交易所官方披露与本插件内置的行情数据接口，不直连第三方页面。',
   'footer.holdersTitle': '持仓说明',
-  'footer.holdersBody': '汇金持仓为 2025 年年报静态值（此后不再逐只披露）；机构占比为 2026-06-30 报告期。',
+  'footer.holdersBody': '汇金持仓为 2025 年年报静态值（此后定期报告不再强制披露前十大持有人）；机构占比为最新报告期，指全部机构而不是汇金；「占当日总份额」的分子固定在年报，当日总份额低于年报持仓时停止计算，不推算剩余。',
   'footer.disclaimerTitle': '免责',
-  'footer.disclaimerBody': '深交所自 2026-11-30 起停发 ETF 实时申赎指标；盘中折溢价、内外盘与成交强度只用于推断，不是申赎数据。本页不构成投资建议。',
+  'footer.disclaimerBody': '深交所自 2026-11-30 起停发 ETF 实时申赎指标；本页不做盘中估算，也不把折溢价、内外盘当作申赎。历史分位只描述力度在近一年中的位置，不构成买卖信号。本页不构成投资建议。',
+  'footer.layersTitle': '三层数据',
+  'footer.layersBody': 'L1 实名·年度：基金年报前十名持有人里的汇金持仓，静态值、滞后到次年 3 月；L2 无名·季度：季报机构占比，只说「全部机构」、不知道是谁；L3 代理·每日：交易所份额变动 × 价格，只说全体持有人合计的净申赎，不能归因任何机构。三层不得互相替代。',
   'footer.trigger': '口径与免责',
 }
 
@@ -199,18 +266,41 @@ const en = {
   'state.revised': '{n} revisions',
   'basis.close': 'Estimated at close',
   'basis.nav': 'Estimated at NAV',
+  'summary.label': 'Summary',
+  'summary.today': '{direction} of CNY {net} 100M today',
+  'summary.cum20': 'CNY {cum20} over the last 20 sessions',
+  'summary.rank': 'strength sits at the {pct} percentile of the past year ({n} sessions)',
+  'summary.rankNa': 'the percentile needs more history ({n} sessions so far)',
+  'summary.bp': 'the 20-session net equals {bp} bp of pool scale',
+  'summary.join': '; ',
+  'summary.end': '.',
+  'summary.quoteMismatch': 'The turnover snapshot is {date}, a different session from the share date, so the per-ETF table hides turnover.',
+  'state.lastSync': 'Last successful sync',
+  'state.gapCount': '{n} gaps',
+  'state.anomaly': '{market} shares unchanged for two sessions',
+  'state.anomalyOk': 'Share check normal',
+  'state.quote': 'Turnover snapshot {date}',
+  'state.marketSH': 'SSE',
+  'state.marketSZ': 'SZSE',
   'hint.direction': 'Daily net = the sum over 20 ETFs of (today shares − previous-session shares) × today unadjusted close: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
-  'hint.strength': '|today net| ÷ the mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, otherwise weak; the "×0.60" line is that ratio, and fewer than 5 sessions of history reads "uncalibrated".',
+  'hint.strength': '|today net| ÷ the mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, otherwise weak; the "×0.60" line is that ratio (fewer than 5 sessions reads "uncalibrated"), and the percentile after it places today’s net among the past 252 sessions (no percentile below 60 sessions).',
   'hint.close': 'Secondary-market closing price (exchange close), not the fund NAV. Net creation/redemption amounts and scale are estimated with it, so they differ from the fund NAV by any premium or discount.',
   'hint.flowRate': 'Flow rate (%) = today share change ÷ previous-session shares × 100. Positive = net subscription, negative = net redemption; the denominator is the ETF share count, not its scale.',
   'hint.breadth': 'ETFs with net subscription today ÷ ETFs that disclosed today (20 in total). The "In 5 · Out 15" line counts ETFs, not money share.',
   'hint.persistence': 'Sessions of the same direction (net subscription or net redemption) counted back from the latest session, stopping at the first reversal; at most the last 120 sessions.',
   'hint.divergence': 'For each index group, compare its own index move today with the group\'s money direction today: index down but net subscription, or index up but net redemption, counts as one divergence. Each group is measured against its own tracked index, not a shared 沪深300. “Yes” means at least one group diverges; the line names the first group and the total count.',
+  'hint.percentile': 'Percentile = where the current value sits among the same measure over the past 252 sessions: higher means more inflow (100% = the year\'s largest inflow), lower means more outflow. Fewer than 60 sessions means no percentile, and the sample size is always shown next to it.',
+  'hint.bp': 'The 20-session net ÷ today\'s pool scale × 10,000, in bp (basis points). Amounts are not comparable across time when the pool grows; bp is.',
+  'hint.amount': 'Turnover comes from the latest quote snapshot (10k CNY → 100M CNY). There is no historical turnover series, so it is only shown when the snapshot session equals the share date; otherwise “—”.',
+  'hint.holder': 'Huijin\'s shares from the 2025 annual report and their share of today\'s total. The numerator is frozen at the report, so daily share changes cannot inflate it; once today\'s total falls below it the ratio stops and the page says the position must have been reduced.',
   'card.direction': 'Direction',
   'card.strength': 'Strength',
   'card.breadth': 'Breadth',
   'card.persistence': 'Persistence',
   'card.divergence': 'Divergence',
+  'card.percentileN': 'percentile {pct} ({n} sessions)',
+  'card.percentileNote': 'percentile {pct} ({n} sessions, past year)',
+  'card.percentileNa': 'percentile needs more history',
   'dir.inflow': 'Net creation',
   'dir.outflow': 'Net redemption',
   'dir.flat': 'Flat',
@@ -260,6 +350,9 @@ const en = {
   'col.scale': 'Scale (CNY 100M)',
   'col.amount': 'Turnover (CNY 100M)',
   'col.close': 'Close',
+  'col.amountHint': 'Turnover',
+  'col.percentile': 'Percentile',
+  'col.holder': 'Huijin holding',
   'sort.asc': 'ascending',
   'sort.desc': 'descending',
   'sort.none': 'not sorted',
@@ -281,6 +374,45 @@ const en = {
   'detail.colDate': 'Date',
   'detail.colDelta': 'Share change (100M)',
   'detail.colNet': 'Net (CNY 100M)',
+  'detail.matrix': 'Net flow matrix, last 10 sessions',
+  'detail.matrixUnit': 'CNY 100M',
+  'detail.matrixNote': 'Rows are sessions, columns are pool ETFs; blank means not disclosed that day.',
+  'detail.anchor': 'Huijin anchor',
+  'detail.anchorShare': '2025 annual-report holding',
+  'detail.anchorPct': 'Share of today\'s total',
+  'detail.instPct': 'Institution share',
+  'detail.anchorBroken': 'Today\'s total is below the annual-report holding, so a reduction already happened',
+  'holders.title': 'Huijin anchor and institution share',
+  'holders.sub': 'Huijin values are static from the 2025 annual report (regular reports no longer disclose top holders); institution share is the latest reporting period.',
+  'holders.reports': 'Reported {date}',
+  'holders.colCode': 'Code',
+  'holders.colName': 'Name',
+  'holders.col2024': '2024 annual (100M shares)',
+  'holders.colInterim': '2025 interim (100M shares)',
+  'holders.col2025': '2025 annual (100M shares)',
+  'holders.colPct': 'Share of today',
+  'holders.colInst': 'Institutions',
+  'holders.broken': 'already reduced',
+  'holders.brokenHint': 'Today\'s total shares are below the 2025 annual-report holding, so Huijin must have redeemed; this page does not estimate what is left.',
+  'holders.explain': 'Explained {value}%',
+  'holders.explainNote': 'Huijin added {hold} 100M shares ÷ fund added {total} 100M shares',
+  'holders.explainMissing': 'No report-period total, so no explain ratio',
+  'holders.explainInconsistent': 'Holding and total share calibers disagree, so no explain ratio',
+  'holders.explainWeak': 'The fund moved less than 5% of the anchor, so no explain ratio is shown',
+  'holders.coverage': '{n}/{total} ETFs have a Huijin annual holding',
+  'holders.empty': 'No usable annual-report holdings',
+  'holders.unavailable.credential_missing': 'No Fuyao key is configured, so the anchor and institution share are unavailable; save a key in the plugin settings and sync again.',
+  'holders.unavailable.not_synced': 'The anchor data has not been synced yet; it appears after a sync.',
+  'holders.unavailable.upstream_failed': 'The last anchor read failed; it retries automatically.',
+  'holders.instNote': 'all institutions, not specifically Huijin',
+  'gaps.title': 'Data gaps',
+  'gaps.empty': 'No gaps in the last 30 days',
+  'gaps.colCode': 'Code',
+  'gaps.colDate': 'Date',
+  'gaps.colReason': 'Reason',
+  'gaps.reason.no_snapshot': 'exchange published no snapshot',
+  'gaps.reason.not_in_snapshot': 'not in that day\'s snapshot',
+  'gaps.reason.fetch_failed': 'fetch failed',
   'empty.title': 'Not synced yet',
   'empty.body': 'No official share data yet — run a sync first.',
   'error.title': 'Read failed',
@@ -295,13 +427,15 @@ const en = {
   'error.unauthorized': 'Session expired — please sign in again and retry',
   'error.network': 'Network request failed',
   'error.unknown': 'Unknown error',
-  'footer.summary': 'Shares come from official exchange disclosures (T+1); amounts are estimates and name no specific institution.',
+  'footer.summary': 'Shares come from official exchange disclosures (T+1); amounts are estimates covering all investors and name no specific institution.',
   'footer.basisTitle': 'Estimate basis',
-  'footer.basisBody': 'Shares come from official SSE/SZSE disclosures (T+1 confirmed). Amounts are net creation/redemption estimated with the closing price, cover all investors, and do not represent any specific institutional account.',
+  'footer.basisBody': 'Shares come from official SSE/SZSE disclosures (T+1 confirmed). Amounts are net creation/redemption estimated with the closing price or unit NAV, cover all investors, and represent no specific institutional account. Turnover comes from the latest quote snapshot and is shown only when its session matches the share date; the anchor is a static annual-report value. Every number on this page comes from official exchange disclosures or the plugin\'s bundled market-data interface — never from a third-party page.',
   'footer.holdersTitle': 'Holdings note',
-  'footer.holdersBody': 'Central Huijin holdings are the static 2025 annual-report values (no per-ETF disclosure since); institution share is the 2026-06-30 reporting period.',
+  'footer.holdersBody': 'Central Huijin holdings are static 2025 annual-report values (regular reports no longer disclose top holders); institution share is the latest reporting period and covers all institutions, not Huijin. The numerator of “share of today” stays at the annual report, and the ratio stops when today\'s total falls below it — the page never estimates the remainder.',
   'footer.disclaimerTitle': 'Disclaimer',
-  'footer.disclaimerBody': 'SZSE stopped publishing real-time ETF creation/redemption metrics on 2026-11-30; intraday premium, order-flow and turnover intensity are inference only, not creation/redemption data. This page is not investment advice.',
+  'footer.disclaimerBody': 'SZSE stopped publishing real-time ETF creation/redemption metrics on 2026-11-30. This page makes no intraday estimate and never treats premium or order flow as creation/redemption. Historical percentiles only describe where today\'s strength sits in the past year; they are not buy or sell signals. Not investment advice.',
+  'footer.layersTitle': 'Three data layers',
+  'footer.layersBody': 'L1 named, annual: Huijin holdings from the top-10 holder table in the annual report — static, arriving by March of the following year. L2 anonymous, quarterly: institution share from the quarterly report, which says “all institutions” and never who. L3 proxy, daily: exchange share change × price, which only shows the net of all holders and cannot be attributed to any institution. The three layers never substitute for one another.',
   'footer.trigger': 'Basis & disclaimer',
 }
 
@@ -452,6 +586,16 @@ const CSS = `
 .cnt-basissection { margin-top: 8px; }
 .cnt-basistitle { font-size: 11.5px; line-height: 17px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .cnt-basisbody { margin-top: 2px; font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); }
+.cnt-summary { display: flex; align-items: flex-start; gap: 8px; padding: 12px 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
+.cnt-summarytext { flex: 1; min-width: 0; font-size: 13.5px; line-height: 21px; color: var(--dsw-alias-label-primary); }
+.cnt-datastatus { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 7px 12px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 55%, transparent); font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
+.cnt-datastatusitem { white-space: nowrap; }
+.cnt-cellnote { margin-top: 1px; font-size: 10.5px; line-height: 15px; color: var(--dsw-alias-label-tertiary); }
+.cnt-broken { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--cnt-up)) 16%, transparent); color: var(--dsw-alias-state-warning-primary, var(--cnt-up)); font-size: 10.5px; line-height: 14px; white-space: nowrap; }
+.cnt-cardbodynote { padding: 0 14px 12px; font-size: 11.5px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cnt-anchor { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 14px 12px; }
+.cnt-matrix th, .cnt-matrix td { font-size: 11px; white-space: nowrap; }
+.cnt-matrix th { font-weight: 500; }
 @media (max-width: 1040px) { .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .cnt-inner { padding: 20px 16px 28px; } .cnt-head { flex-direction: column; } .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cnt-bignums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 `
@@ -513,6 +657,33 @@ function timeText(value) {
   if (Number.isNaN(date.getTime())) return NONE
   const pad = (part) => String(part).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** 0..1 → `87%`; a `null` percentile renders as an em dash and never as a low score. */
+function percentileText(value) {
+  return isFiniteNumber(value) ? `${Math.round(value * 100)}%` : NONE
+}
+
+/** Percentile sub-line used by cards: percentage plus the sample count it was computed from. */
+function percentileSub(t, entry) {
+  if (entry === null || entry === undefined) return t('card.percentileNa')
+  if (isFiniteNumber(entry.pct) && isFiniteNumber(entry.n)) {
+    return fill(t('card.percentileN'), { pct: percentileText(entry.pct), n: entry.n })
+  }
+  return t('card.percentileNa')
+}
+
+function gapReasonText(t, reason) {
+  return ['no_snapshot', 'not_in_snapshot', 'fetch_failed'].includes(reason) ? t(`gaps.reason.${reason}`) : String(reason ?? NONE)
+}
+
+function marketText(t, market) {
+  return market === 'SH' ? t('state.marketSH') : market === 'SZ' ? t('state.marketSZ') : String(market ?? NONE)
+}
+
+/** 亿份 with two decimals; the column header carries the unit, the cell never repeats it. */
+function sharesYi(value) {
+  return isFiniteNumber(value) ? FIXED2.format(value === 0 ? 0 : value / YI) : NONE
 }
 
 function installStyles() {
@@ -799,6 +970,9 @@ function DirectionCards({ direction, t }) {
   const directionLabel = net === null ? NONE : net > 0 ? t('dir.inflow') : net < 0 ? t('dir.outflow') : t('dir.flat')
   const strength = direction?.strength ?? null
   const multiple = isFiniteNumber(strength?.ratio) ? fill(t('strength.multiple'), { ratio: FIXED2.format(strength.ratio) }) : NONE
+  // 强度卡的副行补当日力度分位（§3.3）：倍数与分位同屏，样本数一起给。
+  const strengthPercentile = direction?.percentile?.net ?? null
+  const strengthSub = strengthPercentile === null ? multiple : `${multiple} · ${percentileSub(t, strengthPercentile)}`
   const breadth = direction?.breadth ?? null
   const hasBreadth = isFiniteNumber(breadth?.inflow) && isFiniteNumber(breadth?.outflow)
   const breadthLabel = hasBreadth ? fill(t('breadth.text'), { inflow: breadth.inflow, outflow: breadth.outflow }) : NONE
@@ -811,10 +985,47 @@ function DirectionCards({ direction, t }) {
   const divergence = divergenceText(t, direction?.divergence)
   return h('div', { className: 'cnt-cards' },
     h(StatCard, { label: t('card.direction'), value: directionLabel, sub: `${yiText(net)} ${t('unit.yi')}`, tone: toneOf(net), hint: t('hint.direction') }),
-    h(StatCard, { label: t('card.strength'), value: strengthText(t, strength), sub: multiple, hint: t('hint.strength') }),
+    h(StatCard, { label: t('card.strength'), value: strengthText(t, strength), sub: strengthSub, hint: t('hint.strength') }),
     h(StatCard, { label: t('card.breadth'), value: breadthLabel, sub: breadthSub, hint: t('hint.breadth') }),
     h(StatCard, { label: t('card.persistence'), value: persistenceLabel, sub: persistenceSub, hint: t('hint.persistence') }),
     h(StatCard, { label: t('card.divergence'), value: divergence.label, sub: divergence.detail, hint: t('hint.divergence') }))
+}
+
+/** 事实句，不做建议：方向与量级 + 近 20 日累计 + 该量级在近一年的位置 + bp 归一化。 */
+function SummaryLine({ data, t }) {
+  const direction = data?.direction ?? null
+  if (direction === null || !isFiniteNumber(direction.net)) return null
+  const parts = []
+  const label = direction.net > 0 ? t('dir.inflow') : direction.net < 0 ? t('dir.outflow') : t('dir.flat')
+  parts.push(fill(t('summary.today'), { direction: label, net: yiText(Math.abs(direction.net), false) }))
+  if (isFiniteNumber(direction.net20)) parts.push(fill(t('summary.cum20'), { cum20: yiText(direction.net20) }))
+  const rank = direction.percentile?.cum20 ?? null
+  if (rank !== null && isFiniteNumber(rank.pct)) parts.push(fill(t('summary.rank'), { pct: percentileText(rank.pct), n: rank.n }))
+  else if (rank !== null && isFiniteNumber(rank.n)) parts.push(fill(t('summary.rankNa'), { n: rank.n }))
+  if (isFiniteNumber(direction.bp20)) parts.push(fill(t('summary.bp'), { bp: FIXED2.format(direction.bp20) }))
+  return h('section', { className: 'cnt-summary' },
+    h('div', { className: 'cnt-summarytext' }, `${parts.join(t('summary.join'))}${t('summary.end')}`),
+    h(Hint, { label: t('summary.label'), hint: `${t('hint.percentile')} ${t('hint.bp')}` }))
+}
+
+/** 数据状态条：同步时间、缺口、修订、份额自检、成交额快照日；异常说的是「源可能没更新」。 */
+function DataStatusBar({ status, data, t }) {
+  const lastSyncAt = isFiniteNumber(status?.lastSyncAt) ? status.lastSyncAt : (isFiniteNumber(data?.lastSyncAt) ? data.lastSyncAt : null)
+  const gaps = Array.isArray(status?.gaps) ? status.gaps.length : null
+  const anomalies = Array.isArray(status?.anomalies) ? status.anomalies : null
+  const revisions = isFiniteNumber(status?.revisions) ? status.revisions : (isFiniteNumber(data?.revisions) ? data.revisions : null)
+  const quoteAsOf = typeof data?.quoteAsOf === 'string' ? data.quoteAsOf : null
+  const asOf = typeof data?.asOf === 'string' ? data.asOf : null
+  const items = [`${t('state.lastSync')} ${timeText(lastSyncAt)}`]
+  if (gaps !== null) items.push(fill(t('state.gapCount'), { n: gaps }))
+  if (revisions !== null) items.push(fill(t('state.revised'), { n: revisions }))
+  if (anomalies !== null) {
+    items.push(anomalies.length === 0
+      ? t('state.anomalyOk')
+      : anomalies.map((item) => fill(t('state.anomaly'), { market: marketText(t, item?.market) })).join('、'))
+  }
+  if (quoteAsOf !== null && quoteAsOf !== asOf) items.push(fill(t('state.quote'), { date: quoteAsOf }))
+  return h('div', { className: 'cnt-datastatus' }, items.map((text, index) => h('span', { key: index, className: 'cnt-datastatusitem' }, text)))
 }
 
 const BAR_VIEW = { width: 960, height: 224, left: 72, right: 20, top: 12, bottom: 28 }
@@ -1084,6 +1295,13 @@ function SortHeader({ column, sort, onSort, t }) {
     h('span', { className: 'cnt-sortmark', 'aria-hidden': 'true' }, active ? (ascending ? '↑' : '↓') : '')))
 }
 
+/** 分位与金额同屏时必须带窗口与样本数（§5.3）：组净额下面挂一行小字。 */
+function groupPercentileNote(percentile, t) {
+  const entry = percentile?.net ?? null
+  if (entry === null || !isFiniteNumber(entry.pct) || !isFiniteNumber(entry.n)) return null
+  return h('div', { className: 'cnt-cellnote' }, fill(t('card.percentileNote'), { pct: percentileText(entry.pct), n: entry.n }))
+}
+
 function GroupTable({ groups, t }) {
   const [sort, setSort] = useState({ key: null, dir: 0 })
   const rows = useMemo(() => sortGroups(groups, sort), [groups, sort])
@@ -1105,7 +1323,10 @@ function GroupTable({ groups, t }) {
             ? h('tr', null, h('td', { colSpan: GROUP_COLUMNS.length }, t('table.empty')))
             : rows.map((group) => h('tr', { key: String(group.index ?? '') },
               h('td', null, group.index ?? NONE),
-              h('td', { className: toneOf(group.net) }, yiText(group.net)),
+              h('td', { className: toneOf(group.net) },
+                h('div', null, yiText(group.net)),
+                groupPercentileNote(group.percentile, t)),
+
               h('td', { className: toneOf(group.buy) }, yiText(group.buy)),
               h('td', { className: toneOf(group.sell) }, yiText(group.sell)),
               h('td', null, isFiniteNumber(group.inflow) && isFiniteNumber(group.count) ? `${group.inflow}/${group.count}` : NONE),
@@ -1113,6 +1334,19 @@ function GroupTable({ groups, t }) {
               h('td', { className: toneOf(group.cum20) }, yiText(group.cum20)),
               h('td', { className: toneOf(group.cum60) }, yiText(group.cum60)),
               h('td', null, countText(group.count))))))))
+}
+
+/** 单只表的国家队持仓备注：年报份额 + 占当日总份额；锚定失效时只写「必然已减持」。 */
+function holderCell(holder, t) {
+  if (holder === null || holder === undefined || !isFiniteNumber(holder.share)) return NONE
+  const parts = [`${sharesYi(holder.share)} ${t('unit.sharesYi')}`]
+  if (holder.anchored === false) {
+    return h('span', { className: 'cnt-cellwrap' },
+      h('span', null, `${sharesYi(holder.share)} ${t('unit.sharesYi')}`),
+      h('span', { className: 'cnt-broken', title: t('holders.brokenHint') }, t('holders.broken')))
+  }
+  if (isFiniteNumber(holder.currentPct)) parts.push(`${FIXED2.format(holder.currentPct)}%`)
+  return h('span', null, parts.join(' · '))
 }
 
 function EtfTable({ etfs, onOpen, t }) {
@@ -1132,11 +1366,12 @@ function EtfTable({ etfs, onOpen, t }) {
             h('th', { scope: 'col' }, t('col.netAmount')),
             h('th', { scope: 'col' }, h(Hint, { label: t('col.flowRate'), hint: t('hint.flowRate') }), t('col.flowRate')),
             h('th', { scope: 'col' }, t('col.scale')),
-            h('th', { scope: 'col' }, t('col.amount')),
+            h('th', { scope: 'col' }, h(Hint, { label: t('col.amountHint'), hint: t('hint.amount') }), t('col.amount')),
+            h('th', { scope: 'col' }, h(Hint, { label: t('col.holder'), hint: t('hint.holder') }), t('col.holder')),
             h('th', { scope: 'col' }, h(Hint, { label: t('col.close'), hint: t('hint.close') }), t('col.close')))),
         h('tbody', null,
           rows.length === 0
-            ? h('tr', null, h('td', { colSpan: 10 }, t('table.empty')))
+            ? h('tr', null, h('td', { colSpan: 11 }, t('table.empty')))
             : rows.map((etf) => {
               const gap = etf.gap === true
               const open = () => onOpen(etf.code)
@@ -1166,16 +1401,174 @@ function EtfTable({ etfs, onOpen, t }) {
               h('td', { className: toneOf(etf.flowRatePct) }, gap ? NONE : pctText(etf.flowRatePct)),
               h('td', null, yiText(etf.scale, false)),
               h('td', null, yiText(etf.amount, false)),
+              h('td', null, holderCell(etf.holder, t)),
               h('td', null, priceText(etf.close)))
             })))))
 }
 
-function Overview({ data, range, onRangeChange, onOpenEtf, t }) {
+/** 缺口面板：哪只、哪一天、为什么缺；不靠近邻值填充（§5.4「覆盖不足」）。 */
+function GapsPanel({ status, t }) {
+  if (status === null || status === undefined) return null
+  const gaps = Array.isArray(status.gaps) ? status.gaps : []
+  const shown = gaps.slice(0, 12)
+  return h('section', { className: 'cnt-card' },
+    h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
+      h('span', { className: 'cnt-cardtitle' }, t('gaps.title')),
+      gaps.length > shown.length ? h('span', { className: 'cnt-cardnote' }, `${shown.length}/${gaps.length}`) : null),
+    h('div', { className: 'cnt-scroll' },
+      h('table', { className: 'cnt-table' },
+        h('thead', null,
+          h('tr', null,
+            h('th', { scope: 'col', className: 'cnt-thleft' }, t('gaps.colCode')),
+            h('th', { scope: 'col' }, t('gaps.colDate')),
+            h('th', { scope: 'col', className: 'cnt-thleft' }, t('gaps.colReason')))),
+        h('tbody', null,
+          shown.length === 0
+            ? h('tr', null, h('td', { colSpan: 3 }, t('gaps.empty')))
+            : shown.map((gap, index) => h('tr', { key: `${gap.code}|${gap.date}|${index}` },
+              h('td', null, gap.code === '*' ? NONE : gap.code),
+              h('td', null, typeof gap.date === 'string' ? gap.date : NONE),
+              h('td', { className: 'cnt-thleft' }, gapReasonText(t, gap.reason))))))))
+}
+
+const HOLDER_REPORTS = ['2024-12-31', '2025-06-30', '2025-12-31']
+
+/** 底仓区块：年报实名持仓三期 + 占当日总份额 + 机构占比；锚定失效只写文字，不推算。 */
+function HoldersSection({ holders, t }) {
+  // 首屏还没发请求时不要闪一句「上次读取失败」：idle 什么都不渲染，只有真失败才说话。
+  if (holders === null || holders === undefined || holders.status === 'idle') return null
+  const data = holders.status === 'ready' ? holders.data : null
+  const head = h('div', { className: 'cnt-cardhead' },
+    h('span', null, h('span', { className: 'cnt-cardtitle' }, t('holders.title'))),
+    h(Hint, { label: t('holders.title'), hint: t('hint.holder') }))
+  if (data === null) {
+    const reason = holders.code === 'store_unavailable' ? 'upstream_failed' : 'upstream_failed'
+    return h('section', { className: 'cnt-card' }, head,
+      h('div', { className: 'cnt-cardbodynote' }, t(`holders.unavailable.${reason}`)))
+  }
+  if (data.available !== true) {
+    const reason = data.reason === 'credential_missing' ? 'credential_missing' : data.reason === 'not_synced' ? 'not_synced' : 'upstream_failed'
+    return h('section', { className: 'cnt-card' }, head,
+      h('div', { className: 'cnt-cardbodynote' }, t(`holders.unavailable.${reason}`)))
+  }
+  const entries = (Array.isArray(data.entries) ? data.entries : []).filter((entry) => Array.isArray(entry.reports) && entry.reports.length > 0)
+  if (entries.length === 0) {
+    return h('section', { className: 'cnt-card' }, head,
+      h('div', { className: 'cnt-cardbodynote' }, t('holders.empty')))
+  }
+  const coverage = fill(t('holders.coverage'), { n: data.coverage?.n ?? entries.length, total: data.coverage?.total ?? entries.length })
+  return h('section', { className: 'cnt-card' },
+    h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
+      h('span', null, h('span', { className: 'cnt-cardtitle' }, t('holders.title')), h(Hint, { label: t('holders.title'), hint: t('hint.holder') })),
+      h('span', { className: 'cnt-cardnote' }, `${t('holders.sub')}（${coverage}）`)),
+    h('div', { className: 'cnt-scroll' },
+      h('table', { className: 'cnt-table cnt-table-wide' },
+        h('thead', null,
+          h('tr', null,
+            h('th', { scope: 'col', className: 'cnt-thleft' }, t('holders.colCode')),
+            h('th', { scope: 'col' }, t('holders.colName')),
+            h('th', { scope: 'col' }, t('holders.col2024')),
+            h('th', { scope: 'col' }, t('holders.colInterim')),
+            h('th', { scope: 'col' }, t('holders.col2025')),
+            h('th', { scope: 'col' }, t('holders.colPct')),
+            h('th', { scope: 'col' }, t('holders.colInst')))),
+        h('tbody', null, entries.map((entry) => {
+          const explanation = explainNote(entry.explain, t)
+          return h('tr', { key: entry.code },
+            h('td', null, entry.code),
+            h('td', null,
+              h('div', { className: 'cnt-cellwrap' },
+                h('span', { className: 'cnt-etfname' }, typeof entry.name === 'string' ? entry.name : NONE),
+                explanation === null ? null : h('span', { className: 'cnt-cellnote' }, explanation))),
+            HOLDER_REPORTS.map((report) => holderReportCell(entry, report)),
+            holderCurrentCell(entry.current, t),
+            h('td', { title: t('holders.instNote') }, isFiniteNumber(entry.institutions?.insPositionPct) ? `${FIXED2.format(entry.institutions.insPositionPct)}%` : NONE))
+        })))))
+}
+
+function holderReportCell(entry, report) {
+  const found = (entry.reports ?? []).find((item) => item.report === report)
+  if (found === undefined || !isFiniteNumber(found.holdShare)) return h('td', { key: report }, NONE)
+  return h('td', { key: report },
+    h('div', null, sharesYi(found.holdShare)),
+    isFiniteNumber(found.pct) ? h('div', { className: 'cnt-cellnote' }, `${FIXED2.format(found.pct)}%`) : null)
+}
+
+function holderCurrentCell(current, t) {
+  if (current === null || current === undefined) return h('td', null, NONE)
+  if (current.anchored === false) return h('td', null, h('span', { className: 'cnt-broken', title: t('holders.brokenHint') }, t('holders.broken')))
+  return h('td', null, isFiniteNumber(current.pct) ? `${FIXED2.format(current.pct)}%` : NONE)
+}
+
+function explainNote(explain, t) {
+  if (explain === null || explain === undefined) return null
+  if (isFiniteNumber(explain.value)) {
+    const text = fill(t('holders.explain'), { value: FIXED2.format(explain.value) })
+    return explain.meaningful === false ? `${text}（${t('holders.explainWeak')}）` : text
+  }
+  if (explain.note === 'missing_totals') return t('holders.explainMissing')
+  if (explain.note === 'below_threshold') return t('holders.explainWeak')
+  if (explain.note === 'inconsistent_units') return t('holders.explainInconsistent')
+  return null
+}
+
+/** 近 10 日矩阵：行=交易日、列=池内 ETF，值=净申赎金额（亿元）；空白表示当日未披露。 */
+function MatrixTable({ matrix, t }) {
+  const dates = Array.isArray(matrix?.dates) ? matrix.dates : []
+  const codes = Array.isArray(matrix?.codes) ? matrix.codes : []
+  const cells = Array.isArray(matrix?.net) ? matrix.net : []
+  if (dates.length === 0 || codes.length === 0) return null
+  return h('section', { className: 'cnt-card' },
+    h('div', { className: 'cnt-cardhead' },
+      h('span', { className: 'cnt-cardtitle' }, t('detail.matrix')),
+      h('span', { className: 'cnt-cardnote' }, `${t('detail.matrixUnit')} · ${t('detail.matrixNote')}`)),
+    h('div', { className: 'cnt-scroll' },
+      h('table', { className: 'cnt-table cnt-matrix' },
+        h('thead', null,
+          h('tr', null,
+            h('th', { scope: 'col', className: 'cnt-thleft' }, t('detail.colDate')),
+            codes.map((code) => h('th', { key: code, scope: 'col' }, code)))),
+        h('tbody', null, dates.map((date, rowIndex) => h('tr', { key: date },
+          h('td', { className: 'cnt-thleft' }, date),
+          codes.map((code, columnIndex) => {
+            const value = cells[rowIndex]?.[columnIndex]
+            return h('td', { key: code, className: toneOf(value) }, isFiniteNumber(value) ? FIXED2.format(value / YI) : NONE)
+          })))))))
+}
+
+/** 单只详情的底仓小卡：年报份额、占当日总份额、机构占比；锚定失效只给说明。 */
+function DetailAnchor({ entry, t }) {
+  if (entry === null || entry === undefined) return null
+  const annual = (entry.reports ?? []).find((item) => item.report === '2025-12-31') ?? null
+  if (annual === null || !isFiniteNumber(annual.holdShare)) return null
+  const current = entry.current ?? null
+  const inst = entry.institutions ?? null
+  const anchorPct = current !== null && current.anchored === false ? t('holders.broken') : isFiniteNumber(current?.pct) ? `${FIXED2.format(current.pct)}%` : NONE
+  return h('section', { className: 'cnt-card' },
+    h('div', { className: 'cnt-cardhead' },
+      h('span', { className: 'cnt-cardtitle' }, t('detail.anchor')),
+      h('span', { className: 'cnt-cardnote' }, t('holders.sub'))),
+    h('div', { className: 'cnt-anchor' },
+      h('div', { className: 'cnt-bignum' },
+        h('div', { className: 'cnt-bignumlabel' }, t('detail.anchorShare')),
+        h('div', { className: 'cnt-bignumvalue' }, `${sharesYi(annual.holdShare)} ${t('unit.sharesYi')}`)),
+      h('div', { className: 'cnt-bignum' },
+        h('div', { className: 'cnt-bignumlabel' }, t('detail.anchorPct')),
+        h('div', { className: 'cnt-bignumvalue' }, anchorPct)),
+      h('div', { className: 'cnt-bignum' },
+        h('div', { className: 'cnt-bignumlabel' }, t('detail.instPct')),
+        h('div', { className: 'cnt-bignumvalue' }, isFiniteNumber(inst?.insPositionPct) ? `${FIXED2.format(inst.insPositionPct)}%` : NONE))),
+    current !== null && current.anchored === false ? h('div', { className: 'cnt-cardbodynote' }, t('detail.anchorBroken')) : null)
+}
+
+function Overview({ data, range, onRangeChange, onOpenEtf, holders, status, t }) {
   const series = data.series ?? null
   const chart = useMemo(() => buildFlowChart(series), [series])
   const asOf = typeof data.asOf === 'string' ? data.asOf : null
   const flowTitle = asOf === null ? t('chart.flow') : fill(t('chart.flowTitle'), { unit: t('unit.yi'), asOf })
   return h('div', { className: 'cnt-overview' },
+    h(DataStatusBar, { status, data, t }),
+    h(SummaryLine, { data, t }),
     h(DirectionCards, { direction: data.direction ?? null, t }),
     h('section', { className: 'cnt-card' },
       h('div', { className: 'cnt-cardhead' },
@@ -1184,7 +1577,9 @@ function Overview({ data, range, onRangeChange, onOpenEtf, t }) {
       h('div', { className: 'cnt-chartbody' },
         chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(FlowCharts, { chart, t }))),
     h(GroupTable, { groups: data.groups, t }),
-    h(EtfTable, { etfs: data.etfs, onOpen: onOpenEtf, t }))
+    h(EtfTable, { etfs: data.etfs, onOpen: onOpenEtf, t }),
+    h(GapsPanel, { status, t }),
+    h(HoldersSection, { holders, t }))
 }
 
 function DetailRecent({ data, t }) {
@@ -1217,7 +1612,13 @@ function DetailRecent({ data, t }) {
               h('td', { className: toneOf(row.net) }, yiText(row.net))))))))
 }
 
-function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, t }) {
+function holderEntryOf(holders, code) {
+  if (holders === null || holders === undefined || holders.status !== 'ready') return null
+  const entries = Array.isArray(holders.data?.entries) ? holders.data.entries : []
+  return entries.find((entry) => entry.code === code) ?? null
+}
+
+function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, holders, matrix, t }) {
   const data = series.status === 'ready' ? series.data : null
   const model = useMemo(() => buildDetailModel(data), [data])
   const latest = data?.latest ?? null
@@ -1264,13 +1665,16 @@ function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, t
                 h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-close' }), t('detail.legendClose')),
                 h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-index' }), t('detail.legendIndex'))),
               h(DetailChart, { model, t }))),
-    series.status === 'ready' ? h(DetailRecent, { data, t }) : null)
+    series.status === 'ready' ? h(DetailRecent, { data, t }) : null,
+    h(MatrixTable, { matrix, t }),
+    h(DetailAnchor, { entry: holderEntryOf(holders, selected), t }))
 }
 
 function BasisNote({ t }) {
   const sections = [
     { id: 'basis', titleKey: 'footer.basisTitle', bodyKey: 'footer.basisBody' },
     { id: 'holders', titleKey: 'footer.holdersTitle', bodyKey: 'footer.holdersBody' },
+    { id: 'layers', titleKey: 'footer.layersTitle', bodyKey: 'footer.layersBody' },
     { id: 'disclaimer', titleKey: 'footer.disclaimerTitle', bodyKey: 'footer.disclaimerBody' },
   ]
   return h('span', { className: 'cnt-basis' },
@@ -1341,6 +1745,8 @@ function Page({ t }) {
   const [syncing, setSyncing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState(null)
+  const [holders, setHolders] = useState({ status: 'idle', data: null, code: null })
+  const [liveStatus, setLiveStatus] = useState(null)
   const alive = useRef(true)
   const overviewSeq = useRef(0)
   const seriesSeq = useRef(0)
@@ -1373,6 +1779,37 @@ function Page({ t }) {
       cancelled = true
     }
   }, [range, reloadToken])
+
+  // 底仓与数据状态各自独立：任一接口失败都不能把主表清空，缺的就显示「—」和原因。
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const data = await requestJson('/holders')
+        if (!cancelled && alive.current) setHolders({ status: 'ready', data: data ?? {}, code: null })
+      } catch (failure) {
+        if (!cancelled && alive.current) setHolders({ status: 'error', data: null, code: failure.code ?? 'unknown' })
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [reloadToken])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const data = await requestJson('/status')
+        if (!cancelled && alive.current && data !== null && typeof data === 'object') setLiveStatus(data)
+      } catch {
+        // 状态探针失败不清空页面；缺口与自检只是补充信息。
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [reloadToken])
 
   useEffect(() => {
     if (selected === null) {
@@ -1414,6 +1851,7 @@ function Page({ t }) {
       try {
         const status = await requestJson('/status')
         if (cancelled || !alive.current) return
+        setLiveStatus(status)
         const sources = Array.isArray(status?.sources) ? status.sources : []
         let reason = null
         for (const source of sources) {
@@ -1495,10 +1933,12 @@ function Page({ t }) {
         onRetry: () => setDetailToken((value) => value + 1),
         range,
         onRangeChange: setRange,
+        holders,
+        matrix: data.matrix ?? null,
         t,
       })
     }
-    return h(Overview, { data, range, onRangeChange: setRange, onOpenEtf: setSelected, t })
+    return h(Overview, { data, range, onRangeChange: setRange, onOpenEtf: setSelected, holders, status: liveStatus, t })
   })()
   const overviewError = overview.code !== null && data !== null
   const syncError = data !== null && data.state === 'error' && overview.code === null

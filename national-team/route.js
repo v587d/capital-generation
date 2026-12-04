@@ -57,6 +57,7 @@ async function readBody(req) {
  *   GET /overview?range=3m|6m|1y
  *   GET /series?code=<6 digits>&range=3m|6m|1y
  *   GET /status
+ *   GET /holders
  *   POST /sync
  */
 export function createRouteHandler(service, sync, options = {}) {
@@ -91,7 +92,7 @@ export function createRouteHandler(service, sync, options = {}) {
     const range = url.searchParams.get('range') ?? undefined
 
     // Page opens are the only sync trigger: kick a fresh run without blocking the first render.
-    if (method === 'GET' && (path === `${ROUTE_PATH}/overview` || path === `${ROUTE_PATH}/status`)) {
+    if (method === 'GET' && (path === `${ROUTE_PATH}/overview` || path === `${ROUTE_PATH}/status` || path === `${ROUTE_PATH}/holders`)) {
       try {
         Promise.resolve(sync?.ensureFresh?.()).catch(() => {})
       } catch {
@@ -122,6 +123,14 @@ export function createRouteHandler(service, sync, options = {}) {
       }
       if (method === 'GET' && path === `${ROUTE_PATH}/status`) {
         send(res, 200, { ok: true, data: sanitize(await service.status()) })
+        return
+      }
+      if (method === 'GET' && path === `${ROUTE_PATH}/holders`) {
+        if (typeof service.holders !== 'function') {
+          send(res, 503, { ok: false, code: 'store_unavailable', message: '持仓数据未就绪' })
+          return
+        }
+        send(res, 200, { ok: true, data: sanitize(await service.holders()) })
         return
       }
       if (method === 'POST' && path === `${ROUTE_PATH}/sync`) {

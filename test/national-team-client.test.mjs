@@ -294,18 +294,21 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   const divergenceText = textOf(divergenceCard)
   assert.ok(divergenceText.includes('有'), `背离卡应显示「有」：${divergenceText}`)
   assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购 · 共 2 组背离'), `背离卡文案错：${divergenceText}`)
-  // 五张头卡各带一个「!」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
+  // 结论行 + 五张头卡 + 单只表四列各带一个「?」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
   const hintButtons = classNodes(tree, 'cnt-hintbtn')
-  assert.equal(hintButtons.length, 7, '五张头卡 + 流入率 + 收盘价各要一个计算规则入口')
-  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
+  assert.equal(hintButtons.length, 10, '结论行 + 五张头卡 + 流入率/成交额/持仓/收盘价各要一个计算规则入口')
+  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
   const rules = hintButtons.map((button) => button.props['aria-label'])
-  assert.ok(rules[0].includes('不复权收盘价'), rules[0])
-  assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
-  assert.ok(rules[2].includes('不是金额占比'), rules[2])
-  assert.ok(rules[3].includes('120 个交易日'), rules[3])
-  assert.ok(rules[4].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[4]}`)
-  assert.ok(rules[5].includes('上一交易日份额'), `流入率口径要写明分母：${rules[5]}`)
-  assert.ok(rules[6].includes('基金单位净值') && rules[6].includes('二级'), `收盘价要写明是二级收盘价不是净值：${rules[6]}`)
+  assert.ok(rules[0].includes('252 个交易日') && rules[0].includes('bp'), `结论行的分位与 bp 口径：${rules[0]}`)
+  assert.ok(rules[1].includes('不复权收盘价'), rules[1])
+  assert.ok(rules[2].includes('前 20 个交易日'), rules[2])
+  assert.ok(rules[3].includes('不是金额占比'), rules[3])
+  assert.ok(rules[4].includes('120 个交易日'), rules[4])
+  assert.ok(rules[5].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[5]}`)
+  assert.ok(rules[6].includes('上一交易日份额'), `流入率口径要写明分母：${rules[6]}`)
+  assert.ok(rules[7].includes('历史成交额'), `成交额要说明没有历史序列：${rules[7]}`)
+  assert.ok(rules[8].includes('2025 年报'), `持仓备注要写明是年报静态值：${rules[8]}`)
+  assert.ok(rules[9].includes('基金单位净值') && rules[9].includes('二级'), `收盘价要写明是二级收盘价不是净值：${rules[9]}`)
   // 两张表的标题与首列同边距；只有第一列左对齐，其余列（含表头）右对齐。
   assert.equal(classNodes(tree, 'cnt-cardhead-table').length, 2, '两张表的标题都要跟首列 10px 边距对齐')
   const headers = []
@@ -368,9 +371,9 @@ test('口径与免责：标题旁一个悬停入口，四段全文默认收起',
   const panel = classNodes(tree, 'cnt-basispanel')[0]
   assert.ok(panel, '完整文案放在悬停面板里')
   assert.equal(panel.props['aria-hidden'], 'true', '面板是视觉展开，不进无障碍树')
-  assert.equal(classNodes(panel, 'cnt-basissection').length, 3, '估算口径 / 持仓说明 / 免责三段齐全')
+  assert.equal(classNodes(panel, 'cnt-basissection').length, 4, '估算口径 / 持仓说明 / 三层数据 / 免责四段齐全')
   const text = textOf(panel)
-  for (const needle of ['份额来自交易所官方披露', '估算口径', '持仓说明', '免责', '不构成投资建议']) {
+  for (const needle of ['份额来自交易所官方披露', '估算口径', '持仓说明', '三层数据', 'L1 实名', '免责', '不构成投资建议']) {
     assert.ok(text.includes(needle), `面板缺「${needle}」：${text}`)
   }
   // 页脚整块不再存在：文案只在标题旁这一处。
@@ -413,4 +416,267 @@ test('用户可见文案不带工程 / 路线图用语', () => {
 test('提示框不教人用：图例里没有「悬停…」一类说明', () => {
   assert.equal(source.includes('cnt-legendhint'), false, '交互说明类文案不得出现在图例')
   assert.equal(source.includes('hoverHint'), false, '图例不再挂操作引导')
+})
+
+// ── P2：底仓、分位、数据状态、矩阵 ─────────────────────────────────────────────
+
+const P2_DIRECTION = {
+  net: -13.62 * YI,
+  buy: 12.345 * YI,
+  sell: -25.967 * YI,
+  net5: 82.4 * YI,
+  net20: 152.3 * YI,
+  breadth: { inflow: 3, outflow: 17, flat: 0, total: 20 },
+  strength: { ratio: 0.42, label: '偏弱' },
+  persistence: { sign: -1, days: 1 },
+  divergence: [],
+  percentile: {
+    net: { pct: 0.021, n: 251 },
+    cum5: { pct: 0.94, n: 247 },
+    cum20: { pct: 0.88, n: 232 },
+  },
+  bp20: 12.4,
+}
+
+const P2_HOLDERS = {
+  status: 'ready',
+  data: {
+    available: true,
+    reason: null,
+    anchorReport: '2025-12-31',
+    asOf: '2025-12-31',
+    institutionsAsOf: '2026-06-30',
+    coverage: { n: 20, total: 20, missing: [] },
+    entries: [{
+      code: '510300',
+      name: '300ETF',
+      index: '沪深300',
+      reports: [
+        { report: '2024-12-31', investShare: null, assetShare: null, holdShare: 65e9, totalShare: 80e9, pct: 81.25, pctSource: 'total_share' },
+        { report: '2025-12-31', investShare: 35.65e9, assetShare: 37.86e9, holdShare: 73.513073833e9, totalShare: 88.83e9, pct: 82.76, pctSource: 'total_share' },
+      ],
+      institutions: { asOf: '2026-06-30', insPositionPct: 42 },
+      current: { asOf: '2026-12-03', totalShare: 55.7e9, pct: null, anchored: false, note: 'total_share_below_anchor' },
+      explain: { deltaHoldShare: 8.51e9, deltaTotalShare: 8.83e9, value: 96.4, meaningful: true, note: null },
+    }],
+  },
+}
+
+function p2Overview(mod, overrides = {}) {
+  resetHooks()
+  const data = {
+    asOf: '2026-12-03',
+    quoteAsOf: '2026-12-03',
+    series: { dates: CHART.labels, net: CHART.net, cum: CHART.cum },
+    direction: P2_DIRECTION,
+    groups: [],
+    etfs: [{
+      code: '510300',
+      name: '300ETF',
+      index: '沪深300',
+      shares: 55.7e9,
+      deltaShares: -1.97e9,
+      net: -8.256e9,
+      flowRatePct: -3.5,
+      scale: 232.9e9,
+      amount: 4.1e9,
+      close: 4.183,
+      chgPct: -1.2,
+      holder: { report: '2025-12-31', share: 73.513073833e9, ratePct: 82.76, currentPct: null, anchored: false, note: 'total_share_below_anchor' },
+      percentile: { net: { pct: 0.5, n: 100 }, cum5: { pct: 0.5, n: 96 }, cum20: { pct: 0.5, n: 81 } },
+      gap: false,
+    }],
+    matrix: {
+      dates: ['2026-12-02', '2026-12-03'],
+      codes: ['510300', '510050'],
+      net: [[1e9, -2e9], [null, 3e9]],
+    },
+    range: { from: '2026-09-01', to: '2026-12-03', days: 63 },
+    ...overrides,
+  }
+  return mod.Overview({
+    data,
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: P2_HOLDERS,
+    status: { lastSyncAt: Date.parse('2026-12-04T08:30:00+08:00'), gaps: [{ code: '510300', date: '2026-12-02', reason: 'fetch_failed' }], revisions: 2, anomalies: [{ market: 'SH', date: '2026-12-03', reason: 'frozen_shares' }] },
+    t: (key) => key,
+  })
+}
+
+test('P2 结论行：方向 + 近 20 日累计 + 分位样本 + bp 一次讲清', () => {
+  const { mod, dictionaries } = mount()
+  const tree = p2Overview(mod)
+  const summary = classNodes(tree, 'cnt-summarytext')[0]
+  assert.ok(summary, '结论行必须有内容')
+  // 这一条用真实字典渲染：结论行是给用户看的事实句，不能把 key 漏出来。
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const rendered = textOf(expand(mod.Overview({
+    data: { asOf: '2026-12-03', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [] },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: null,
+    t,
+  })))
+  assert.ok(rendered.includes('当日净赎回 13.62 亿元'), `结论行缺方向与量级：${rendered}`)
+  assert.ok(rendered.includes('近 20 日累计 +152.30 亿元'), `结论行缺 20 日累计：${rendered}`)
+  assert.ok(rendered.includes('88% 分位（样本 232 个交易日）'), `结论行缺分位与样本数：${rendered}`)
+  assert.ok(rendered.includes('12.40 bp'), `结论行缺 bp 归一化：${rendered}`)
+  assert.equal(rendered.includes('建议'), false, '结论行只陈述事实，不给建议')
+})
+
+test('P2 数据状态条：同步时间、缺口、修订、自检异常、成交额快照日', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: { asOf: '2026-12-03', quoteAsOf: '2026-12-02', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [] },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: { lastSyncAt: Date.parse('2026-12-04T08:30:00+08:00'), gaps: [{}, {}], revisions: 2, anomalies: [{ market: 'SH', date: '2026-12-03', reason: 'frozen_shares' }] },
+    t,
+  }))
+  const text = textOf(classNodes(tree, 'cnt-datastatus')[0])
+  assert.ok(text.includes('最近成功同步'), `状态条缺最近同步时间：${text}`)
+  assert.ok(text.includes('缺口 2 条'), `状态条缺缺口数：${text}`)
+  assert.ok(text.includes('已修订 2 处'), `状态条缺修订数：${text}`)
+  assert.ok(text.includes('沪市 份额连续两日未变'), `状态条缺份额自检：${text}`)
+  assert.ok(text.includes('成交额快照 2026-12-02'), `成交额跨日时要标快照日：${text}`)
+})
+
+test('P2 单只表：成交额列有提示，国家队持仓给年报份额与占当日比，锚定失效写文字', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: {
+      asOf: '2026-12-03',
+      quoteAsOf: '2026-12-03',
+      direction: P2_DIRECTION,
+      series: { dates: [], net: [], cum: [] },
+      groups: [],
+      etfs: [{
+        code: '510300', name: '300ETF', index: '沪深300', shares: 55.7e9, deltaShares: -1.97e9, net: -8.256e9,
+        flowRatePct: -3.5, scale: 232.9e9, amount: 4.1e9, close: 4.183, chgPct: -1.2,
+        holder: { report: '2025-12-31', share: 73.513073833e9, ratePct: 82.76, currentPct: 82.8, anchored: true, note: null },
+        percentile: null,
+        gap: false,
+      }],
+      matrix: null,
+    },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: null,
+    t,
+  }))
+  const row = textOf(classNodes(tree, 'cnt-etfrow')[0])
+  assert.ok(row.includes('735.13 亿份 · 82.80%'), `持仓备注缺份额/占比：${row}`)
+  assert.equal(classNodes(tree, 'cnt-broken').length, 0, '锚定有效时不该出现减持标记')
+})
+
+test('P2 底仓区块：三期份额、占当日比、机构占比与解释度，锚定失效只写文字', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: { asOf: '2026-12-03', quoteAsOf: null, direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [], matrix: null },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: P2_HOLDERS,
+    status: null,
+    t,
+  }))
+  const text = textOf(tree)
+  assert.ok(text.includes('汇金底仓与机构占比'), '底仓区块标题')
+  assert.ok(text.includes('2025 年年报静态值'), '必须标静态值与报告期口径')
+  assert.ok(text.includes('650.00'), `2024 年报份额（650 亿 → 不符则单位链断了）：${text}`)
+  assert.ok(text.includes('735.13'), `2025 年报份额：${text}`)
+  assert.ok(text.includes('82.76%'), `报告期占比：${text}`)
+  assert.ok(text.includes('42.00%'), `机构占比：${text}`)
+  assert.ok(text.includes('解释度 96.40%'), `解释度：${text}`)
+  assert.equal(classNodes(tree, 'cnt-broken').length, 1, '锚定失效要标出来')
+  assert.ok(text.includes('必然已减持'), '锚定失效给文字说明')
+})
+
+test('P2 底仓不可用：缺密钥时整区给配置说明，不冒 0', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: { asOf: '2026-12-03', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [], matrix: null },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: { status: 'ready', data: { available: false, reason: 'credential_missing', entries: [] } },
+    status: null,
+    t,
+  }))
+  const text = textOf(tree)
+  assert.ok(text.includes('未配置 Fuyao 密钥'), `缺密钥要给配置说明：${text}`)
+  assert.ok(text.includes('底仓与机构占比暂不可用'), `缺密钥不显示 0：${text}`)
+})
+
+test('P2 缺口面板：列出代码、日期与原因', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: { asOf: '2026-12-03', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [], matrix: null },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: { gaps: [{ code: '510300', date: '2026-12-02', reason: 'fetch_failed' }, { code: '*', date: '2026-12-01', reason: 'no_snapshot' }], anomalies: [] },
+    t,
+  }))
+  const text = textOf(tree)
+  assert.ok(text.includes('数据缺口'), '缺口面板标题')
+  assert.ok(text.includes('取数失败') && text.includes('交易所当日无快照'), `缺口原因要翻译：${text}`)
+  assert.ok(text.includes('2026-12-02'), '缺口日期')
+})
+
+test('P2 单只详情：近 10 日矩阵 + 底仓小卡', () => {
+  const { mod, dictionaries } = mount()
+  resetHooks()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const series = {
+    status: 'ready',
+    code: null,
+    data: {
+      code: '510300',
+      name: '300ETF',
+      index: '沪深300',
+      dates: ['2026-12-02', '2026-12-03'],
+      shares: [51e9, 50e9],
+      close: [4.2, 4.183],
+      index: [4500, 4480],
+      deltaShares: [null, -1e9],
+      net: [null, -4.183e9],
+      latest: { asOf: '2026-12-03', shares: 50e9, net: -4.183e9, flowRatePct: -1.96 },
+    },
+  }
+  const matrix = { dates: ['2026-12-02', '2026-12-03'], codes: ['510300', '510050'], net: [[1e9, -2e9], [null, 3e9]] }
+  const tree = expand(mod.DetailView({
+    selected: '510300',
+    series,
+    onBack: () => {},
+    onRetry: () => {},
+    range: '3m',
+    onRangeChange: () => {},
+    holders: P2_HOLDERS,
+    matrix,
+    t,
+  }))
+  const text = textOf(tree)
+  const titles = classNodes(tree, 'cnt-cardtitle').map(textOf)
+  assert.ok(titles.includes('近 10 日净申赎矩阵'), `缺矩阵标题：${titles}`)
+  assert.ok(titles.includes('汇金底仓'), `缺底仓小卡：${titles}`)
+  const matrixTable = classNodes(tree, 'cnt-matrix')[0]
+  assert.ok(matrixTable, '矩阵表要带自己的类名以便横向滚动')
+  assert.ok(text.includes('-20.00'), `矩阵值按亿元显示：${text}`)
+  assert.ok(text.includes('735.13 亿份'), `底仓小卡份额：${text}`)
+  assert.ok(text.includes('必然已减持'), `锚定失效说明：${text}`)
 })

@@ -17,15 +17,17 @@ export function amountOf(deltaShares, price) {
 
 const dateOf = (row) => (Array.isArray(row) ? String(row[0]) : '')
 const sharesOf = (row) => (Array.isArray(row) && Number.isFinite(row[1]) ? row[1] : null)
-const priceOf = (row) => (Array.isArray(row) && Number.isFinite(row[2]) && row[2] > 0 ? row[2] : null)
+const rowPrice = (row) => (Array.isArray(row) && Number.isFinite(row[2]) && row[2] > 0 ? row[2] : null)
 
 export const TRADING_WINDOW = { '5d': 5, '20d': 20, '60d': 60 }
 
 /**
  * Align per-code rows on one trading calendar and split each day into buy/sell/net.
  * `rowsByCode` values are ascending `[date, shares, close]` tuples; they need not cover the calendar.
+ * `priceOf(code, date, row)` overrides the stored close when the page runs on the NAV basis — one
+ * basis per page, never a mix of the two inside one series.
  */
-export function buildFlows(codes, rowsByCode, dates) {
+export function buildFlows(codes, rowsByCode, dates, priceOf = null) {
   const indexOfDate = new Map(dates.map((date, index) => [date, index]))
   const byCode = new Map()
   const byDate = dates.map((date) => ({ date, buy: 0, sell: 0, net: 0, covered: 0 }))
@@ -41,7 +43,7 @@ export function buildFlows(codes, rowsByCode, dates) {
       if (previous === undefined) continue
       const shares = sharesOf(row)
       const before = sharesOf(previous)
-      const price = priceOf(row)
+      const price = priceOf === null ? rowPrice(row) : priceOf(code, date, row)
       if (shares === null || before === null || price === null) continue
       const amount = amountOf(shares - before, price)
       if (amount === null) continue
@@ -155,6 +157,55 @@ export function indexChange(indexRows, fromDate, toDate) {
   if (from === null || to === null || from === to) return null
   // Two decimal places are what the page shows; the raw ratio carries float noise like 2.0000000000000018.
   return Math.round(((to / from) - 1) * 1e4) / 100
+}
+
+/** Window used for every percentile on the page (design §3.3: one window everywhere). */
+export const PERCENTILE_WINDOW = 252
+/** Below this many observations a percentile is not shown at all (design §3.3: ≥60). */
+export const PERCENTILE_MIN_SAMPLES = 60
+
+/** Rolling sums of `window` consecutive values; `out.at(-1)` is the latest window total. */
+export function rollingTotals(values, window) {
+  const out = []
+  let sum = 0
+  for (let index = 0; index < values.length; index += 1) {
+    sum += values[index]
+    if (index >= window) sum -= values[index - window]
+    if (index >= window - 1) out.push(sum)
+  }
+  return out
+}
+
+/**
+ * Signed percentile of the latest value inside its own trailing window: `pct` is the share of the
+ * window that is lower, so a big inflow lands near 1 and a big outflow near 0. `n` is the sample
+ * count actually used, which the page must print next to the percentage.
+ */
+export function percentileOfLatest(values, window = PERCENTILE_WINDOW, minSamples = PERCENTILE_MIN_SAMPLES) {
+  if (!Array.isArray(values) || values.length === 0) return { pct: null, n: 0 }
+  const current = values[values.length - 1]
+  if (!Number.isFinite(current)) return { pct: null, n: 0 }
+  const start = Math.max(0, values.length - window)
+  let below = 0
+  let n = 0
+  for (let index = start; index < values.length; index += 1) {
+    const value = values[index]
+    if (!Number.isFinite(value)) continue
+    n += 1
+    if (value < current) below += 1
+  }
+  if (n < minSamples) return { pct: null, n }
+  return { pct: Math.round((below / n) * 1000) / 1000, n }
+}
+
+/** 当日 / 近5日 / 近20日 net values of one flow series, each with its own percentile. */
+export function flowPercentiles(flows, window = PERCENTILE_WINDOW) {
+  const nets = tail(flows, window).map((flow) => flow.net)
+  return {
+    net: percentileOfLatest(nets, window),
+    cum5: percentileOfLatest(rollingTotals(nets, 5), window),
+    cum20: percentileOfLatest(rollingTotals(nets, 20), window),
+  }
 }
 
 /** `近5/20/60日累计` for one group or the whole pool, tolerant of empty days. */

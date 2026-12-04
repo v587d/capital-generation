@@ -149,3 +149,40 @@ test('同步：POST /sync 走 ensureFresh(0) 强制增量，GET 读取会顺手�
 test('sanitize：只把非有限数与 undefined 变成 null，不动合法值', () => {
   assert.deepEqual(sanitize({ a: Number.NaN, b: undefined, c: 0, d: null, e: [1, undefined] }), { a: null, b: null, c: 0, d: null, e: [1, null] })
 })
+
+test('底仓接口：同样先过认证围栏，服务层没有 holders 时给 503', async () => {
+  const service = fakeService()
+  const fenced = createRouteHandler(service, { sync() {} }, { authorize: () => 401 })
+  const denied = await invoke(fenced, { url: `${ROUTE_PATH}/holders` })
+  assert.equal(denied.status, 401)
+
+  const missing = await invoke(createRouteHandler(service, { sync() {} }), { url: `${ROUTE_PATH}/holders` })
+  assert.equal(missing.status, 503)
+  assert.equal(missing.json.ok, false)
+  assert.equal(missing.json.code, 'store_unavailable')
+
+  const withHolders = {
+    ...service,
+    async holders() {
+      return { available: false, reason: 'credential_missing', anchorReport: '2025-12-31', asOf: null, institutionsAsOf: null, coverage: { n: 0, total: 20, missing: ['510300'] }, entries: [] }
+    },
+  }
+  const ok = await invoke(createRouteHandler(withHolders, { sync() {} }), { url: `${ROUTE_PATH}/holders` })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.json.ok, true)
+  assert.equal(ok.json.data.reason, 'credential_missing')
+  assert.equal(ok.headers['cache-control'], 'no-store')
+})
+
+test('页面打开：/holders 与 /overview、/status 一样顺手触发一次后台增量同步', async () => {
+  const calls = []
+  const sync = { ensureFresh: async (maxAge) => { calls.push(maxAge); return { running: true, skipped: false } } }
+  const service = {
+    ...fakeService(),
+    async holders() { return { available: false } },
+  }
+  const handler = createRouteHandler(service, sync)
+  await invoke(handler, { url: `${ROUTE_PATH}/holders` })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(calls, [undefined])
+})

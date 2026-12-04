@@ -30,6 +30,47 @@ const indexSchema = z.object({
   updatedAt: z.number().int(),
 })
 
+const navSchema = z.object({
+  code: z.string(),
+  rows: z.array(z.tuple([z.string(), z.number()])),
+  updatedAt: z.number().int(),
+})
+
+/** One disclosure period of the two 汇金 vehicles; shores are 份, ratios are percent raw. */
+const holderReport = z.object({
+  report: z.string(),
+  investShare: nullableInteger,
+  assetShare: nullableInteger,
+  holdShare: nullableInteger,
+  investRatePct: nullableNumber,
+  assetRatePct: nullableNumber,
+  ratePct: nullableNumber,
+})
+
+const calibrationSchema = z.object({
+  capturedAt: z.number().int(),
+  anchorReport: z.string(),
+  /** Set only when the whole disclosure pass failed (missing key / upstream), so it can be explained. */
+  reason: z.union([z.string(), z.null()]),
+  /** Report date → code → fund total shares; only the annual reports whose totals feed 解释度. */
+  totals: z.record(z.string(), z.record(z.string(), z.number().int().nonnegative())),
+  entries: z.array(z.object({
+    code: z.string(),
+    reports: z.array(holderReport),
+    institutions: z.object({
+      asOf: z.union([z.string(), z.null()]),
+      insPositionPct: nullableNumber,
+    }),
+  })),
+})
+
+/** Latest completed session's quote snapshot: 成交额 has no history capability, so one slot only. */
+const quotesSchema = z.object({
+  tradeDate: z.string(),
+  capturedAt: z.number().int(),
+  amountByCode: z.record(z.string(), z.union([z.number().int().nonnegative(), z.null()])),
+})
+
 const stateSchema = z.object({
   lastRunAt: z.number().int(),
   lastTradeDate: z.union([z.string(), z.null()]),
@@ -62,6 +103,9 @@ export const domainSpec = {
   tables: {
     series: { valueSchema: seriesSchema },
     indices: { valueSchema: indexSchema },
+    nav: { valueSchema: navSchema },
+    calibration: { valueSchema: calibrationSchema },
+    quotes: { valueSchema: quotesSchema },
     state: { valueSchema: stateSchema },
   },
 }
@@ -127,6 +171,15 @@ export function createStore({ openDomain, now = () => Date.now() }) {
     return value === undefined ? emptyState() : value
   }
 
+  const readAllNav = async () => {
+    const rows = new Map()
+    for (const [code, value] of (await table('nav')).entries()) rows.set(code, value)
+    return rows
+  }
+
+  const readCalibration = async () => (await table('calibration')).get('holders') ?? null
+  const readQuotes = async () => (await table('quotes')).get('latest') ?? null
+
   /**
    * Merge one code's rows. Keyed by date (idempotent) and ascending; a changed value for a date that
    * already exists counts as a revision (T-day provisional → T+1 confirmed), never a silent overwrite.
@@ -191,6 +244,38 @@ export function createStore({ openDomain, now = () => Date.now() }) {
     })
   }
 
+  /** Unit NAVs merge by date like closes: a later publish for the same day wins, no revision bookkeeping. */
+  async function putNavRows(code, incoming) {
+    return serialize(async () => {
+      const tableRef = await table('nav')
+      const current = tableRef.get(code) ?? { code, rows: [], updatedAt: 0 }
+      const merged = new Map(current.rows.map((row) => [row[0], row]))
+      let changed = false
+      for (const [date, nav] of incoming) {
+        const before = merged.get(date)
+        if (before !== undefined && before[1] === nav) continue
+        merged.set(date, [date, nav])
+        changed = true
+      }
+      if (!changed) return { rows: current.rows.length }
+      const rows = [...merged.values()].sort((left, right) => left[0].localeCompare(right[0]))
+      await tableRef.put(code, { code, rows, updatedAt: now() })
+      return { rows: rows.length }
+    })
+  }
+
+  async function putCalibration(value) {
+    return serialize(async () => {
+      await (await table('calibration')).put('holders', value)
+    })
+  }
+
+  async function putQuotes(value) {
+    return serialize(async () => {
+      await (await table('quotes')).put('latest', value)
+    })
+  }
+
   async function putState(next) {
     return serialize(async () => {
       await (await table('state')).put('sync', next)
@@ -213,10 +298,16 @@ export function createStore({ openDomain, now = () => Date.now() }) {
     readSeries,
     readAllSeries,
     readAllIndices,
+    readAllNav,
+    readCalibration,
+    readQuotes,
     readState,
     putSeriesRows,
     putCloses,
     putIndexSeries,
+    putNavRows,
+    putCalibration,
+    putQuotes,
     putState,
     updateState,
     close: async () => {
