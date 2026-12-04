@@ -102,6 +102,8 @@ test('分位：当日/近5日/近20日各带样本数，样本不足 60 日时�
     assert.ok(entry.pct === null || (entry.pct >= 0 && entry.pct <= 1), `${key} 分位越界：${entry.pct}`)
   }
   assert.equal(typeof data.direction.bp20, 'number', '20 日净额 ÷ 池规模应给 bp')
+  // 结论句的日均：分母是真正参与累计的天数，够 20 天时就是 20。
+  assert.equal(data.direction.avg20, Math.round(data.direction.net20 / 20), '日均 = 20 日累计 ÷ 20')
   for (const group of data.groups) assert.ok(group.percentile?.net !== undefined, '分指数表也要分位')
   for (const etf of data.etfs) assert.ok(etf.percentile?.net !== undefined, '单只行也要分位')
 

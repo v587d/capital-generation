@@ -67,10 +67,11 @@ const zh = {
   'basis.nav': '按净值估算',
   'summary.label': '一句话结论',
   'summary.today': '当日{direction} {net} 亿元',
-  'summary.cum20': '近 20 日累计 {cum20} 亿元',
-  'summary.rank': '力度处于近一年 {pct} 分位（样本 {n} 个交易日）',
-  'summary.rankNa': '分位样本不足（{n} 个交易日）',
-  'summary.bp': '近 20 日净额占池规模 {bp} bp',
+  'summary.cum20': '近 20 个交易日累计 {cum20} 亿元（日均 {avg20} 亿元）',
+  'summary.cum20Na': '近 20 个交易日累计 {cum20} 亿元',
+  'summary.scalePct': '相当于这 20 只 ETF 合计规模的 {pct}%',
+  'summary.rank': '在近一年 {n} 个可比交易日中处于 {pct} 分位',
+  'summary.rankNa': '近一年可比样本不足（{n} 个交易日）',
   'summary.join': '，',
   'summary.end': '。',
   'summary.quoteMismatch': '成交额快照为 {date}，与份额日不同，单只表暂不展示成交额。',
@@ -88,8 +89,7 @@ const zh = {
   'hint.breadth': '今天净申购的只数 ÷ 今天有数据的只数（共 20 只）。下面的「流入 5 · 流出 15」是只数，不是金额占比。',
   'hint.persistence': '从最新交易日往前数，连续净申购（或连续净赎回）的交易日数，遇到反向即停；最多回看最近 120 个交易日。',
   'hint.divergence': '把每个指数组的「指数当日涨跌」与「该组当日资金方向」放在一起看：指数跌但净申购、或指数涨但净赎回，就算一次背离。各组比的是自己跟踪的指数，不统一用沪深300。「有」= 至少一组背离，下面给出第一个背离组和总组数。',
-  'hint.percentile': '分位 = 当前值在最近 252 个交易日同口径数值中的位置：越高越偏流入（100% = 近一年最大流入），越低越偏流出。样本不足 60 个交易日不给分位，样本数随值一起显示。',
-  'hint.bp': '近 20 日净额 ÷ 当日池规模 × 10000，单位 bp（万分之一）。池子规模变化时金额不可比，bp 可以跨时间比较。',
+  'hint.summary': '当日 = 最近一个已披露份额的交易日；20 个交易日累计 = 这 20 天每日净额的加总，括号里是它的日均（累计 ÷ 20）；合计规模 = 这 20 只 ETF 当日份额 × 收盘价加总，用它做分母，池子变大时金额才可比；分位 = 该累计值在最近 252 个交易日同口径数值中的位置，越高越偏流入——20 日累计要凑满 20 天才能算，可比样本必然少于 252 个交易日，句中给出的样本数就是真实参与比较的天数；表中的其它分位同此口径，样本数随值显示。',
   'hint.amount': '成交额来自最新行情快照（万元换算为亿元）。本页没有历史成交额数据，只在快照交易日与份额日期一致时显示，否则为「—」。',
   'hint.holder': '汇金 2025 年报披露的持有份额，以及它占当日总份额的比例。分子固定在年报、不随日频份额重算；当日总份额低于年报持仓时停止计算，直接写「必然已减持」。',
   'card.direction': '方向',
@@ -268,10 +268,11 @@ const en = {
   'basis.nav': 'Estimated at NAV',
   'summary.label': 'Summary',
   'summary.today': '{direction} of CNY {net} 100M today',
-  'summary.cum20': 'CNY {cum20} over the last 20 sessions',
-  'summary.rank': 'strength sits at the {pct} percentile of the past year ({n} sessions)',
+  'summary.cum20': 'CNY {cum20} 100M over the past 20 sessions (CNY {avg20} 100M a day)',
+  'summary.cum20Na': 'CNY {cum20} 100M over the past 20 sessions',
+  'summary.scalePct': 'that equals {pct}% of the 20 ETFs’ combined size',
+  'summary.rank': 'the {pct} percentile among {n} comparable sessions of the past year',
   'summary.rankNa': 'the percentile needs more history ({n} sessions so far)',
-  'summary.bp': 'the 20-session net equals {bp} bp of pool scale',
   'summary.join': '; ',
   'summary.end': '.',
   'summary.quoteMismatch': 'The turnover snapshot is {date}, a different session from the share date, so the per-ETF table hides turnover.',
@@ -289,8 +290,7 @@ const en = {
   'hint.breadth': 'ETFs with net subscription today ÷ ETFs that disclosed today (20 in total). The "In 5 · Out 15" line counts ETFs, not money share.',
   'hint.persistence': 'Sessions of the same direction (net subscription or net redemption) counted back from the latest session, stopping at the first reversal; at most the last 120 sessions.',
   'hint.divergence': 'For each index group, compare its own index move today with the group\'s money direction today: index down but net subscription, or index up but net redemption, counts as one divergence. Each group is measured against its own tracked index, not a shared 沪深300. “Yes” means at least one group diverges; the line names the first group and the total count.',
-  'hint.percentile': 'Percentile = where the current value sits among the same measure over the past 252 sessions: higher means more inflow (100% = the year\'s largest inflow), lower means more outflow. Fewer than 60 sessions means no percentile, and the sample size is always shown next to it.',
-  'hint.bp': 'The 20-session net ÷ today\'s pool scale × 10,000, in bp (basis points). Amounts are not comparable across time when the pool grows; bp is.',
+  'hint.summary': 'Day = the latest session with disclosed shares. The 20-session total adds up each day’s net flow; the parenthetical is its daily average (total ÷ 20). Combined size = the 20 ETFs’ shares × close that day, used as the denominator so amounts stay comparable as the pool grows. The percentile places that total among the same measure over the past 252 sessions (higher = more inflow); a 20-session total needs 20 sessions of lead-in, so the comparable sample is always smaller than 252 and the number in the sentence is the real sample; every other percentile on this page uses the same window with its own sample size shown.',
   'hint.amount': 'Turnover comes from the latest quote snapshot (10k CNY → 100M CNY). There is no historical turnover series, so it is only shown when the snapshot session equals the share date; otherwise “—”.',
   'hint.holder': 'Huijin\'s shares from the 2025 annual report and their share of today\'s total. The numerator is frozen at the report, so daily share changes cannot inflate it; once today\'s total falls below it the ratio stops and the page says the position must have been reduced.',
   'card.direction': 'Direction',
@@ -477,13 +477,16 @@ const CSS = `
 .cnt-statcard { gap: 4px; padding: 12px 14px; }
 .cnt-cardlabel { display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); }
 .cnt-statcard { position: relative; }
-.cnt-hint { display: inline-flex; vertical-align: middle; }
+.cnt-hint { position: relative; display: inline-flex; vertical-align: middle; }
 .cnt-hintbtn { width: 14px; height: 14px; padding: 0; border: .5px solid var(--dsw-alias-border-l3); border-radius: 50%; background: transparent; color: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10px; line-height: 12px; font-weight: 600; cursor: help; }
 .cnt-hintbtn:hover { border-color: var(--dsw-alias-label-secondary); color: var(--dsw-alias-label-primary); }
-.cnt-hintbody { position: absolute; z-index: 3; top: calc(100% + 6px); left: 8px; right: 8px; padding: 8px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-weight: 400; letter-spacing: 0; white-space: normal; opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
+.cnt-hintbody { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(300px, 70vw); padding: 8px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-weight: 400; letter-spacing: 0; white-space: normal; opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
 .cnt-hint:hover .cnt-hintbody, .cnt-hint:focus-within .cnt-hintbody { opacity: 1; visibility: visible; }
+.cnt-statcard .cnt-hint, .cnt-table th .cnt-hint { position: static; }
+.cnt-statcard .cnt-hintbody { left: 8px; right: 8px; width: auto; max-width: none; }
 .cnt-table th .cnt-hint { margin-right: 4px; }
 .cnt-table th .cnt-hintbody { left: auto; right: 0; width: max-content; max-width: 240px; text-align: left; }
+.cnt-summary .cnt-hintbody { left: auto; right: 0; width: max-content; max-width: min(460px, 60vw); }
 .cnt-cardvalue { font-size: 19px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cnt-cardsub { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cnt-up { color: var(--cnt-up); }
@@ -991,21 +994,26 @@ function DirectionCards({ direction, t }) {
     h(StatCard, { label: t('card.divergence'), value: divergence.label, sub: divergence.detail, hint: t('hint.divergence') }))
 }
 
-/** 事实句，不做建议：方向与量级 + 近 20 日累计 + 该量级在近一年的位置 + bp 归一化。 */
+/** 事实句，不做建议：方向与量级 + 近 20 个交易日累计（含日均）+ 占池规模比例 + 该累计在近一年的位置。 */
 function SummaryLine({ data, t }) {
   const direction = data?.direction ?? null
   if (direction === null || !isFiniteNumber(direction.net)) return null
   const parts = []
   const label = direction.net > 0 ? t('dir.inflow') : direction.net < 0 ? t('dir.outflow') : t('dir.flat')
   parts.push(fill(t('summary.today'), { direction: label, net: yiText(Math.abs(direction.net), false) }))
-  if (isFiniteNumber(direction.net20)) parts.push(fill(t('summary.cum20'), { cum20: yiText(direction.net20) }))
+  if (isFiniteNumber(direction.net20)) {
+    parts.push(isFiniteNumber(direction.avg20)
+      ? fill(t('summary.cum20'), { cum20: yiText(direction.net20), avg20: yiText(direction.avg20) })
+      : fill(t('summary.cum20Na'), { cum20: yiText(direction.net20) }))
+  }
+  // 接口给万分比（bp），结论句讲百分比：散户读「相当于池子的 17.75%」不用换算。
+  if (isFiniteNumber(direction.bp20)) parts.push(fill(t('summary.scalePct'), { pct: FIXED2.format(Math.abs(direction.bp20) / 100) }))
   const rank = direction.percentile?.cum20 ?? null
   if (rank !== null && isFiniteNumber(rank.pct)) parts.push(fill(t('summary.rank'), { pct: percentileText(rank.pct), n: rank.n }))
   else if (rank !== null && isFiniteNumber(rank.n)) parts.push(fill(t('summary.rankNa'), { n: rank.n }))
-  if (isFiniteNumber(direction.bp20)) parts.push(fill(t('summary.bp'), { bp: FIXED2.format(direction.bp20) }))
   return h('section', { className: 'cnt-summary' },
     h('div', { className: 'cnt-summarytext' }, `${parts.join(t('summary.join'))}${t('summary.end')}`),
-    h(Hint, { label: t('summary.label'), hint: `${t('hint.percentile')} ${t('hint.bp')}` }))
+    h(Hint, { label: t('summary.label'), hint: t('hint.summary') }))
 }
 
 /** 数据状态条：同步时间、缺口、修订、份额自检、成交额快照日；异常说的是「源可能没更新」。 */

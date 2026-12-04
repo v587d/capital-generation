@@ -299,7 +299,8 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   assert.equal(hintButtons.length, 10, '结论行 + 五张头卡 + 流入率/成交额/持仓/收盘价各要一个计算规则入口')
   assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
   const rules = hintButtons.map((button) => button.props['aria-label'])
-  assert.ok(rules[0].includes('252 个交易日') && rules[0].includes('bp'), `结论行的分位与 bp 口径：${rules[0]}`)
+  assert.ok(rules[0].includes('252 个交易日') && rules[0].includes('日均') && rules[0].includes('合计规模'), `结论行要讲清日均、占比与分位口径：${rules[0]}`)
+  assert.equal(rules[0].includes('bp'), false, '「?」里不再用 bp 这种万分之一单位')
   assert.ok(rules[1].includes('不复权收盘价'), rules[1])
   assert.ok(rules[2].includes('前 20 个交易日'), rules[2])
   assert.ok(rules[3].includes('不是金额占比'), rules[3])
@@ -396,6 +397,10 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
   assert.match(css, /\.cnt-tip \{[^}]*white-space: nowrap/, '提示框每行不许折行')
   assert.ok(css.includes('.cnt-hint:hover .cnt-hintbody'), '规则气泡要在悬停时展开')
   assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
+  // Regression: 结论行的气泡曾经没有定位祖先，悬停看到的是空白。
+  assert.match(css, /\.cnt-hint \{[^}]*position: relative/, '每个「?」自己就是气泡的定位锚点')
+  assert.match(css, /\.cnt-summary \.cnt-hintbody \{[^}]*right: 0/, '结论行气泡右对齐、向左展开，不撑出横向滚动')
+  assert.match(css, /\.cnt-statcard \.cnt-hint, \.cnt-table th \.cnt-hint \{[^}]*position: static/, '卡片与表头的气泡仍锚在自己的容器上')
   assert.equal(css.includes('cnt-notedays'), false, '区间说明与它的定宽槽都应已删除')
   assert.equal(css.includes('cnt-footer'), false, '页脚样式应随整块说明一起删除')
   assert.ok(css.includes('.cnt-basis:hover .cnt-basispanel'), '口径面板要在悬停时展开')
@@ -425,7 +430,8 @@ const P2_DIRECTION = {
   buy: 12.345 * YI,
   sell: -25.967 * YI,
   net5: 82.4 * YI,
-  net20: 152.3 * YI,
+  net20: 152.4 * YI,
+  avg20: 7.62 * YI,
   breadth: { inflow: 3, outflow: 17, flat: 0, total: 20 },
   strength: { ratio: 0.42, label: '偏弱' },
   persistence: { sign: -1, days: 1 },
@@ -505,7 +511,7 @@ function p2Overview(mod, overrides = {}) {
   })
 }
 
-test('P2 结论行：方向 + 近 20 日累计 + 分位样本 + bp 一次讲清', () => {
+test('P2 结论行：方向 + 20 日累计与日均 + 占池规模 + 分位样本，一次讲清', () => {
   const { mod, dictionaries } = mount()
   const tree = p2Overview(mod)
   const summary = classNodes(tree, 'cnt-summarytext')[0]
@@ -522,9 +528,11 @@ test('P2 结论行：方向 + 近 20 日累计 + 分位样本 + bp 一次讲清'
     t,
   })))
   assert.ok(rendered.includes('当日净赎回 13.62 亿元'), `结论行缺方向与量级：${rendered}`)
-  assert.ok(rendered.includes('近 20 日累计 +152.30 亿元'), `结论行缺 20 日累计：${rendered}`)
-  assert.ok(rendered.includes('88% 分位（样本 232 个交易日）'), `结论行缺分位与样本数：${rendered}`)
-  assert.ok(rendered.includes('12.40 bp'), `结论行缺 bp 归一化：${rendered}`)
+  // 日均让「今天这笔」有参照：13.62 亿 vs 20 日日均 7.62 亿，读者才知道量级。
+  assert.ok(rendered.includes('近 20 个交易日累计 +152.40 亿元（日均 +7.62 亿元）'), `结论行缺 20 日累计与日均：${rendered}`)
+  assert.ok(rendered.includes('相当于这 20 只 ETF 合计规模的 0.12%'), `结论行缺占池规模比例：${rendered}`)
+  assert.ok(rendered.includes('在近一年 232 个可比交易日中处于 88% 分位'), `结论行缺分位与样本数：${rendered}`)
+  assert.equal(rendered.includes('bp'), false, '结论行讲百分比，不用万分之一单位')
   assert.equal(rendered.includes('建议'), false, '结论行只陈述事实，不给建议')
 })
 

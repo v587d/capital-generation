@@ -18,6 +18,7 @@ import {
   strengthLabel,
   summarize,
   tail,
+  TRADING_WINDOW,
   windowSums,
 } from './flow-metrics.js'
 import { ANCHOR_REPORT, anchorOf, explainOf, reportPct } from './holders-metrics.js'
@@ -291,6 +292,9 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
 
     const poolScale = etfs.reduce((sum, etf) => sum + (Number.isFinite(etf.scale) ? etf.scale : 0), 0)
     const bp20 = poolScale > 0 && Number.isFinite(sums['20d']) ? round2((sums['20d'] / poolScale) * 10_000) : null
+    // 结论句要能回答「今天这笔在 20 日里算大还是小」：日均的分母是真正参与累计的天数，不是常数 20。
+    const cum20Days = Math.min(TRADING_WINDOW['20d'], metricFlows.length)
+    const avg20 = cum20Days > 0 && Number.isFinite(sums['20d']) ? Math.round(sums['20d'] / cum20Days) : null
     const matrixDates = metricFlows.slice(-MATRIX_DAYS).map((flow) => flow.date)
     const matrix = {
       dates: matrixDates,
@@ -326,6 +330,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
         persistence: persistenceState,
         divergence,
         percentile: percentiles,
+        avg20,
         bp20,
       },
       series: { dates: flows.map((flow) => flow.date), net: flows.map((flow) => flow.net), cum: cumulate(flows) },
