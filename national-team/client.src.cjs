@@ -5,6 +5,8 @@ const { createElement: h, useEffect, useMemo, useRef, useState } = require('reac
 const {
   IconGaugeOutlineRegular,
   IconRefreshOutlineRegular,
+  Modal,
+  SegmentedControl,
 } = require('@deepseek-ai/dsh-client-ui-primitives')
 
 const ENTRY_NAME = 'capital-national-team'
@@ -13,6 +15,8 @@ const PANEL_ID = 'capital-national-team'
 const ROUTE = '/capital-national-team'
 const STYLE_ID = 'capital-national-team-css'
 const STATUS_POLL_MS = 2000
+const CLOCK_TICK_MS = 60000
+const SYNC_REMINDER_MS = 8 * 60 * 60 * 1000
 const MAX_POINTS = 250
 const DAY_MS = 86400000
 const YI = 1e8
@@ -49,11 +53,17 @@ const zh = {
   'range.1y': '近一年',
   refresh: '刷新',
   refreshing: '刷新中…',
-  sync: '同步数据',
-  syncing: '同步中…',
-  'sync.running': '已开始同步，补完历史数据后自动刷新。',
+  sync: '手动更新数据',
+  syncing: '正在更新…',
+  'sync.running': '已开始更新，历史数据补齐后自动刷新。',
   'sync.fresh': '数据已是最新。',
-  'sync.failed': '同步失败',
+  'sync.failed': '更新失败',
+  'sync.last': '上次更新 {time}',
+  'sync.manual': '份额 T+1 披露，可手动更新',
+  'sync.stale': '数据可能不是最新，建议手动更新',
+  'sync.working': '正在更新，完成后自动刷新',
+  'sync.viewQuality': '查看数据状态',
+  'sync.sourceIssue': '份额数据源可能未更新',
   retry: '重试',
   loading: '正在读取…',
   'progress.label': '历史数据补齐',
@@ -61,7 +71,7 @@ const zh = {
   'state.provisional': '预估',
   'state.backfilling': '补齐历史中',
   'state.empty': '无数据',
-  'state.error': '同步失败',
+  'state.error': '更新失败',
   'state.revised': '已修订 {n} 处',
   'basis.close': '按收盘价估算',
   'basis.nav': '按净值估算',
@@ -75,21 +85,22 @@ const zh = {
   'summary.join': '，',
   'summary.end': '。',
   'summary.quoteMismatch': '成交额快照为 {date}，与份额日不同，单只表暂不展示成交额。',
-  'state.lastSync': '最近成功同步',
+  'state.lastSync': '最近成功更新',
   'state.gapCount': '缺口 {n} 条',
   'state.anomaly': '{market} 份额连续两日未变',
   'state.anomalyOk': '份额自检正常',
   'state.quote': '成交额快照 {date}',
   'state.marketSH': '沪市',
   'state.marketSZ': '深市',
-  'hint.direction': '当日净额 = 20 只 ETF 各自的（今日份额 − 上一交易日份额）× 当日不复权收盘价，再加总：正数为净申购、负数为净赎回。金额为估算值，含全部投资者。',
+  'hint.direction.close': '当日净额 = 20 只 ETF 各自的（今日份额 − 上一交易日份额）× 当日不复权收盘价，再加总：正数为净申购、负数为净赎回。金额为估算值，含全部投资者。',
+  'hint.direction.nav': '当日净额 = 20 只 ETF 各自的（今日份额 − 上一交易日份额）× 当日基金单位净值，再加总：正数为净申购、负数为净赎回。金额为估算值，含全部投资者。',
   'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当天）。≥1.5 强、≥0.8 偏强、≥0.35 中性，其余偏弱；下面的「×0.60 倍」就是这个比值，历史不足 5 天时显示「未校准」；再后面的分位是当日净额在最近 252 个交易日中的位置，样本不足 60 日不给。',
   'hint.flowRate': '流入率(%) = 当日份额变动 ÷ 上一交易日份额 × 100%。正值为净申购、负值为净赎回；分母是上一交易日该 ETF 的份额，不是规模。',
-  'hint.close': '二级市场收盘价（交易所收盘价），不是基金单位净值。净申赎金额和规模都按它估算，与基金真实净值会有折溢价偏差。',
+  'hint.close': '二级市场收盘价（交易所收盘价），不是基金单位净值。单只规模与结论中的池规模始终按收盘价计算；只有净申赎金额采用页头标示的估算口径。',
   'hint.breadth': '今天净申购的只数 ÷ 今天有数据的只数（共 20 只）。下面的「流入 5 · 流出 15」是只数，不是金额占比。',
   'hint.persistence': '从最新交易日往前数，连续净申购（或连续净赎回）的交易日数，遇到反向即停；最多回看最近 120 个交易日。',
   'hint.divergence': '把每个指数组的「指数当日涨跌」与「该组当日资金方向」放在一起看：指数跌但净申购、或指数涨但净赎回，就算一次背离。各组比的是自己跟踪的指数，不统一用沪深300。「有」= 至少一组背离，下面给出第一个背离组和总组数。',
-  'hint.summary': '当日 = 最近一个已披露份额的交易日；20 个交易日累计 = 这 20 天每日净额的加总，括号里是它的日均（累计 ÷ 20）；合计规模 = 这 20 只 ETF 当日份额 × 收盘价加总，用它做分母，池子变大时金额才可比；分位 = 该累计值在最近 252 个交易日同口径数值中的位置，越高越偏流入——20 日累计要凑满 20 天才能算，可比样本必然少于 252 个交易日，句中给出的样本数就是真实参与比较的天数；表中的其它分位同此口径，样本数随值显示。',
+  'hint.summary': '当日 = 最近一个已披露份额的交易日；20 个交易日累计 = 这 20 天每日净额的加总，括号里是它的日均（累计 ÷ 实际参与累计的交易日数，最多 20 天）；合计规模 = 这 20 只 ETF 当日份额 × 当日收盘价加总，始终固定收盘价口径，用它做分母，池子变大时金额才可比；分位 = 该累计值在最近 252 个交易日同口径数值中的位置，越高越偏流入——20 日累计要凑满 20 天才能算，可比样本必然少于 252 个交易日，句中给出的样本数就是真实参与比较的天数；表中的其它分位同此口径，样本数随值显示。',
   'hint.amount': '成交额来自最新行情快照（万元换算为亿元）。本页没有历史成交额数据，只在快照交易日与份额日期一致时显示，否则为「—」。',
   'hint.holder': '汇金 2025 年报披露的持有份额，以及它占当日总份额的比例。分子固定在年报、不随日频份额重算；当日总份额低于年报持仓时停止计算，直接写「必然已减持」。',
   'card.direction': '方向',
@@ -124,12 +135,19 @@ const zh = {
   'unit.sharesYi': '亿份',
   'chart.week': '按周聚合',
   'chart.empty': '区间内没有可绘制的数据',
+  'chart.keyboard': '每日与累计净申赎，使用左右方向键查看交易日',
   'tip.net': '净申赎',
   'tip.cum': '区间累计',
   'tip.week': '周合计',
-  'table.groups': '分指数',
-  'table.etfs': '单只明细',
+  'table.groups': '集中在哪些指数',
+  'table.etfs': 'ETF 明细',
   'table.empty': '暂无数据',
+  'table.filter': '{index} · {n}/{total} 只',
+  'table.clearFilter': '清除筛选',
+  'table.filterAction': '筛选该指数 ETF',
+  'table.trend': '趋势与对比',
+  'quality.title': '数据质量',
+  close: '关闭',
   'col.index': '指数',
   'col.net': '组净额(亿元)',
   'col.buy': '买入',
@@ -212,14 +230,14 @@ const zh = {
   'gaps.reason.no_snapshot': '交易所当日无快照',
   'gaps.reason.not_in_snapshot': '不在当日快照内',
   'gaps.reason.fetch_failed': '取数失败',
-  'empty.title': '尚未同步',
-  'empty.body': '还没有官方份额数据，先执行一次同步。',
+  'empty.title': '尚未更新数据',
+  'empty.body': '还没有官方份额数据，先手动更新一次。',
   'error.title': '读取失败',
   'error.hint': '取不到数据时不会用 0 冒充；上一次成功的结果会保留到下次成功。',
-  'error.lastSync': '上次成功同步',
+  'error.lastSync': '上次成功更新',
   'error.invalid_query': '请求参数不被接受',
   'error.not_found': '池内没有该标的',
-  'error.sync_running': '同步正在进行，请稍后再试',
+  'error.sync_running': '数据更新正在进行，请稍后再试',
   'error.store_unavailable': '本地数据读取失败',
   'error.upstream_unavailable': '数据源暂时不可用',
   'error.internal': '服务内部错误',
@@ -250,11 +268,17 @@ const en = {
   'range.1y': 'Last year',
   refresh: 'Refresh',
   refreshing: 'Refreshing…',
-  sync: 'Sync data',
-  syncing: 'Syncing…',
-  'sync.running': 'Sync started; the page refreshes once the history finishes loading.',
+  sync: 'Update data manually',
+  syncing: 'Updating…',
+  'sync.running': 'Update started; the page refreshes once the history finishes loading.',
   'sync.fresh': 'Data is already up to date.',
-  'sync.failed': 'Sync failed',
+  'sync.failed': 'Update failed',
+  'sync.last': 'Last updated {time}',
+  'sync.manual': 'Shares are disclosed T+1; update manually when needed',
+  'sync.stale': 'Data may be stale — update manually',
+  'sync.working': 'Updating; the page refreshes when done',
+  'sync.viewQuality': 'View data status',
+  'sync.sourceIssue': 'The share data source may not have updated',
   retry: 'Retry',
   loading: 'Loading…',
   'progress.label': 'History load',
@@ -283,14 +307,15 @@ const en = {
   'state.quote': 'Turnover snapshot {date}',
   'state.marketSH': 'SSE',
   'state.marketSZ': 'SZSE',
-  'hint.direction': 'Daily net = the sum over 20 ETFs of (today shares − previous-session shares) × today unadjusted close: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
+  'hint.direction.close': 'Daily net = the sum over 20 ETFs of (today shares − previous-session shares) × today unadjusted close: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
+  'hint.direction.nav': 'Daily net = the sum over 20 ETFs of (today shares − previous-session shares) × today fund unit NAV: positive = net subscription, negative = net redemption. Amounts are estimates covering all investors.',
   'hint.strength': '|today net| ÷ the mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, otherwise weak; the "×0.60" line is that ratio (fewer than 5 sessions reads "uncalibrated"), and the percentile after it places today’s net among the past 252 sessions (no percentile below 60 sessions).',
-  'hint.close': 'Secondary-market closing price (exchange close), not the fund NAV. Net creation/redemption amounts and scale are estimated with it, so they differ from the fund NAV by any premium or discount.',
+  'hint.close': 'Secondary-market closing price (exchange close), not the fund NAV. Per-ETF scale and the pool scale in the summary always use closing prices; only net creation/redemption amounts use the estimate basis named in the header.',
   'hint.flowRate': 'Flow rate (%) = today share change ÷ previous-session shares × 100. Positive = net subscription, negative = net redemption; the denominator is the ETF share count, not its scale.',
   'hint.breadth': 'ETFs with net subscription today ÷ ETFs that disclosed today (20 in total). The "In 5 · Out 15" line counts ETFs, not money share.',
   'hint.persistence': 'Sessions of the same direction (net subscription or net redemption) counted back from the latest session, stopping at the first reversal; at most the last 120 sessions.',
   'hint.divergence': 'For each index group, compare its own index move today with the group\'s money direction today: index down but net subscription, or index up but net redemption, counts as one divergence. Each group is measured against its own tracked index, not a shared 沪深300. “Yes” means at least one group diverges; the line names the first group and the total count.',
-  'hint.summary': 'Day = the latest session with disclosed shares. The 20-session total adds up each day’s net flow; the parenthetical is its daily average (total ÷ 20). Combined size = the 20 ETFs’ shares × close that day, used as the denominator so amounts stay comparable as the pool grows. The percentile places that total among the same measure over the past 252 sessions (higher = more inflow); a 20-session total needs 20 sessions of lead-in, so the comparable sample is always smaller than 252 and the number in the sentence is the real sample; every other percentile on this page uses the same window with its own sample size shown.',
+  'hint.summary': 'Day = the latest session with disclosed shares. The 20-session total adds up each day’s net flow; the parenthetical is its daily average (total ÷ actual sessions in the total, up to 20). Combined size = the 20 ETFs’ shares × that day’s close, always on the closing-price basis, used as the denominator so amounts stay comparable as the pool grows. The percentile places that total among the same measure over the past 252 sessions (higher = more inflow); a 20-session total needs 20 sessions of lead-in, so the comparable sample is always smaller than 252 and the number in the sentence is the real sample; every other percentile on this page uses the same window with its own sample size shown.',
   'hint.amount': 'Turnover comes from the latest quote snapshot (10k CNY → 100M CNY). There is no historical turnover series, so it is only shown when the snapshot session equals the share date; otherwise “—”.',
   'hint.holder': 'Huijin\'s shares from the 2025 annual report and their share of today\'s total. The numerator is frozen at the report, so daily share changes cannot inflate it; once today\'s total falls below it the ratio stops and the page says the position must have been reduced.',
   'card.direction': 'Direction',
@@ -325,12 +350,19 @@ const en = {
   'unit.sharesYi': '100M shares',
   'chart.week': 'Aggregated weekly',
   'chart.empty': 'Nothing to plot in this range',
+  'chart.keyboard': 'Daily and cumulative net flow; use Left and Right Arrow to inspect sessions',
   'tip.net': 'Net flow',
   'tip.cum': 'Cumulative',
   'tip.week': 'Weekly total',
-  'table.groups': 'By index',
-  'table.etfs': 'By ETF',
+  'table.groups': 'Where flows are concentrated',
+  'table.etfs': 'ETF details',
   'table.empty': 'No rows',
+  'table.filter': '{index} · {n}/{total} ETFs',
+  'table.clearFilter': 'Clear filter',
+  'table.filterAction': 'Filter ETFs in this index',
+  'table.trend': 'Trends and comparison',
+  'quality.title': 'Data quality',
+  close: 'Close',
   'col.index': 'Index',
   'col.net': 'Net (CNY 100M)',
   'col.buy': 'Buy',
@@ -456,11 +488,13 @@ const CSS = `
 .cnt-progresstrack { position: relative; flex: 0 1 220px; height: 4px; border-radius: 2px; background: var(--dsw-alias-bg-module-platform); overflow: hidden; }
 .cnt-progressfill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; background: var(--dsw-alias-state-business-primary); transition: width .3s ease; }
 .cnt-progresstext { flex: none; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
-.cnt-headactions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; }
-.cnt-tabs { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; padding: 2px; border-radius: 10px; background: var(--dsw-alias-bg-module-platform); }
-.cnt-tab { height: 30px; padding: 0 12px; border: none; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 20px; white-space: nowrap; cursor: pointer; }
-.cnt-tab:hover { color: var(--dsw-alias-label-primary); }
-.cnt-tab[aria-selected="true"] { background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-base)); color: var(--dsw-alias-label-primary); font-weight: 600; }
+.cnt-headactions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; }
+.cnt-sync { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: none; }
+.cnt-syncmeta { max-width: 320px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); text-align: right; font-variant-numeric: tabular-nums; }
+.cnt-syncmeta[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary); }
+.cnt-syncmeta[data-tone="busy"] { color: var(--dsw-alias-state-business-primary); }
+.cnt-rangecontrol { flex: none; margin-left: auto; }
+.cnt-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .cnt-weektag { padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; font-weight: 400; }
 .cnt-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12.5px; line-height: 20px; font-weight: 500; cursor: pointer; }
 .cnt-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
@@ -470,25 +504,27 @@ const CSS = `
 .cnt-page button:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 .cnt-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
 .cnt-banner[data-tone="error"] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); color: var(--dsw-alias-state-error-primary); }
+.cnt-banner[data-tone="warn"] { border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 30%, transparent); color: var(--dsw-alias-state-warn-primary); }
 .cnt-bannertext { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cnt-bannercode { flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--dsw-alias-label-tertiary); }
-.cnt-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.cnt-snapshot { display: grid; grid-template-columns: minmax(300px, 1.15fr) minmax(0, 2fr); gap: 12px; align-items: stretch; }
+.cnt-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .cnt-card { display: flex; flex-direction: column; min-width: 0; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
 .cnt-statcard { gap: 4px; padding: 12px 14px; }
 .cnt-cardlabel { display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); }
 .cnt-statcard { position: relative; }
 .cnt-hint { position: relative; display: inline-flex; vertical-align: middle; }
-.cnt-hintbtn { width: 14px; height: 14px; padding: 0; border: .5px solid var(--dsw-alias-border-l3); border-radius: 50%; background: transparent; color: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10px; line-height: 12px; font-weight: 600; cursor: help; }
+.cnt-hintbtn { position: relative; width: 14px; height: 14px; padding: 0; border: .5px solid var(--dsw-alias-border-l3); border-radius: 50%; background: transparent; color: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10px; line-height: 12px; font-weight: 600; cursor: help; }
+.cnt-hintbtn::after { content: ''; position: absolute; inset: -5px; }
 .cnt-hintbtn:hover { border-color: var(--dsw-alias-label-secondary); color: var(--dsw-alias-label-primary); }
 .cnt-hintbody { position: absolute; z-index: 3; top: calc(100% + 6px); left: 0; width: max-content; max-width: min(300px, 70vw); padding: 8px 10px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-weight: 400; letter-spacing: 0; white-space: normal; opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
-.cnt-hint:hover .cnt-hintbody, .cnt-hint:focus-within .cnt-hintbody { opacity: 1; visibility: visible; }
+.cnt-hint[data-open="true"] .cnt-hintbody { opacity: 1; visibility: visible; }
 .cnt-statcard .cnt-hint, .cnt-table th .cnt-hint { position: static; }
 .cnt-statcard .cnt-hintbody { left: 8px; right: 8px; width: auto; max-width: none; }
 .cnt-table th .cnt-hint { margin-right: 4px; }
 .cnt-table th .cnt-hintbody { left: auto; right: 0; width: max-content; max-width: 240px; text-align: left; }
 .cnt-summary .cnt-hintbody { left: auto; right: 0; width: max-content; max-width: min(460px, 60vw); }
 .cnt-cardvalue { font-size: 19px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.cnt-cardsub { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cnt-cardsub { min-height: 36px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
 .cnt-up { color: var(--cnt-up); }
 .cnt-down { color: var(--cnt-down); }
 .cnt-flat { color: var(--cnt-flat); }
@@ -500,6 +536,12 @@ const CSS = `
 .cnt-chartempty { padding: 30px 12px; text-align: center; font-size: 12.5px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cnt-chartsvg { display: block; width: 100%; height: auto; }
 .cnt-chartwrap { position: relative; }
+.cnt-chartwrap:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; border-radius: 8px; }
+.cnt-chartscroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.cnt-chartselection { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; min-height: 22px; padding: 0 2px 8px; font-size: 11.5px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.cnt-selectiondate { color: var(--dsw-alias-label-primary); font-weight: 600; }
+.cnt-selectionitem { display: inline-flex; gap: 5px; white-space: nowrap; }
+.cnt-sectiontitle { margin: 0; padding: 0 2px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
 .cnt-flowplot { display: flex; flex-direction: column; }
 .cnt-flowplot + .cnt-flowplot { margin-top: 10px; }
 .cnt-subhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 2px 2px; }
@@ -540,9 +582,12 @@ const CSS = `
 .cnt-swatch-index { background: var(--dsw-alias-state-warn-primary); }
 .cnt-swatch-up { width: 8px; height: 8px; border-radius: 2px; background: var(--cnt-up); }
 .cnt-swatch-down { width: 8px; height: 8px; border-radius: 2px; background: var(--cnt-down); }
-.cnt-scroll { overflow-x: auto; }
-.cnt-table { width: 100%; min-width: 840px; border-collapse: collapse; font-size: 12.5px; }
+.cnt-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+.cnt-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cnt-table-groups { min-width: 840px; }
 .cnt-table-wide { min-width: 1000px; }
+.cnt-table-wide th:first-child, .cnt-table-wide td:first-child, .cnt-matrix th:first-child, .cnt-matrix td:first-child { position: sticky; left: 0; z-index: 1; background: var(--cnt-card); }
+.cnt-table-wide th:first-child, .cnt-matrix th:first-child { z-index: 2; }
 .cnt-table th { position: relative; padding: 9px 10px; font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary); text-align: right; white-space: nowrap; border-bottom: .5px solid var(--dsw-alias-border-l2); }
 .cnt-table td { padding: 9px 10px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; border-bottom: .5px solid var(--dsw-alias-border-l2); }
 .cnt-table th:first-child, .cnt-table td:first-child, .cnt-table .cnt-thleft { text-align: left; }
@@ -551,8 +596,13 @@ const CSS = `
 .cnt-sortbtn:hover { color: var(--dsw-alias-label-primary); }
 .cnt-sortmark { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; color: var(--dsw-alias-state-business-primary); }
 .cnt-thleft .cnt-sortmark { position: static; margin-left: 3px; transform: none; }
-.cnt-etfrow { cursor: pointer; }
-.cnt-etfrow:hover td { background: var(--dsw-alias-interactive-bg-hover); }
+.cnt-etfrow, .cnt-grouprow { cursor: pointer; }
+.cnt-etfrow:hover td, .cnt-grouprow:hover td { background: var(--dsw-alias-interactive-bg-hover); }
+.cnt-grouprow[data-selected="true"] td { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent); }
+.cnt-groupfilter { padding: 2px 0; border: none; border-radius: 4px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; }
+.cnt-groupfilter[aria-pressed="true"] { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
+.cnt-filterstatus { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; color: var(--dsw-alias-state-business-primary); font-size: 11.5px; line-height: 18px; }
+.cnt-filterclear { padding: 2px 5px; border: none; border-radius: 5px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
 .cnt-etfrow[data-gap="true"] td { color: var(--dsw-alias-label-secondary); }
 .cnt-etfcode { padding: 0; border: none; background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12.5px; line-height: 18px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .cnt-cellwrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
@@ -562,14 +612,14 @@ const CSS = `
 .cnt-emptytitle { font-size: 14px; line-height: 20px; font-weight: 600; }
 .cnt-emptybody { max-width: 420px; font-size: 12.5px; line-height: 19px; color: var(--dsw-alias-label-tertiary); }
 .cnt-skeleton { display: flex; flex-direction: column; gap: 12px; }
-.cnt-skeletoncards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.cnt-skeletoncards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .cnt-skeletoncard { height: 74px; border-radius: 14px; background: var(--dsw-alias-bg-skeleton); opacity: .5; }
 .cnt-skeletonblock { height: 260px; border-radius: 14px; background: var(--dsw-alias-bg-skeleton); opacity: .5; }
 .cnt-skeletonblock-sm { height: 180px; border-radius: 14px; background: var(--dsw-alias-bg-skeleton); opacity: .5; }
 .cnt-detail { display: flex; flex-direction: column; gap: 16px; }
 .cnt-overview { display: flex; flex-direction: column; gap: 16px; }
 .cnt-detailhead { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.cnt-back { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px 0 6px; border: none; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 20px; cursor: pointer; }
+.cnt-back { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px 0 6px; border: none; border-radius: 10px; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12.5px; line-height: 20px; cursor: pointer; }
 .cnt-back:hover { background: var(--dsw-alias-interactive-bg-hover-accent); color: var(--dsw-alias-label-primary); }
 .cnt-detailtitle { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; font-size: 18px; line-height: 24px; font-weight: 650; }
 .cnt-detailcode { font-size: 12.5px; font-weight: 500; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
@@ -580,27 +630,48 @@ const CSS = `
 .cnt-bignumvalue { font-size: 18px; line-height: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .cnt-titlerow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .cnt-basis { position: relative; display: inline-flex; }
-.cnt-basisbtn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: .5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent); color: var(--dsw-alias-state-business-primary); font-family: inherit; font-size: 12px; line-height: 18px; font-weight: 500; cursor: help; }
+.cnt-basisbtn { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border: .5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent); color: var(--dsw-alias-state-business-primary); font-family: inherit; font-size: 12.5px; line-height: 20px; font-weight: 500; cursor: help; }
 .cnt-basisbtn:hover { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent); }
 .cnt-basiscircle { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border: .5px solid currentColor; border-radius: 50%; font-size: 9px; line-height: 1; }
-.cnt-basispanel { position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; width: max-content; max-width: 520px; padding: 10px 12px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-3, var(--cnt-card)); opacity: 0; visibility: hidden; transition: opacity .12s ease; pointer-events: none; }
-.cnt-basis:hover .cnt-basispanel, .cnt-basis:focus-within .cnt-basispanel { opacity: 1; visibility: visible; }
-.cnt-basissummary { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
-.cnt-basissection { margin-top: 8px; }
-.cnt-basistitle { font-size: 11.5px; line-height: 17px; font-weight: 600; color: var(--dsw-alias-label-primary); }
-.cnt-basisbody { margin-top: 2px; font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); }
-.cnt-summary { display: flex; align-items: flex-start; gap: 8px; padding: 12px 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
-.cnt-summarytext { flex: 1; min-width: 0; font-size: 13.5px; line-height: 21px; color: var(--dsw-alias-label-primary); }
+.cnt-basispanel { width: 100%; max-width: 560px; color: var(--dsw-alias-label-primary); }
+.cnt-basissummary { font-size: 12.5px; line-height: 19px; color: var(--dsw-alias-label-secondary); }
+.cnt-basissection { margin-top: 12px; }
+.cnt-basistitle { font-size: 12px; line-height: 18px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.cnt-basisbody { margin-top: 3px; font-size: 12px; line-height: 19px; color: var(--dsw-alias-label-secondary); }
+.cnt-summary { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-width: 0; padding: 14px 16px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--cnt-card); }
+.cnt-summary[data-tone="up"] { border-color: color-mix(in srgb, var(--cnt-up) 35%, var(--dsw-alias-border-l1)); }
+.cnt-summary[data-tone="down"] { border-color: color-mix(in srgb, var(--cnt-down) 35%, var(--dsw-alias-border-l1)); }
+.cnt-summaryhead { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
+.cnt-summaryvalue { font-size: 24px; line-height: 32px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cnt-summaryfacts { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.cnt-summarytext { min-width: 0; }
 .cnt-datastatus { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 7px 12px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 55%, transparent); font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .cnt-datastatusitem { white-space: nowrap; }
 .cnt-cellnote { margin-top: 1px; font-size: 10.5px; line-height: 15px; color: var(--dsw-alias-label-tertiary); }
 .cnt-broken { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--cnt-up)) 16%, transparent); color: var(--dsw-alias-state-warning-primary, var(--cnt-up)); font-size: 10.5px; line-height: 14px; white-space: nowrap; }
 .cnt-cardbodynote { padding: 0 14px 12px; font-size: 11.5px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .cnt-anchor { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 14px 12px; }
+.cnt-matrix { min-width: max-content; }
 .cnt-matrix th, .cnt-matrix td { font-size: 11px; white-space: nowrap; }
 .cnt-matrix th { font-weight: 500; }
-@media (max-width: 1040px) { .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 720px) { .cnt-inner { padding: 20px 16px 28px; } .cnt-head { flex-direction: column; } .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cnt-bignums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cnt-quality { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 16px; }
+@media (max-width: 1120px) { .cnt-snapshot { grid-template-columns: 1fr; } }
+@media (max-width: 1040px) { .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .cnt-inner { padding: 20px 16px 28px; }
+  .cnt-head { flex-direction: column; }
+  .cnt-sync { width: 100%; align-items: flex-start; }
+  .cnt-headactions { justify-content: flex-start; }
+  .cnt-syncmeta { max-width: 100%; text-align: left; }
+  .cnt-cards, .cnt-skeletoncards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cnt-bignums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cnt-flowwrap, .cnt-detailchartwrap { min-width: 720px; }
+  .cnt-flowwrap .cnt-axis, .cnt-detailchartwrap .cnt-axis { font-size: 16px; }
+  .cnt-flowwrap .cnt-axisunit, .cnt-detailchartwrap .cnt-axisunit { font-size: 15px; }
+  .cnt-summaryvalue { font-size: 22px; line-height: 30px; }
+  .cnt-cardnote { white-space: normal; overflow: visible; text-overflow: clip; }
+}
+@media (max-width: 380px) { .cnt-summaryvalue { font-size: 20px; line-height: 28px; } .cnt-cardvalue { font-size: 17px; } }
 `
 
 const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -925,38 +996,73 @@ function sortGroups(groups, sort) {
   })
 }
 
-const RANGE_IDS = RANGE_OPTIONS.map((option) => option.id)
-
-/** Range lives on the charts it re-scales: segmented tabs in the net-flow card head. */
-function RangeTabs({ range, onChange, t }) {
-  const move = (step) => {
-    const next = RANGE_IDS[(RANGE_IDS.indexOf(range) + step + RANGE_IDS.length) % RANGE_IDS.length]
-    if (next !== undefined && next !== range) onChange(next)
-  }
-  const onKeyDown = (event) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    move(event.key === 'ArrowRight' ? 1 : -1)
-  }
-  return h('div', { className: 'cnt-tabs', role: 'tablist', 'aria-label': t('range.label'), onKeyDown },
-    RANGE_OPTIONS.map((option) => {
-      const selected = range === option.id
-      return h('button', {
-        key: option.id,
-        type: 'button',
-        role: 'tab',
-        className: 'cnt-tab',
-        'aria-selected': selected ? 'true' : 'false',
-        tabIndex: selected ? 0 : -1,
-        onClick: () => onChange(option.id),
-      }, t(option.labelKey))
-    }))
+function sortEtfs(etfs, sort) {
+  if (sort.key === null) return etfs
+  return etfs.map((etf, order) => ({ etf, order })).sort((left, right) => {
+    const a = isFiniteNumber(left.etf[sort.key]) ? left.etf[sort.key] : null
+    const b = isFiniteNumber(right.etf[sort.key]) ? right.etf[sort.key] : null
+    if (a === null && b === null) return left.order - right.order
+    if (a === null) return 1
+    if (b === null) return -1
+    return (a - b) * sort.dir || left.order - right.order
+  }).map((entry) => entry.etf)
 }
 
+const EMPTY_ETF_VIEW = { index: 'all', sort: { key: null, dir: 0 } }
+
+/** Range lives on the charts it re-scales and uses the host's keyboard-complete control. */
+function RangeTabs({ id, range, onChange, t }) {
+  return h('div', { className: 'cnt-rangecontrol' }, h(SegmentedControl, {
+    id,
+    value: range,
+    options: RANGE_OPTIONS.map((option) => ({ value: option.id, label: t(option.labelKey) })),
+    label: t('range.label'),
+    onChange,
+  }))
+}
+
+let hintSerial = 0
+
 function Hint({ label, hint }) {
-  return h('span', { className: 'cnt-hint' },
-    h('button', { type: 'button', className: 'cnt-hintbtn', 'aria-label': `${label}：${hint}` }, '?'),
-    h('span', { className: 'cnt-hintbody', 'aria-hidden': 'true' }, hint))
+  const [open, setOpen] = useState(false)
+  const idRef = useRef(null)
+  const rootRef = useRef(null)
+  if (idRef.current === null) {
+    hintSerial += 1
+    idRef.current = `cnt-hint-${hintSerial}`
+  }
+  const close = () => setOpen(false)
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined
+    const onPointerDown = (event) => {
+      if (rootRef.current?.contains(event.target) !== true) close()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [open])
+  return h('span', {
+    ref: rootRef,
+    className: 'cnt-hint',
+    'data-open': open ? 'true' : 'false',
+    onBlur: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) close()
+    },
+    onKeyDown: (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      close()
+      event.currentTarget.querySelector('button')?.focus()
+    },
+  },
+  h('button', {
+    type: 'button',
+    className: 'cnt-hintbtn',
+    'aria-label': `${label}：${hint}`,
+    'aria-expanded': open ? 'true' : 'false',
+    'aria-controls': idRef.current,
+    onClick: () => setOpen((current) => !current),
+  }, '?'),
+  h('span', { id: idRef.current, className: 'cnt-hintbody', 'aria-hidden': 'true' }, hint))
 }
 
 function StatCard({ label, value, sub, tone, hint }) {
@@ -969,8 +1075,6 @@ function StatCard({ label, value, sub, tone, hint }) {
 }
 
 function DirectionCards({ direction, t }) {
-  const net = isFiniteNumber(direction?.net) ? direction.net : null
-  const directionLabel = net === null ? NONE : net > 0 ? t('dir.inflow') : net < 0 ? t('dir.outflow') : t('dir.flat')
   const strength = direction?.strength ?? null
   const multiple = isFiniteNumber(strength?.ratio) ? fill(t('strength.multiple'), { ratio: FIXED2.format(strength.ratio) }) : NONE
   // 强度卡的副行补当日力度分位（§3.3）：倍数与分位同屏，样本数一起给。
@@ -987,7 +1091,6 @@ function DirectionCards({ direction, t }) {
   const persistenceSub = sign > 0 ? t('dir.inflow') : sign < 0 ? t('dir.outflow') : NONE
   const divergence = divergenceText(t, direction?.divergence)
   return h('div', { className: 'cnt-cards' },
-    h(StatCard, { label: t('card.direction'), value: directionLabel, sub: `${yiText(net)} ${t('unit.yi')}`, tone: toneOf(net), hint: t('hint.direction') }),
     h(StatCard, { label: t('card.strength'), value: strengthText(t, strength), sub: strengthSub, hint: t('hint.strength') }),
     h(StatCard, { label: t('card.breadth'), value: breadthLabel, sub: breadthSub, hint: t('hint.breadth') }),
     h(StatCard, { label: t('card.persistence'), value: persistenceLabel, sub: persistenceSub, hint: t('hint.persistence') }),
@@ -1011,9 +1114,14 @@ function SummaryLine({ data, t }) {
   const rank = direction.percentile?.cum20 ?? null
   if (rank !== null && isFiniteNumber(rank.pct)) parts.push(fill(t('summary.rank'), { pct: percentileText(rank.pct), n: rank.n }))
   else if (rank !== null && isFiniteNumber(rank.n)) parts.push(fill(t('summary.rankNa'), { n: rank.n }))
-  return h('section', { className: 'cnt-summary' },
-    h('div', { className: 'cnt-summarytext' }, `${parts.join(t('summary.join'))}${t('summary.end')}`),
-    h(Hint, { label: t('summary.label'), hint: t('hint.summary') }))
+  const basis = data?.basis === 'nav' ? 'nav' : 'close'
+  const hint = `${t(`hint.direction.${basis}`)} ${t('hint.summary')}`
+  return h('section', { className: 'cnt-summary', 'data-tone': direction.net > 0 ? 'up' : direction.net < 0 ? 'down' : 'flat' },
+    h('div', { className: 'cnt-summaryhead' },
+      h('span', null, t('summary.label')),
+      h(Hint, { label: t('summary.label'), hint })),
+    h('div', { className: `cnt-summaryvalue ${toneOf(direction.net)}` }, parts[0]),
+    h('div', { className: 'cnt-summaryfacts' }, parts.slice(1).map((part, index) => h('div', { key: index, className: 'cnt-summarytext' }, part))))
 }
 
 /** 数据状态条：同步时间、缺口、修订、份额自检、成交额快照日；异常说的是「源可能没更新」。 */
@@ -1139,6 +1247,7 @@ function NetBarsChart({ chart, hovered, onHover, t }) {
       width: band.toFixed(2),
       height: plotHeight.toFixed(2),
       onMouseMove: (event) => onHover(index, event),
+      onClick: (event) => onHover(index, event, true),
     }))))
 }
 
@@ -1210,34 +1319,87 @@ function CumLineChart({ chart, hovered, onHover, t }) {
       width: band.toFixed(2),
       height: plotHeight.toFixed(2),
       onMouseMove: (event) => onHover(index, event),
+      onClick: (event) => onHover(index, event, true),
     }))))
 }
 
 /** Both plots share one hovered session: a bar, a crosshair and a tooltip read the same day. */
+function ChartSelection({ chart, index, t }) {
+  const safeIndex = index >= 0 && index < chart.labels.length ? index : chart.labels.length - 1
+  if (safeIndex < 0) return null
+  const net = chart.net[safeIndex]
+  const cum = chart.cum === null ? null : chart.cum[safeIndex]
+  return h('div', { className: 'cnt-chartselection', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
+    h('span', { className: 'cnt-selectiondate' }, dateText(chart.labels[safeIndex])),
+    h('span', { className: 'cnt-selectionitem' }, `${t('tip.net')} `, h('span', { className: toneOf(net) }, `${yiText(net)} ${t('unit.yi')}`)),
+    cum === null ? null : h('span', { className: 'cnt-selectionitem' }, `${t('tip.cum')} `, h('span', { className: toneOf(cum) }, `${yiText(cum)} ${t('unit.yi')}`)))
+}
+
+function scrollChartIndexIntoView(node, index, count) {
+  if (node === null || count <= 0 || !(node.scrollWidth > node.clientWidth)) return
+  const contentWidth = node.scrollWidth
+  const viewportWidth = node.clientWidth
+  const left = (BAR_VIEW.left / BAR_VIEW.width) * contentWidth
+  const plotWidth = ((BAR_VIEW.width - BAR_VIEW.left - BAR_VIEW.right) / BAR_VIEW.width) * contentWidth
+  const center = left + ((index + 0.5) * plotWidth) / count
+  const target = Math.max(0, Math.min(contentWidth - viewportWidth, center - viewportWidth / 2))
+  if (typeof node.scrollTo === 'function') node.scrollTo({ left: target, behavior: 'auto' })
+  else node.scrollLeft = target
+}
+
 function FlowCharts({ chart, t }) {
   const [tip, setTip] = useState(null)
+  const [selected, setSelected] = useState(chart.labels.length - 1)
   const wrapRef = useRef(null)
-  // A new range rebuilds the point list, so any held index must go before it points at another day.
-  useEffect(() => { setTip(null) }, [chart])
-  const track = (index, event) => {
+  const scrollRef = useRef(null)
+  useEffect(() => {
+    setTip(null)
+    setSelected(chart.labels.length - 1)
+  }, [chart])
+  useEffect(() => {
+    scrollChartIndexIntoView(scrollRef.current, selected, chart.labels.length)
+  }, [selected, chart])
+  const track = (index, event, pin = false) => {
+    if (pin) setSelected(index)
     const node = wrapRef.current
     if (node === null || typeof node.getBoundingClientRect !== 'function') return
     const box = node.getBoundingClientRect()
     if (!(box.width > 0) || !(box.height > 0)) return
     const x = event.clientX - box.left
     const y = event.clientY - box.top
-    // Sub-2px moves keep the same object, so React bails out instead of re-rendering 250 bands.
     setTip((current) => (
       current !== null && current.index === index && Math.abs(current.x - x) < 2 && Math.abs(current.y - y) < 2
         ? current
         : { index, x, y, width: box.width, height: box.height }
     ))
   }
-  const hovered = tip === null ? null : tip.index
-  return h('div', { className: 'cnt-chartwrap cnt-flowwrap', ref: wrapRef, onMouseLeave: () => setTip(null) },
-    h(NetBarsChart, { chart, hovered, onHover: track, t }),
-    h(CumLineChart, { chart, hovered, onHover: track, t }),
-    tip === null ? null : h(NetTooltip, { tip, chart, t }))
+  const hovered = tip === null ? selected : tip.index
+  const onKeyDown = (event) => {
+    let next = null
+    if (event.key === 'ArrowLeft') next = Math.max(0, selected - 1)
+    if (event.key === 'ArrowRight') next = Math.min(chart.labels.length - 1, selected + 1)
+    if (event.key === 'Home') next = 0
+    if (event.key === 'End') next = chart.labels.length - 1
+    if (next === null) return
+    event.preventDefault()
+    setTip(null)
+    setSelected(next)
+  }
+  return h('div', { className: 'cnt-flowcharts' },
+    h(ChartSelection, { chart, index: selected, t }),
+    h('div', { className: 'cnt-chartscroll', ref: scrollRef },
+      h('div', {
+        className: 'cnt-chartwrap cnt-flowwrap',
+        ref: wrapRef,
+        tabIndex: 0,
+        role: 'group',
+        'aria-label': t('chart.keyboard'),
+        onKeyDown,
+        onMouseLeave: () => setTip(null),
+      },
+      h(NetBarsChart, { chart, hovered, onHover: track, t }),
+      h(CumLineChart, { chart, hovered, onHover: track, t }),
+      tip === null ? null : h(NetTooltip, { tip, chart, t }))))
 }
 
 function DetailChart({ model, t }) {
@@ -1287,12 +1449,13 @@ function DetailChart({ model, t }) {
   }))
 }
 
-function SortHeader({ column, sort, onSort, t }) {
+function SortHeader({ column, sort, onSort, t, prefix }) {
   const active = sort.key === column.key
   const ascending = active && sort.dir > 0
   const ariaSort = active ? (ascending ? 'ascending' : 'descending') : 'none'
   const hint = active ? (ascending ? t('sort.asc') : t('sort.desc')) : t('sort.none')
   return h('th', { scope: 'col', className: column.left === true ? 'cnt-thleft' : undefined, 'aria-sort': ariaSort },
+    prefix ?? null,
     h('button', {
       type: 'button',
       className: 'cnt-sortbtn',
@@ -1310,7 +1473,7 @@ function groupPercentileNote(percentile, t) {
   return h('div', { className: 'cnt-cellnote' }, fill(t('card.percentileNote'), { pct: percentileText(entry.pct), n: entry.n }))
 }
 
-function GroupTable({ groups, t }) {
+function GroupTable({ groups, selectedIndex, onSelectIndex, t }) {
   const [sort, setSort] = useState({ key: null, dir: 0 })
   const rows = useMemo(() => sortGroups(groups, sort), [groups, sort])
   const onSort = (key) => {
@@ -1319,29 +1482,46 @@ function GroupTable({ groups, t }) {
       return { key, dir: key === 'index' ? 1 : -1 }
     })
   }
-  return h('section', { className: 'cnt-card' },
+  return h('section', { className: 'cnt-card cnt-groupcard' },
     h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
       h('span', { className: 'cnt-cardtitle' }, t('table.groups'))),
     h('div', { className: 'cnt-scroll' },
-      h('table', { className: 'cnt-table' },
+      h('table', { className: 'cnt-table cnt-table-groups' },
         h('thead', null,
           h('tr', null, GROUP_COLUMNS.map((column) => h(SortHeader, { key: column.key, column, sort, onSort, t })))),
         h('tbody', null,
           rows.length === 0
             ? h('tr', null, h('td', { colSpan: GROUP_COLUMNS.length }, t('table.empty')))
-            : rows.map((group) => h('tr', { key: String(group.index ?? '') },
-              h('td', null, group.index ?? NONE),
+            : rows.map((group) => {
+              const index = String(group.index ?? NONE)
+              const selected = selectedIndex === index
+              return h('tr', {
+                key: index,
+                className: 'cnt-grouprow',
+                'data-selected': selected ? 'true' : undefined,
+                onClick: () => onSelectIndex(index),
+              },
+              h('td', null, h('button', {
+                type: 'button',
+                className: 'cnt-groupfilter',
+                'aria-pressed': selected ? 'true' : 'false',
+                'aria-label': `${index}：${t('table.filterAction')}`,
+                onClick: (event) => {
+                  event.stopPropagation()
+                  onSelectIndex(index)
+                },
+              }, index)),
               h('td', { className: toneOf(group.net) },
                 h('div', null, yiText(group.net)),
                 groupPercentileNote(group.percentile, t)),
-
               h('td', { className: toneOf(group.buy) }, yiText(group.buy)),
               h('td', { className: toneOf(group.sell) }, yiText(group.sell)),
               h('td', null, isFiniteNumber(group.inflow) && isFiniteNumber(group.count) ? `${group.inflow}/${group.count}` : NONE),
               h('td', { className: toneOf(group.cum5) }, yiText(group.cum5)),
               h('td', { className: toneOf(group.cum20) }, yiText(group.cum20)),
               h('td', { className: toneOf(group.cum60) }, yiText(group.cum60)),
-              h('td', null, countText(group.count))))))))
+              h('td', null, countText(group.count)))
+            })))))
 }
 
 /** 单只表的国家队持仓备注：年报份额 + 占当日总份额；锚定失效时只写「必然已减持」。 */
@@ -1357,25 +1537,43 @@ function holderCell(holder, t) {
   return h('span', null, parts.join(' · '))
 }
 
-function EtfTable({ etfs, onOpen, t }) {
-  const rows = Array.isArray(etfs) ? etfs.filter((etf) => etf !== null && typeof etf === 'object' && typeof etf.code === 'string') : []
-  return h('section', { className: 'cnt-card' },
+function EtfTable({ etfs, onOpen, view, onViewChange, t }) {
+  const allRows = Array.isArray(etfs) ? etfs.filter((etf) => etf !== null && typeof etf === 'object' && typeof etf.code === 'string') : []
+  const filtered = view.index === 'all' ? allRows : allRows.filter((etf) => etf.index === view.index)
+  const rows = sortEtfs(filtered, view.sort)
+  const onSort = (key) => {
+    const sort = view.sort.key === key
+      ? { key, dir: view.sort.dir > 0 ? -1 : 1 }
+      : { key, dir: -1 }
+    onViewChange({ ...view, sort })
+  }
+  const sortable = (key, labelKey, prefix) => h(SortHeader, {
+    column: { key, labelKey },
+    sort: view.sort,
+    onSort,
+    t,
+    prefix,
+  })
+  return h('section', { className: 'cnt-card cnt-etfcard' },
     h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
-      h('span', { className: 'cnt-cardtitle' }, t('table.etfs'))),
+      h('span', { className: 'cnt-cardtitle' }, t('table.etfs')),
+      view.index === 'all' ? null : h('span', { className: 'cnt-filterstatus' },
+        h('span', null, fill(t('table.filter'), { index: view.index, n: filtered.length, total: allRows.length })),
+        h('button', { type: 'button', className: 'cnt-filterclear', onClick: () => onViewChange({ ...view, index: 'all' }) }, t('table.clearFilter')))),
     h('div', { className: 'cnt-scroll' },
       h('table', { className: 'cnt-table cnt-table-wide' },
         h('thead', null,
           h('tr', null,
             h('th', { scope: 'col', className: 'cnt-thleft' }, t('col.code')),
-            h('th', { scope: 'col' }, t('col.name')),
-            h('th', { scope: 'col' }, t('col.track')),
+            h('th', { scope: 'col', className: 'cnt-thleft' }, t('col.name')),
+            h('th', { scope: 'col', className: 'cnt-thleft' }, t('col.track')),
             h('th', { scope: 'col' }, t('col.shares')),
-            h('th', { scope: 'col' }, t('col.deltaShares')),
-            h('th', { scope: 'col' }, t('col.netAmount')),
-            h('th', { scope: 'col' }, h(Hint, { label: t('col.flowRate'), hint: t('hint.flowRate') }), t('col.flowRate')),
+            sortable('deltaShares', 'col.deltaShares'),
+            sortable('net', 'col.netAmount'),
+            sortable('flowRatePct', 'col.flowRate', h(Hint, { label: t('col.flowRate'), hint: t('hint.flowRate') })),
             h('th', { scope: 'col' }, t('col.scale')),
             h('th', { scope: 'col' }, h(Hint, { label: t('col.amountHint'), hint: t('hint.amount') }), t('col.amount')),
-            h('th', { scope: 'col' }, h(Hint, { label: t('col.holder'), hint: t('hint.holder') }), t('col.holder')),
+            h('th', { scope: 'col', className: 'cnt-thleft' }, h(Hint, { label: t('col.holder'), hint: t('hint.holder') }), t('col.holder')),
             h('th', { scope: 'col' }, h(Hint, { label: t('col.close'), hint: t('hint.close') }), t('col.close')))),
         h('tbody', null,
           rows.length === 0
@@ -1387,29 +1585,29 @@ function EtfTable({ etfs, onOpen, t }) {
                 key: etf.code,
                 className: 'cnt-etfrow',
                 'data-gap': gap ? 'true' : undefined,
-                title: gap ? t('gap.hint') : undefined,
                 onClick: open,
               },
               h('td', null, h('button', {
                 type: 'button',
                 className: 'cnt-etfcode',
+                'aria-label': `${t('table.etfs')} ${etf.code} ${typeof etf.name === 'string' ? etf.name : ''}`,
                 onClick: (event) => {
                   event.stopPropagation()
                   open()
                 },
               }, etf.code)),
-              h('td', null,
+              h('td', { className: 'cnt-thleft' },
                 h('div', { className: 'cnt-cellwrap' },
                   h('span', { className: 'cnt-etfname', title: typeof etf.name === 'string' ? etf.name : undefined }, typeof etf.name === 'string' ? etf.name : NONE),
                   gap ? h('span', { className: 'cnt-gapbadge' }, t('gap.badge')) : null)),
-              h('td', null, typeof etf.index === 'string' ? etf.index : NONE),
+              h('td', { className: 'cnt-thleft' }, typeof etf.index === 'string' ? etf.index : NONE),
               h('td', null, sharesYiText(etf.shares, false)),
               h('td', { className: toneOf(etf.deltaShares) }, gap ? NONE : sharesYiText(etf.deltaShares)),
               h('td', { className: toneOf(etf.net) }, gap ? NONE : yiText(etf.net)),
               h('td', { className: toneOf(etf.flowRatePct) }, gap ? NONE : pctText(etf.flowRatePct)),
               h('td', null, yiText(etf.scale, false)),
               h('td', null, yiText(etf.amount, false)),
-              h('td', null, holderCell(etf.holder, t)),
+              h('td', { className: 'cnt-thleft' }, holderCell(etf.holder, t)),
               h('td', null, priceText(etf.close)))
             })))))
 }
@@ -1418,8 +1616,9 @@ function EtfTable({ etfs, onOpen, t }) {
 function GapsPanel({ status, t }) {
   if (status === null || status === undefined) return null
   const gaps = Array.isArray(status.gaps) ? status.gaps : []
+  if (gaps.length === 0) return null
   const shown = gaps.slice(0, 12)
-  return h('section', { className: 'cnt-card' },
+  return h('section', { className: 'cnt-card cnt-gapscard' },
     h('div', { className: 'cnt-cardhead cnt-cardhead-table' },
       h('span', { className: 'cnt-cardtitle' }, t('gaps.title')),
       gaps.length > shown.length ? h('span', { className: 'cnt-cardnote' }, `${shown.length}/${gaps.length}`) : null),
@@ -1569,24 +1768,44 @@ function DetailAnchor({ entry, t }) {
     current !== null && current.anchored === false ? h('div', { className: 'cnt-cardbodynote' }, t('detail.anchorBroken')) : null)
 }
 
-function Overview({ data, range, onRangeChange, onOpenEtf, holders, status, t }) {
+function Overview({ data, range, onRangeChange, onOpenEtf, holders, status, etfView, onEtfViewChange, t }) {
   const series = data.series ?? null
   const chart = useMemo(() => buildFlowChart(series), [series])
+  const [localView, setLocalView] = useState(EMPTY_ETF_VIEW)
+  const view = etfView ?? localView
+  const setView = onEtfViewChange ?? setLocalView
   const asOf = typeof data.asOf === 'string' ? data.asOf : null
   const flowTitle = asOf === null ? t('chart.flow') : fill(t('chart.flowTitle'), { unit: t('unit.yi'), asOf })
+  const selectIndex = (index) => setView({ ...view, index: view.index === index ? 'all' : index })
   return h('div', { className: 'cnt-overview' },
-    h(DataStatusBar, { status, data, t }),
-    h(SummaryLine, { data, t }),
-    h(DirectionCards, { direction: data.direction ?? null, t }),
-    h('section', { className: 'cnt-card' },
+    h('div', { className: 'cnt-snapshot' },
+      h(SummaryLine, { data, t }),
+      h(DirectionCards, { direction: data.direction ?? null, t })),
+    h(GroupTable, { groups: data.groups, selectedIndex: view.index, onSelectIndex: selectIndex, t }),
+    h(EtfTable, { etfs: data.etfs, onOpen: onOpenEtf, view, onViewChange: setView, t }),
+    h('h2', { className: 'cnt-sectiontitle' }, t('table.trend')),
+    h('section', { className: 'cnt-card cnt-flowcard' },
       h('div', { className: 'cnt-cardhead' },
         h('span', { className: 'cnt-cardtitle' }, flowTitle),
-        h(RangeTabs, { range, onChange: onRangeChange, t })),
-      h('div', { className: 'cnt-chartbody' },
-        chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(FlowCharts, { chart, t }))),
-    h(GroupTable, { groups: data.groups, t }),
-    h(EtfTable, { etfs: data.etfs, onOpen: onOpenEtf, t }),
-    h(GapsPanel, { status, t }),
+        h(RangeTabs, { id: 'cnt-flow-range', range, onChange: onRangeChange, t })),
+      RANGE_OPTIONS.map((option) => {
+        const active = option.id === range
+        return h('div', {
+          key: option.id,
+          className: 'cnt-chartbody',
+          id: `cnt-flow-range-${option.id}-panel`,
+          role: 'tabpanel',
+          'aria-labelledby': `cnt-flow-range-${option.id}`,
+          hidden: !active,
+        }, active
+          ? (chart === null ? h('div', { className: 'cnt-chartempty' }, t('chart.empty')) : h(FlowCharts, { chart, t }))
+          : h('span', { className: 'cnt-sr-only' }, t(option.labelKey)))
+      })),
+    h(MatrixTable, { matrix: data.matrix, t }),
+    h('section', { className: 'cnt-quality', id: 'cnt-data-quality', 'aria-label': t('quality.title') },
+      h('h2', { className: 'cnt-sectiontitle' }, t('quality.title')),
+      h(DataStatusBar, { status, data, t }),
+      h(GapsPanel, { status, t })),
     h(HoldersSection, { holders, t }))
 }
 
@@ -1626,7 +1845,7 @@ function holderEntryOf(holders, code) {
   return entries.find((entry) => entry.code === code) ?? null
 }
 
-function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, holders, matrix, t }) {
+function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, holders, t }) {
   const data = series.status === 'ready' ? series.data : null
   const model = useMemo(() => buildDetailModel(data), [data])
   const latest = data?.latest ?? null
@@ -1642,7 +1861,7 @@ function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, h
         h('span', null, name === null ? selected : name),
         h('span', { className: 'cnt-detailcode' }, selected),
         index === null ? null : h('span', { className: 'cnt-detailtrack' }, index)),
-      h(RangeTabs, { range, onChange: onRangeChange, t })),
+      h(RangeTabs, { id: 'cnt-detail-range', range, onChange: onRangeChange, t })),
     h('div', { className: 'cnt-bignums' },
       h('div', { className: 'cnt-bignum' },
         h('div', { className: 'cnt-bignumlabel' }, t('detail.shares')),
@@ -1653,32 +1872,49 @@ function DetailView({ selected, series, onBack, onRetry, range, onRangeChange, h
       h('div', { className: 'cnt-bignum' },
         h('div', { className: 'cnt-bignumlabel' }, t('detail.flowRate')),
         h('div', { className: `cnt-bignumvalue ${toneOf(flowRate)}` }, pctText(flowRate)))),
-    series.status === 'loading'
-      ? h('div', { className: 'cnt-skeleton', 'aria-busy': 'true', 'aria-label': t('detail.loading') },
-        h('div', { className: 'cnt-skeletonblock' }),
-        h('div', { className: 'cnt-skeletonblock-sm' }))
-      : series.status === 'error'
-        ? h('div', { className: 'cnt-banner', 'data-tone': 'error', role: 'alert' },
-          h('span', { className: 'cnt-bannertext' }, `${t('detail.error')}: ${errorText(t, series.code)}`),
-          h('button', { type: 'button', className: 'cnt-btn', onClick: onRetry }, t('retry')))
-        : model === null
-          ? h('div', { className: 'cnt-empty' }, h('div', { className: 'cnt-emptytitle' }, t('detail.empty')))
-          : h('section', { className: 'cnt-card' },
-            h('div', { className: 'cnt-cardhead' },
-              h('span', { className: 'cnt-cardtitle' }, t('detail.chart')),
-              h('span', { className: 'cnt-cardnote' }, t('detail.axisNote'))),
-            h('div', { className: 'cnt-chartbody' },
-              h('div', { className: 'cnt-legend' },
-                h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-shares' }), t('detail.legendShares')),
-                h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-close' }), t('detail.legendClose')),
-                h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-index' }), t('detail.legendIndex'))),
-              h(DetailChart, { model, t }))),
+    RANGE_OPTIONS.map((option) => {
+      const active = option.id === range
+      return h('div', {
+        key: option.id,
+        className: 'cnt-detailpanel',
+        id: `cnt-detail-range-${option.id}-panel`,
+        role: 'tabpanel',
+        'aria-labelledby': `cnt-detail-range-${option.id}`,
+        hidden: !active,
+      }, !active
+        ? h('span', { className: 'cnt-sr-only' }, t(option.labelKey))
+        : series.status === 'loading'
+          ? h('div', { className: 'cnt-skeleton', 'aria-busy': 'true', 'aria-label': t('detail.loading') },
+            h('div', { className: 'cnt-skeletonblock' }),
+            h('div', { className: 'cnt-skeletonblock-sm' }))
+          : series.status === 'error'
+            ? h('div', { className: 'cnt-banner', 'data-tone': 'error', role: 'alert' },
+              h('span', { className: 'cnt-bannertext' }, `${t('detail.error')}: ${errorText(t, series.code)}`),
+              h('button', { type: 'button', className: 'cnt-btn', onClick: onRetry }, t('retry')))
+            : model === null
+              ? h('div', { className: 'cnt-empty' }, h('div', { className: 'cnt-emptytitle' }, t('detail.empty')))
+              : h('section', { className: 'cnt-card' },
+                h('div', { className: 'cnt-cardhead' },
+                  h('span', { className: 'cnt-cardtitle' }, t('detail.chart')),
+                  h('span', { className: 'cnt-cardnote' }, t('detail.axisNote'))),
+                h('div', { className: 'cnt-chartbody' },
+                  h('div', { className: 'cnt-legend' },
+                    h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-shares' }), t('detail.legendShares')),
+                    h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-close' }), t('detail.legendClose')),
+                    h('span', { className: 'cnt-legenditem' }, h('span', { className: 'cnt-swatch cnt-swatch-index' }), t('detail.legendIndex'))),
+                  h('div', { className: 'cnt-chartscroll' }, h('div', { className: 'cnt-detailchartwrap' }, h(DetailChart, { model, t }))))))
+    }),
     series.status === 'ready' ? h(DetailRecent, { data, t }) : null,
-    h(MatrixTable, { matrix, t }),
     h(DetailAnchor, { entry: holderEntryOf(holders, selected), t }))
 }
 
 function BasisNote({ t }) {
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef(null)
+  const close = () => {
+    setOpen(false)
+    triggerRef.current?.focus?.({ preventScroll: true })
+  }
   const sections = [
     { id: 'basis', titleKey: 'footer.basisTitle', bodyKey: 'footer.basisBody' },
     { id: 'holders', titleKey: 'footer.holdersTitle', bodyKey: 'footer.holdersBody' },
@@ -1687,22 +1923,34 @@ function BasisNote({ t }) {
   ]
   return h('span', { className: 'cnt-basis' },
     h('button', {
+      ref: triggerRef,
       type: 'button',
       className: 'cnt-basisbtn',
       'aria-label': `${t('footer.trigger')}：${t('footer.summary')}`,
+      'aria-haspopup': 'dialog',
+      'aria-expanded': open ? 'true' : 'false',
+      'aria-controls': 'cnt-basis-dialog',
+      onClick: () => setOpen(true),
     },
     h('span', { className: 'cnt-basiscircle', 'aria-hidden': 'true' }, '?'),
     h('span', null, t('footer.trigger'))),
-    h('div', { className: 'cnt-basispanel', 'aria-hidden': 'true' },
+    open ? h(Modal, {
+      open: true,
+      onClose: close,
+      title: t('footer.trigger'),
+      closeLabel: t('close'),
+      className: 'cnt-basismodal',
+      contentClassName: 'cnt-basismodal-content',
+    }, h('div', { className: 'cnt-basispanel', id: 'cnt-basis-dialog' },
       h('div', { className: 'cnt-basissummary' }, t('footer.summary')),
       sections.map((section) => h('div', { key: section.id, className: 'cnt-basissection' },
         h('div', { className: 'cnt-basistitle' }, t(section.titleKey)),
-        h('div', { className: 'cnt-basisbody' }, t(section.bodyKey))))))
+        h('div', { className: 'cnt-basisbody' }, t(section.bodyKey)))))) : null)
 }
 
 function Skeleton({ t }) {
   return h('div', { className: 'cnt-skeleton', 'aria-busy': 'true', 'aria-label': t('loading') },
-    h('div', { className: 'cnt-skeletoncards' }, [0, 1, 2, 3, 4].map((index) => h('div', { key: index, className: 'cnt-skeletoncard' }))),
+    h('div', { className: 'cnt-skeletoncards' }, [0, 1, 2, 3].map((index) => h('div', { key: index, className: 'cnt-skeletoncard' }))),
     h('div', { className: 'cnt-skeletonblock' }),
     h('div', { className: 'cnt-skeletonblock-sm' }))
 }
@@ -1711,7 +1959,7 @@ function EmptyState({ onSync, syncing, t }) {
   return h('div', { className: 'cnt-empty' },
     h('div', { className: 'cnt-emptytitle' }, t('empty.title')),
     h('div', { className: 'cnt-emptybody' }, t('empty.body')),
-    h('button', { type: 'button', className: 'cnt-btn cnt-btnprimary', disabled: syncing, onClick: onSync }, syncing ? t('syncing') : t('sync')))
+    h(UpdateButton, { busy: syncing, onSync, t }))
 }
 
 function ErrorState({ code, message, lastSyncAt, onRetry, t }) {
@@ -1742,6 +1990,71 @@ function ProgressBar({ progress, t }) {
     h('span', { className: 'cnt-progresstext' }, `${t('progress.label')} ${total > 0 ? `${done}/${total}` : NONE}`))
 }
 
+function liveSnapshotOf(status) {
+  const sources = Array.isArray(status?.sources) ? status.sources : []
+  let reason = null
+  for (const source of sources) {
+    if (source !== null && typeof source === 'object' && typeof source.lastError === 'string' && source.lastError.length > 0) {
+      reason = source.lastError
+      break
+    }
+  }
+  return {
+    state: typeof status?.state === 'string' ? status.state : null,
+    progress: status?.progress ?? null,
+    lastSyncAt: isFiniteNumber(status?.lastSyncAt) ? status.lastSyncAt : null,
+    revisions: isFiniteNumber(status?.revisions) ? status.revisions : null,
+    reason,
+  }
+}
+
+function effectiveStateOf(data, live, liveStatus) {
+  return live.state ?? liveStatus?.state ?? (typeof data?.state === 'string' ? data.state : null)
+}
+
+function syncBusy(syncing, effectiveState) {
+  return syncing || effectiveState === 'backfilling'
+}
+
+function UpdateButton({ busy, onSync, t }) {
+  return h('button', {
+    type: 'button',
+    className: 'cnt-btn cnt-btnprimary',
+    disabled: busy,
+    'aria-describedby': 'cnt-sync-note',
+    onClick: () => { void onSync() },
+  }, busy ? t('syncing') : t('sync'))
+}
+
+function SyncActions({ syncing, updating, refreshing, lastSyncAt, onSync, onRefresh, now = Date.now(), t }) {
+  const busy = syncing || updating
+  const stale = !busy && isFiniteNumber(lastSyncAt) && now - lastSyncAt > SYNC_REMINDER_MS
+  const note = busy
+    ? t('sync.working')
+    : stale
+      ? t('sync.stale')
+      : isFiniteNumber(lastSyncAt)
+        ? fill(t('sync.last'), { time: timeText(lastSyncAt) })
+        : t('sync.manual')
+  return h('div', { className: 'cnt-sync' },
+    h('div', { className: 'cnt-headactions' },
+      h(UpdateButton, { busy, onSync, t }),
+      h('button', {
+        type: 'button',
+        className: 'cnt-btn',
+        disabled: refreshing,
+        onClick: onRefresh,
+      },
+      h(IconRefreshOutlineRegular, { size: 14 }),
+      refreshing ? t('refreshing') : t('refresh'))),
+    h('div', {
+      className: 'cnt-syncmeta',
+      id: 'cnt-sync-note',
+      'data-tone': busy ? 'busy' : stale ? 'warn' : undefined,
+      role: busy || stale ? 'status' : undefined,
+    }, note))
+}
+
 function Page({ t }) {
   const [range, setRange] = useState(DEFAULT_RANGE)
   const [overview, setOverview] = useState({ status: 'loading', data: null, code: null, message: null })
@@ -1755,7 +2068,11 @@ function Page({ t }) {
   const [notice, setNotice] = useState(null)
   const [holders, setHolders] = useState({ status: 'idle', data: null, code: null })
   const [liveStatus, setLiveStatus] = useState(null)
+  const [clock, setClock] = useState(Date.now())
+  const [etfView, setEtfView] = useState(EMPTY_ETF_VIEW)
   const alive = useRef(true)
+  const pageRef = useRef(null)
+  const overviewScroll = useRef(0)
   const overviewSeq = useRef(0)
   const seriesSeq = useRef(0)
   const backfillReloaded = useRef(false)
@@ -1765,6 +2082,11 @@ function Page({ t }) {
     return () => {
       alive.current = false
     }
+  }, [])
+
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), CLOCK_TICK_MS)
+    return () => clearInterval(timer)
   }, [])
 
   useEffect(() => {
@@ -1809,7 +2131,10 @@ function Page({ t }) {
     ;(async () => {
       try {
         const data = await requestJson('/status')
-        if (!cancelled && alive.current && data !== null && typeof data === 'object') setLiveStatus(data)
+        if (cancelled || !alive.current || data === null || typeof data !== 'object') return
+        setLiveStatus(data)
+        const next = liveSnapshotOf(data)
+        setLive((current) => (sameLive(current, next) ? current : next))
       } catch {
         // 状态探针失败不清空页面；缺口与自检只是补充信息。
       }
@@ -1847,8 +2172,15 @@ function Page({ t }) {
     }
   }, [selected, range, detailToken])
 
+  useEffect(() => {
+    if (selected === null && overviewScroll.current > 0 && pageRef.current !== null) {
+      pageRef.current.scrollTop = overviewScroll.current
+    }
+  }, [selected])
+
   const data = overview.data
-  const effectiveState = live.state ?? (typeof data?.state === 'string' ? data.state : null)
+  const effectiveState = effectiveStateOf(data, live, liveStatus)
+  const updateBusy = syncBusy(syncing, effectiveState)
   const shouldPoll = effectiveState !== null && effectiveState !== 'ready'
 
   useEffect(() => {
@@ -1860,21 +2192,7 @@ function Page({ t }) {
         const status = await requestJson('/status')
         if (cancelled || !alive.current) return
         setLiveStatus(status)
-        const sources = Array.isArray(status?.sources) ? status.sources : []
-        let reason = null
-        for (const source of sources) {
-          if (source !== null && typeof source === 'object' && typeof source.lastError === 'string' && source.lastError.length > 0) {
-            reason = source.lastError
-            break
-          }
-        }
-        const next = {
-          state: typeof status?.state === 'string' ? status.state : null,
-          progress: status?.progress ?? null,
-          lastSyncAt: isFiniteNumber(status?.lastSyncAt) ? status.lastSyncAt : null,
-          revisions: isFiniteNumber(status?.revisions) ? status.revisions : null,
-          reason,
-        }
+        const next = liveSnapshotOf(status)
         setLive((current) => (sameLive(current, next) ? current : next))
         if (next.state === 'ready' && !backfillReloaded.current) {
           backfillReloaded.current = true
@@ -1901,7 +2219,7 @@ function Page({ t }) {
   }
 
   const sync = async () => {
-    if (syncing) return
+    if (updateBusy) return
     setSyncing(true)
     setNotice(null)
     try {
@@ -1932,7 +2250,7 @@ function Page({ t }) {
     if (overview.status === 'loading' && data === null) return h(Skeleton, { t })
     if (overview.status === 'error' && data === null) return h(ErrorState, { code: overview.code, message: overview.message, lastSyncAt, onRetry: refresh, t })
     if (data === null) return null
-    if (data.state === 'empty') return h(EmptyState, { onSync: sync, syncing, t })
+    if (data.state === 'empty') return h(EmptyState, { onSync: sync, syncing: updateBusy, t })
     if (selected !== null) {
       return h(DetailView, {
         selected,
@@ -1942,15 +2260,28 @@ function Page({ t }) {
         range,
         onRangeChange: setRange,
         holders,
-        matrix: data.matrix ?? null,
         t,
       })
     }
-    return h(Overview, { data, range, onRangeChange: setRange, onOpenEtf: setSelected, holders, status: liveStatus, t })
+    return h(Overview, {
+      data,
+      range,
+      onRangeChange: setRange,
+      onOpenEtf: (code) => {
+        overviewScroll.current = pageRef.current?.scrollTop ?? 0
+        setSelected(code)
+      },
+      holders,
+      status: liveStatus,
+      etfView,
+      onEtfViewChange: setEtfView,
+      t,
+    })
   })()
   const overviewError = overview.code !== null && data !== null
   const syncError = data !== null && data.state === 'error' && overview.code === null
-  return h('div', { className: 'cnt-page' },
+  const sourceIssue = Array.isArray(liveStatus?.anomalies) && liveStatus.anomalies.length > 0
+  return h('div', { className: 'cnt-page', ref: pageRef },
     h('div', { className: 'cnt-inner' },
       h('header', { className: 'cnt-head' },
         h('div', { className: 'cnt-headmain' },
@@ -1966,21 +2297,31 @@ function Page({ t }) {
             revisions !== null && revisions > 0 ? h('span', { className: 'cnt-badge' }, fill(t('state.revised'), { n: revisions })) : null,
             basisKey === null ? null : h('span', { className: 'cnt-metaitem' }, t(basisKey))),
           effectiveState === 'backfilling' ? h(ProgressBar, { progress, t }) : null),
-        h('div', { className: 'cnt-headactions' },
-          h('button', { type: 'button', className: 'cnt-btn', disabled: syncing, onClick: () => { void sync() } }, syncing ? t('syncing') : t('sync')),
-          h('button', { type: 'button', className: 'cnt-btn cnt-btnprimary', disabled: refreshing, onClick: refresh },
-            h(IconRefreshOutlineRegular, { size: 14 }),
-            refreshing ? t('refreshing') : t('refresh')))),
+        h(SyncActions, {
+          syncing,
+          updating: effectiveState === 'backfilling',
+          refreshing,
+          lastSyncAt,
+          onSync: sync,
+          onRefresh: refresh,
+          now: clock,
+          t,
+        })),
       notice === null ? null : h('div', { className: 'cnt-banner', 'data-tone': notice.tone === 'error' ? 'error' : 'info', role: notice.tone === 'error' ? 'alert' : 'status' },
-        h('span', { className: 'cnt-bannertext' }, notice.text),
-        notice.code === undefined ? null : h('span', { className: 'cnt-bannercode' }, notice.code)),
-      overviewError ? h('div', { className: 'cnt-banner', 'data-tone': 'error', role: 'alert' },
+        h('span', { className: 'cnt-bannertext' }, notice.text)),
+      overviewError ? h('div', { className: 'cnt-banner', 'data-tone': 'error', role: 'alert', 'data-code': overview.code },
         h('span', { className: 'cnt-bannertext' }, `${t('error.title')}: ${errorText(t, overview.code)}${typeof overview.message === 'string' && overview.message.length > 0 && overview.message !== overview.code ? ` · ${overview.message}` : ''} · ${t('error.lastSync')}: ${timeText(lastSyncAt)}`),
-        h('span', { className: 'cnt-bannercode' }, overview.code),
         h('button', { type: 'button', className: 'cnt-btn', onClick: refresh }, t('retry'))) : null,
       syncError ? h('div', { className: 'cnt-banner', 'data-tone': 'error', role: 'alert' },
         h('span', { className: 'cnt-bannertext' }, `${t('state.error')}${typeof live.reason === 'string' && live.reason.length > 0 ? ` · ${live.reason}` : ''} · ${t('error.lastSync')}: ${timeText(lastSyncAt)}`),
-        h('button', { type: 'button', className: 'cnt-btn', onClick: () => { void sync() } }, t('sync'))) : null,
+        h(UpdateButton, { busy: updateBusy, onSync: sync, t })) : null,
+      sourceIssue && !syncError ? h('div', { className: 'cnt-banner', 'data-tone': 'warn', role: 'status' },
+        h('span', { className: 'cnt-bannertext' }, t('sync.sourceIssue')),
+        h('button', {
+          type: 'button',
+          className: 'cnt-btn',
+          onClick: () => globalThis.document?.getElementById?.('cnt-data-quality')?.scrollIntoView?.({ block: 'start' }),
+        }, t('sync.viewQuality'))) : null,
       body))
 }
 
@@ -2028,3 +2369,8 @@ exports.FlowCharts = FlowCharts
 exports.Overview = Overview
 exports.DetailView = DetailView
 exports.BasisNote = BasisNote
+exports.SyncActions = SyncActions
+exports.EmptyState = EmptyState
+exports.effectiveStateOf = effectiveStateOf
+exports.syncBusy = syncBusy
+exports.scrollChartIndexIntoView = scrollChartIndexIntoView

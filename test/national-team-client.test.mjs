@@ -54,6 +54,8 @@ function factoryRequire(name) {
     const icon = () => ({ type: 'icon' })
     return {
       Menu: (props) => ({ type: 'Menu', props }),
+      Modal: (props) => ({ type: 'Modal', props }),
+      SegmentedControl: (props) => ({ type: 'SegmentedControl', props }),
       IconChevronDownOutlineRegular: icon,
       IconGaugeOutlineRegular: icon,
       IconRefreshOutlineRegular: icon,
@@ -243,11 +245,12 @@ test('悬停柱体：移出图表后提示框消失（状态不残留）', () =>
   assert.equal(classNodes(renderChart(mod, { chart: CHART, t }), 'cnt-tip').length, 0)
 })
 
-test('卡片标题带单位与数据截止日：图内不再重复轴单位与「截至」', () => {
+test('总览按结论、分指数、ETF、趋势排序，区间使用宿主分段控件', () => {
   const { mod } = mount()
   resetHooks()
   const data = {
     asOf: '2026-11-30',
+    basis: 'close',
     series: { dates: CHART.labels, net: CHART.net, cum: CHART.cum },
     direction: {
       net: 2e9,
@@ -268,61 +271,74 @@ test('卡片标题带单位与数据截止日：图内不再重复轴单位与�
   const changes = []
   const tree = mod.Overview({ data, range: '3m', onRangeChange: (id) => changes.push(id), onOpenEtf: () => {}, t })
   const titles = classNodes(tree, 'cnt-cardtitle').map(textOf)
-  assert.deepEqual(titles.slice(0, 1), ['净申赎（单位：亿元，截至 2026-11-30）'])
-  assert.deepEqual(classNodes(tree, 'cnt-subtitle').map(textOf), ['每日净申赎', '累计净申赎'], '两幅图归入同一张卡片，用子标题区分')
-  // The unit lives in the title now; the plots must not repeat it.
-  assert.equal(classNodes(tree, 'cnt-cardnote').length, 0, '卡片头不再挂区间起止 / 交易日说明')
-  const head = classNodes(tree, 'cnt-cardhead')[0]
+  assert.deepEqual(titles, ['集中在哪些指数', 'ETF 明细', '净申赎（单位：亿元，截至 2026-11-30）'])
+  const order = []
+  walk(tree, (node) => {
+    for (const name of ['cnt-groupcard', 'cnt-etfcard', 'cnt-flowcard']) {
+      if (typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name)) order.push(name)
+    }
+  })
+  assert.deepEqual(order, ['cnt-groupcard', 'cnt-etfcard', 'cnt-flowcard'], '主流程先于趋势图')
+  assert.equal(classNodes(tree, 'cnt-statcard').length, 4, '方向金额升入主卡，辅助卡保留强度/广度/持续性/背离')
+  assert.ok(textOf(classNodes(tree, 'cnt-summaryvalue')[0]).includes('当日净申购 20.00 亿元'))
+  assert.deepEqual(classNodes(tree, 'cnt-subtitle').map(textOf), ['每日净申赎', '累计净申赎'])
+  assert.equal(classNodes(tree, 'cnt-cardnote').length, 0, '图卡头不重复区间起止 / 交易日说明')
+  const flow = classNodes(tree, 'cnt-flowcard')[0]
+  const head = classNodes(flow, 'cnt-cardhead')[0]
   const kids = (head.children ?? []).map(expand)
   const hasClass = (node, name) => typeof node?.props?.className === 'string' && node.props.className.split(' ').includes(name)
-  assert.ok(hasClass(kids[kids.length - 1], 'cnt-tabs'), '区间 tab 仍是卡片头最右元素')
+  assert.ok(hasClass(kids[kids.length - 1], 'cnt-rangecontrol'), '区间控件位于图卡右上角')
   for (const svg of classNodes(tree, 'cnt-chartsvg')) {
     const text = textOf(svg)
-    assert.equal(text.includes('亿元'), false, `图内不再重复轴单位：${text}`)
-    assert.equal(text.includes('截至'), false, `图内不再重复截止日：${text}`)
+    assert.equal(text.includes('亿元'), false, `图内不重复轴单位：${text}`)
+    assert.equal(text.includes('截至'), false, `图内不重复截止日：${text}`)
   }
-  // 区间切换搬到图右上角：三颗平铺 tab，默认选中当前区间，点选回调生效。
-  const tabs = classNodes(tree, 'cnt-tab')
-  assert.deepEqual(tabs.map(textOf), ['近3个月', '近6个月', '近一年'])
-  assert.deepEqual(tabs.map((tab) => tab.props['aria-selected']), ['true', 'false', 'false'])
-  assert.equal(classNodes(tree, 'cnt-tabs')[0].props.role, 'tablist')
-  tabs[2].props.onClick()
-  assert.deepEqual(changes, ['1y'], '点「近一年」必须回调新区间')
-  assert.equal(classNodes(tree, 'cnt-pill').length, 0, '页头不再保留下拉胶囊')
-  // 背离卡取当日两腿，文案按语言拼（服务端不再下发中文标签）
-  const divergenceCard = classNodes(tree, 'cnt-statcard').at(-1)
-  const divergenceText = textOf(divergenceCard)
+  const controls = []
+  walk(tree, (node) => { if (node.type === 'SegmentedControl') controls.push(node) })
+  assert.equal(controls.length, 1)
+  assert.equal(controls[0].props.value, '3m')
+  assert.deepEqual(Array.from(controls[0].props.options, (option) => option.label), ['近3个月', '近6个月', '近一年'])
+  controls[0].props.onChange('1y')
+  assert.deepEqual(changes, ['1y'])
+  const panels = classNodes(flow, 'cnt-chartbody')
+  assert.equal(panels.length, 3, '每个分段 tab 都有对应 panel')
+  for (const option of controls[0].props.options) {
+    const panel = panels.find((node) => node.props.id === `cnt-flow-range-${option.value}-panel`)
+    assert.ok(panel, `缺少 ${option.value} panel`)
+    assert.equal(panel.props.role, 'tabpanel')
+    assert.equal(panel.props.hidden, option.value !== '3m')
+  }
+  assert.equal(classNodes(tree, 'cnt-pill').length, 0)
+  const divergenceText = textOf(classNodes(tree, 'cnt-statcard').at(-1))
   assert.ok(divergenceText.includes('有'), `背离卡应显示「有」：${divergenceText}`)
   assert.ok(divergenceText.includes('沪深300 -0.85% · 净申购 · 共 2 组背离'), `背离卡文案错：${divergenceText}`)
-  // 结论行 + 五张头卡 + 单只表四列各带一个「?」入口，aria-label 就是完整算法（键盘聚焦即可读屏）。
   const hintButtons = classNodes(tree, 'cnt-hintbtn')
-  assert.equal(hintButtons.length, 10, '结论行 + 五张头卡 + 流入率/成交额/持仓/收盘价各要一个计算规则入口')
-  assert.deepEqual(hintButtons.map(textOf), ['?', '?', '?', '?', '?', '?', '?', '?', '?', '?'], '规则入口用「?」而不是「!」')
+  assert.equal(hintButtons.length, 9, '主结论 + 四张辅助卡 + 四个单只列说明')
+  assert.deepEqual(hintButtons.map(textOf), Array(9).fill('?'))
   const rules = hintButtons.map((button) => button.props['aria-label'])
-  assert.ok(rules[0].includes('252 个交易日') && rules[0].includes('日均') && rules[0].includes('合计规模'), `结论行要讲清日均、占比与分位口径：${rules[0]}`)
-  assert.equal(rules[0].includes('bp'), false, '「?」里不再用 bp 这种万分之一单位')
-  assert.ok(rules[1].includes('不复权收盘价'), rules[1])
-  assert.ok(rules[2].includes('前 20 个交易日'), rules[2])
-  assert.ok(rules[3].includes('不是金额占比'), rules[3])
-  assert.ok(rules[4].includes('120 个交易日'), rules[4])
-  assert.ok(rules[5].includes('不统一用沪深300'), `每组要跟自己的指数比：${rules[5]}`)
-  assert.ok(rules[6].includes('上一交易日份额'), `流入率口径要写明分母：${rules[6]}`)
-  assert.ok(rules[7].includes('历史成交额'), `成交额要说明没有历史序列：${rules[7]}`)
-  assert.ok(rules[8].includes('2025 年报'), `持仓备注要写明是年报静态值：${rules[8]}`)
-  assert.ok(rules[9].includes('基金单位净值') && rules[9].includes('二级'), `收盘价要写明是二级收盘价不是净值：${rules[9]}`)
-  // 两张表的标题与首列同边距；只有第一列左对齐，其余列（含表头）右对齐。
-  assert.equal(classNodes(tree, 'cnt-cardhead-table').length, 2, '两张表的标题都要跟首列 10px 边距对齐')
+  assert.ok(rules[0].includes('252 个交易日') && rules[0].includes('日均') && rules[0].includes('合计规模'), rules[0])
+  assert.ok(rules[0].includes('不复权收盘价'), rules[0])
+  assert.equal(rules[0].includes('bp'), false)
+  assert.ok(rules[1].includes('前 20 个交易日'), rules[1])
+  assert.ok(rules[2].includes('不是金额占比'), rules[2])
+  assert.ok(rules[3].includes('120 个交易日'), rules[3])
+  assert.ok(rules[4].includes('不统一用沪深300'), rules[4])
+  assert.ok(rules[5].includes('上一交易日份额'), rules[5])
+  assert.ok(rules[6].includes('历史成交额'), rules[6])
+  assert.ok(rules[7].includes('2025 年报'), rules[7])
+  assert.ok(rules[8].includes('基金单位净值') && rules[8].includes('二级'), rules[8])
+  assert.equal(classNodes(tree, 'cnt-cardhead-table').length, 2)
   const headers = []
   walk(tree, (node) => { if (node.type === 'th') headers.push(node) })
-  const headerTexts = headers.map((th) => (th.children ?? []).filter((child) => typeof child === 'string').join(''))
-  assert.ok(headerTexts.includes('份额变动(亿份)'), `Δ份额 应改名为份额变动：${headerTexts.join(' | ')}`)
-  assert.equal(headerTexts.some((text) => text.includes('Δ份额')), false, '表头不得再出现 Δ份额')
-  const flowIndex = headerTexts.indexOf('流入率(%)')
-  assert.ok(flowIndex >= 0, '缺少流入率列')
-  assert.equal(headers[flowIndex].children[1], '流入率(%)', '? 要放在标签左侧，右对齐的标签右边缘才不动')
+  const headerTexts = headers.map(textOf)
+  assert.ok(headerTexts.some((text) => text.includes('份额变动(亿份)')), headerTexts.join(' | '))
+  assert.equal(headerTexts.some((text) => text.includes('Δ份额')), false)
+  const flowIndex = headers.findIndex((th) => th.props['aria-sort'] !== undefined && textOf(th).includes('流入率(%)'))
+  assert.ok(flowIndex >= 0, `缺少可排序流入率列：${headerTexts.join(' | ')}`)
+  assert.ok(hasClass(expand(headers[flowIndex].children[0]), 'cnt-hint'), '流入率说明保持在排序标签左侧')
   const leftHeaders = (slice) => slice.filter((th) => th.props.className === 'cnt-thleft').length
-  assert.equal(leftHeaders(headers.slice(0, 9)), 1, '分指数表只有指数列左对齐')
-  assert.equal(leftHeaders(headers.slice(9)), 1, '单只明细只有代码列左对齐：简称 / 跟踪指数与其他列一致右对齐')
+  assert.equal(leftHeaders(headers.slice(0, 9)), 1, '分指数只有指数列左对齐')
+  assert.equal(leftHeaders(headers.slice(9)), 4, 'ETF 的代码/简称/指数/持仓文字列左对齐')
 })
 
 test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区间', () => {
@@ -349,11 +365,21 @@ test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区�
     onRangeChange: (id) => changes.push(id),
     t,
   })
-  const tabs = classNodes(tree, 'cnt-tab')
-  assert.deepEqual(tabs.map(textOf), ['近3个月', '近6个月', '近一年'])
-  assert.equal(tabs[1].props['aria-selected'], 'true', '详情页应高亮当前区间')
-  tabs[0].props.onClick()
+  const controls = []
+  walk(tree, (node) => { if (node.type === 'SegmentedControl') controls.push(node) })
+  assert.equal(controls.length, 1)
+  assert.deepEqual(Array.from(controls[0].props.options, (option) => option.label), ['近3个月', '近6个月', '近一年'])
+  assert.equal(controls[0].props.value, '6m', '详情页应高亮当前区间')
+  controls[0].props.onChange('3m')
   assert.deepEqual(changes, ['3m'])
+  const panels = classNodes(tree, 'cnt-detailpanel')
+  assert.equal(panels.length, 3, '详情页每个分段 tab 都有对应 panel')
+  for (const option of controls[0].props.options) {
+    const panel = panels.find((node) => node.props.id === `cnt-detail-range-${option.value}-panel`)
+    assert.ok(panel, `详情缺少 ${option.value} panel`)
+    assert.equal(panel.props.role, 'tabpanel')
+    assert.equal(panel.props.hidden, option.value !== '6m')
+  }
   // 详情页头不再重复「截至」：页头已经有全局数据截止日。
   assert.equal(classNodes(tree, 'cnt-detailmeta').length, 0, '详情页不再显示「截至」字段')
   assert.ok(textOf(classNodes(tree, 'cnt-detailtitle')[0]).includes('沪深300'), '跟踪指数保留在标题行')
@@ -361,24 +387,41 @@ test('详情页保留区间切换：同样三颗 tab，选中项跟随当前区�
   assert.equal(source.includes('detail.asOf'), false, '`detail.asOf` 文案应已删除')
 })
 
-test('口径与免责：标题旁一个悬停入口，四段全文默认收起', () => {
+test('口径与免责：点击打开宿主弹层，关闭后焦点返回触发器', () => {
   const { mod } = mount()
   resetHooks()
-  const tree = mod.BasisNote({ t })
-  const buttons = classNodes(tree, 'cnt-basisbtn')
-  assert.equal(buttons.length, 1, '标题旁只放一个入口')
-  assert.ok(textOf(buttons[0]).includes('口径与免责'), textOf(buttons[0]))
-  assert.ok(buttons[0].props['aria-label'].includes('份额来自交易所官方披露'), '读屏要能拿到摘要')
-  const panel = classNodes(tree, 'cnt-basispanel')[0]
-  assert.ok(panel, '完整文案放在悬停面板里')
-  assert.equal(panel.props['aria-hidden'], 'true', '面板是视觉展开，不进无障碍树')
-  assert.equal(classNodes(panel, 'cnt-basissection').length, 4, '估算口径 / 持仓说明 / 三层数据 / 免责四段齐全')
+  const render = () => {
+    hookCursor = 0
+    return mod.BasisNote({ t })
+  }
+  const tree = render()
+  const button = classNodes(tree, 'cnt-basisbtn')[0]
+  assert.ok(textOf(button).includes('口径与免责'), textOf(button))
+  assert.equal(button.props['aria-expanded'], 'false')
+  assert.equal(button.props['aria-haspopup'], 'dialog')
+  assert.ok(button.props['aria-label'].includes('份额来自交易所官方披露'))
+  assert.equal(classNodes(tree, 'cnt-basispanel').length, 0, '四段全文默认收起')
+  let focused = false
+  button.props.ref.current = { focus: () => { focused = true } }
+  button.props.onClick()
+  const opened = render()
+  assert.equal(classNodes(opened, 'cnt-basisbtn')[0].props['aria-expanded'], 'true')
+  const panel = classNodes(opened, 'cnt-basispanel')[0]
+  assert.ok(panel, '点击后显示完整口径')
+  assert.equal(panel.props['aria-hidden'], undefined, '弹层正文必须进入无障碍树')
+  assert.equal(classNodes(panel, 'cnt-basissection').length, 4)
   const text = textOf(panel)
   for (const needle of ['份额来自交易所官方披露', '估算口径', '持仓说明', '三层数据', 'L1 实名', '免责', '不构成投资建议']) {
     assert.ok(text.includes(needle), `面板缺「${needle}」：${text}`)
   }
-  // 页脚整块不再存在：文案只在标题旁这一处。
-  assert.equal(source.includes('cnt-footer'), false, '底部的页脚说明块应已删除')
+  const modals = []
+  walk(opened, (node) => { if (node.type === 'Modal') modals.push(node) })
+  assert.equal(modals.length, 1, '必须使用宿主 Modal')
+  assert.equal(modals[0].props.closeLabel, '关闭')
+  modals[0].props.onClose()
+  assert.equal(classNodes(render(), 'cnt-basispanel').length, 0)
+  assert.equal(focused, true, '关闭后焦点回触发器')
+  assert.equal(source.includes('cnt-footer'), false)
 })
 
 test('字典：提示框文案中英齐备，样式已注入', () => {
@@ -388,23 +431,27 @@ test('字典：提示框文案中英齐备，样式已注入', () => {
     assert.equal(typeof zh[key], 'string', `中文缺 ${key}`)
     assert.equal(typeof en[key], 'string', `英文缺 ${key}`)
   }
-  for (const rule of ['.cnt-chartwrap', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-tabs', '.cnt-tab', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-weektag', '.cnt-cardhead-table', '.cnt-basisbtn', '.cnt-basispanel']) {
+  for (const rule of ['.cnt-chartwrap', '.cnt-chartscroll', '.cnt-chartselection', '.cnt-hit', '.cnt-tip', '.cnt-bandhover', '.cnt-rangecontrol', '.cnt-flowplot', '.cnt-subhead', '.cnt-cross', '.cnt-dot-hover', '.cnt-hintbtn', '.cnt-hintbody', '.cnt-weektag', '.cnt-cardhead-table', '.cnt-basisbtn', '.cnt-basispanel']) {
     assert.ok(css.includes(rule), `注入的样式表缺 ${rule}`)
   }
   assert.equal(css.includes('cnt-pill'), false, '页头下拉胶囊的样式应已删除')
   // Regression: the readout must size to its content — a squeezed box wrapped 「区间累计」 onto two lines.
   assert.match(css, /\.cnt-tip \{[^}]*width: max-content/, '提示框必须按内容定宽')
   assert.match(css, /\.cnt-tip \{[^}]*white-space: nowrap/, '提示框每行不许折行')
-  assert.ok(css.includes('.cnt-hint:hover .cnt-hintbody'), '规则气泡要在悬停时展开')
-  assert.ok(css.includes('.cnt-hint:focus-within .cnt-hintbody'), '键盘聚焦也要能展开规则气泡')
+  assert.equal(css.includes('.cnt-hint:focus-within .cnt-hintbody'), false, 'Esc 关闭后焦点样式不能重新打开气泡')
+  assert.match(css, /\.cnt-basisbtn \{[^}]*height: 34px/, '口径按钮跟宿主 34px 控件尺寸')
+  assert.match(css, /\.cnt-back \{[^}]*height: 34px/, '返回按钮跟宿主 34px 控件尺寸')
   // Regression: 结论行的气泡曾经没有定位祖先，悬停看到的是空白。
   assert.match(css, /\.cnt-hint \{[^}]*position: relative/, '每个「?」自己就是气泡的定位锚点')
   assert.match(css, /\.cnt-summary \.cnt-hintbody \{[^}]*right: 0/, '结论行气泡右对齐、向左展开，不撑出横向滚动')
   assert.match(css, /\.cnt-statcard \.cnt-hint, \.cnt-table th \.cnt-hint \{[^}]*position: static/, '卡片与表头的气泡仍锚在自己的容器上')
   assert.equal(css.includes('cnt-notedays'), false, '区间说明与它的定宽槽都应已删除')
   assert.equal(css.includes('cnt-footer'), false, '页脚样式应随整块说明一起删除')
-  assert.ok(css.includes('.cnt-basis:hover .cnt-basispanel'), '口径面板要在悬停时展开')
-  assert.ok(css.includes('.cnt-basis:focus-within .cnt-basispanel'), '键盘聚焦也要能展开口径面板')
+  assert.ok(css.includes('.cnt-hint[data-open="true"] .cnt-hintbody'), '触屏点选也能展开规则气泡')
+  assert.match(css, /\.cnt-hintbtn::after \{[^}]*inset: -5px/, '小型说明按钮扩大有效命中区域')
+  assert.match(css, /\.cnt-table-wide th:first-child[^}]*position: sticky/, '宽表横滚时固定代码列')
+  assert.match(css, /\.cnt-flowwrap, \.cnt-detailchartwrap \{[^}]*min-width: 720px/, '窄屏图表局部横滚而非缩小全部文字')
+  assert.match(css, /\.cnt-cardsub \{[^}]*white-space: normal/, '关键副行不再强制单行省略')
   assert.match(css, /\.cnt-table th \.cnt-hintbody \{[^}]*right: 0/, '表头提示气泡要靠表头右侧展开')
   assert.match(css, /\.cnt-cardhead-table \{[^}]*padding-left: 10px/, '表卡标题左侧留白必须与首列 10px 对齐')
   // 排序箭头若占宽度，右对齐的表头就会比下面的数字左偏 13px。
@@ -549,7 +596,7 @@ test('P2 数据状态条：同步时间、缺口、修订、自检异常、成�
     t,
   }))
   const text = textOf(classNodes(tree, 'cnt-datastatus')[0])
-  assert.ok(text.includes('最近成功同步'), `状态条缺最近同步时间：${text}`)
+  assert.ok(text.includes('最近成功更新'), `状态条缺最近更新时间：${text}`)
   assert.ok(text.includes('缺口 2 条'), `状态条缺缺口数：${text}`)
   assert.ok(text.includes('已修订 2 处'), `状态条缺修订数：${text}`)
   assert.ok(text.includes('沪市 份额连续两日未变'), `状态条缺份额自检：${text}`)
@@ -646,7 +693,7 @@ test('P2 缺口面板：列出代码、日期与原因', () => {
   assert.ok(text.includes('2026-12-02'), '缺口日期')
 })
 
-test('P2 单只详情：近 10 日矩阵 + 底仓小卡', () => {
+test('单只详情保留自身序列与底仓小卡，不再混入池级矩阵', () => {
   const { mod, dictionaries } = mount()
   resetHooks()
   const t = (key) => dictionaries[NS].zh[key] ?? key
@@ -666,7 +713,6 @@ test('P2 单只详情：近 10 日矩阵 + 底仓小卡', () => {
       latest: { asOf: '2026-12-03', shares: 50e9, net: -4.183e9, flowRatePct: -1.96 },
     },
   }
-  const matrix = { dates: ['2026-12-02', '2026-12-03'], codes: ['510300', '510050'], net: [[1e9, -2e9], [null, 3e9]] }
   const tree = expand(mod.DetailView({
     selected: '510300',
     series,
@@ -675,16 +721,211 @@ test('P2 单只详情：近 10 日矩阵 + 底仓小卡', () => {
     range: '3m',
     onRangeChange: () => {},
     holders: P2_HOLDERS,
-    matrix,
     t,
   }))
   const text = textOf(tree)
   const titles = classNodes(tree, 'cnt-cardtitle').map(textOf)
-  assert.ok(titles.includes('近 10 日净申赎矩阵'), `缺矩阵标题：${titles}`)
+  assert.equal(titles.includes('近 10 日净申赎矩阵'), false, '池级矩阵移到总览趋势区')
+  assert.equal(classNodes(tree, 'cnt-matrix').length, 0)
   assert.ok(titles.includes('汇金底仓'), `缺底仓小卡：${titles}`)
-  const matrixTable = classNodes(tree, 'cnt-matrix')[0]
-  assert.ok(matrixTable, '矩阵表要带自己的类名以便横向滚动')
-  assert.ok(text.includes('-20.00'), `矩阵值按亿元显示：${text}`)
   assert.ok(text.includes('735.13 亿份'), `底仓小卡份额：${text}`)
   assert.ok(text.includes('必然已减持'), `锚定失效说明：${text}`)
+})
+
+test('手动更新是主操作：显示上次更新时间，超时提醒并在后台更新期间禁用', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const now = Date.parse('2026-12-04T18:00:00+08:00')
+  const lastSyncAt = now - 9 * 60 * 60 * 1000
+  let syncCount = 0
+  const tree = mod.SyncActions({
+    syncing: false,
+    updating: false,
+    refreshing: false,
+    lastSyncAt,
+    onSync: () => { syncCount += 1 },
+    onRefresh: () => {},
+    now,
+    t,
+  })
+  const primary = classNodes(tree, 'cnt-btnprimary')[0]
+  assert.equal(textOf(primary), '手动更新数据')
+  assert.equal(primary.props.disabled, false)
+  assert.equal(primary.props['aria-describedby'], 'cnt-sync-note')
+  primary.props.onClick()
+  assert.equal(syncCount, 1)
+  const note = classNodes(tree, 'cnt-syncmeta')[0]
+  assert.ok(textOf(note).includes('建议手动更新'))
+  assert.equal(note.props['data-tone'], 'warn')
+  assert.equal(note.props.role, 'status')
+
+  const fresh = mod.SyncActions({ syncing: false, updating: false, refreshing: false, lastSyncAt: now - 1000, onSync: () => {}, onRefresh: () => {}, now, t })
+  assert.ok(textOf(classNodes(fresh, 'cnt-syncmeta')[0]).includes('上次更新'))
+  const busy = mod.SyncActions({ syncing: false, updating: true, refreshing: false, lastSyncAt, onSync: () => {}, onRefresh: () => {}, now, t })
+  assert.equal(classNodes(busy, 'cnt-btnprimary')[0].props.disabled, true, '后台更新期间不能重复触发')
+  assert.equal(textOf(classNodes(busy, 'cnt-btnprimary')[0]), '正在更新…')
+  assert.equal(classNodes(busy, 'cnt-syncmeta')[0].props['data-tone'], 'busy')
+})
+
+test('指标说明跟随价格口径，收盘价列不再混称净值模式公式', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const render = (basis) => {
+    resetHooks()
+    return mod.Overview({
+      data: { asOf: '2026-12-03', basis, direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [] },
+      range: '3m', onRangeChange: () => {}, onOpenEtf: () => {}, holders: null, status: null, t,
+    })
+  }
+  const navRules = classNodes(render('nav'), 'cnt-hintbtn').map((button) => button.props['aria-label'])
+  assert.ok(navRules[0].includes('当日基金单位净值'), navRules[0])
+  assert.equal(navRules[0].includes('当日不复权收盘价'), false)
+  assert.ok(navRules[0].includes('实际参与累计的交易日数'), navRules[0])
+  assert.ok(navRules[0].includes('当日收盘价加总'), navRules[0])
+  assert.ok(navRules.at(-1).includes('只有净申赎金额采用页头标示的估算口径'), navRules.at(-1))
+  assert.ok(navRules.at(-1).includes('单只规模与结论中的池规模始终按收盘价'), navRules.at(-1))
+  const closeRules = classNodes(render('close'), 'cnt-hintbtn').map((button) => button.props['aria-label'])
+  assert.ok(closeRules[0].includes('当日不复权收盘价'), closeRules[0])
+})
+
+test('指数行过滤 ETF，关键列可排序且缺失值始终置底', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  resetHooks()
+  const props = {
+    data: {
+      asOf: '2026-12-03',
+      direction: P2_DIRECTION,
+      series: { dates: [], net: [], cum: [] },
+      groups: [{ index: '沪深300' }, { index: '上证50' }],
+      etfs: [
+        { code: '510300', name: '300ETF', index: '沪深300', net: -8e9, deltaShares: -2e9, flowRatePct: -3 },
+        { code: '510310', name: 'HS300ETF', index: '沪深300', net: 2e9, deltaShares: 1e9, flowRatePct: 2 },
+        { code: '510330', name: '华夏300', index: '沪深300', net: null, deltaShares: null, flowRatePct: null, gap: true },
+        { code: '510050', name: '50ETF', index: '上证50', net: 5e9, deltaShares: 3e9, flowRatePct: 4 },
+      ],
+    },
+    range: '3m', onRangeChange: () => {}, onOpenEtf: () => {}, holders: null, status: null, t,
+  }
+  const render = () => {
+    hookCursor = 0
+    return mod.Overview(props)
+  }
+  let tree = render()
+  classNodes(tree, 'cnt-groupfilter')[0].props.onClick({ stopPropagation: () => {} })
+  tree = render()
+  assert.equal(classNodes(tree, 'cnt-etfrow').length, 3, '只保留所选指数成员')
+  assert.ok(textOf(classNodes(tree, 'cnt-filterstatus')[0]).includes('3/4'))
+  assert.equal(classNodes(tree, 'cnt-groupfilter')[0].props['aria-pressed'], 'true')
+  const netSort = classNodes(tree, 'cnt-sortbtn').find((button) => button.props['aria-label'] === '净申赎(亿元) 未排序')
+  assert.ok(netSort, 'ETF 净申赎列必须可排序')
+  netSort.props.onClick()
+  tree = render()
+  let rows = classNodes(tree, 'cnt-etfrow')
+  assert.ok(textOf(rows[0]).includes('510310'), '降序时正值最大者在前')
+  assert.ok(textOf(rows[1]).includes('510300'))
+  assert.ok(textOf(rows[2]).includes('510330'), '缺失值降序置底')
+  classNodes(tree, 'cnt-sortbtn').find((button) => button.props['aria-label'] === '净申赎(亿元) 降序').props.onClick()
+  tree = render()
+  rows = classNodes(tree, 'cnt-etfrow')
+  assert.ok(textOf(rows[0]).includes('510300'), '升序时负值较小者在前')
+  assert.ok(textOf(rows[2]).includes('510330'), '缺失值升序也置底')
+  classNodes(tree, 'cnt-filterclear')[0].props.onClick()
+  tree = render()
+  assert.equal(classNodes(tree, 'cnt-etfrow').length, 4, '清除后恢复全部 ETF')
+})
+
+test('图表支持键盘逐日和点选读数，选中值无需悬停即可读取', () => {
+  const { mod } = mount()
+  const view = chartWithHover(mod)
+  let selection = classNodes(view.render(), 'cnt-chartselection')[0]
+  assert.ok(textOf(selection).includes('2026-11-30'), '默认选中最新交易日')
+  const wrap = classNodes(view.render(), 'cnt-chartwrap')[0]
+  wrap.props.onKeyDown({ key: 'ArrowLeft', preventDefault: () => {} })
+  selection = classNodes(view.render(), 'cnt-chartselection')[0]
+  assert.ok(textOf(selection).includes('2026-11-27'), `方向键应切换到前一交易日：${textOf(selection)}`)
+  assert.equal(selection.props.role, 'status')
+  const hits = classNodes(view.render(), 'cnt-hit')
+  hits[1].props.onClick({ clientX: 250, clientY: 60 })
+  const rendered = view.render()
+  assert.ok(textOf(classNodes(rendered, 'cnt-chartselection')[0]).includes('2026-11-25'), '点选同步固定读数')
+  assert.equal(classNodes(rendered, 'cnt-tip').length, 1, '点选同时保留视觉提示框')
+})
+
+test('池级矩阵位于总览趋势区，空缺口不再渲染独立卡片', () => {
+  const { mod } = mount()
+  const tree = p2Overview(mod)
+  assert.ok(classNodes(tree, 'cnt-matrix')[0], '总览必须包含池级矩阵')
+  assert.ok(textOf(classNodes(tree, 'cnt-matrix')[0]).includes('-20.00'))
+  resetHooks()
+  const empty = mod.Overview({
+    data: { asOf: '2026-12-03', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [] },
+    range: '3m', onRangeChange: () => {}, onOpenEtf: () => {}, holders: null,
+    status: { gaps: [], anomalies: [] }, t,
+  })
+  assert.ok(classNodes(empty, 'cnt-quality')[0], '数据质量入口保留')
+  assert.equal(classNodes(empty, 'cnt-gapscard').length, 0, '没有缺口时不占一张空卡')
+})
+
+test('指标说明支持触屏点选展开，并暴露正确的展开状态', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  resetHooks()
+  const props = {
+    data: { asOf: '2026-12-03', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [] },
+    range: '3m', onRangeChange: () => {}, onOpenEtf: () => {}, holders: null, status: null, t,
+  }
+  const render = () => {
+    hookCursor = 0
+    return mod.Overview(props)
+  }
+  classNodes(render(), 'cnt-hintbtn')[0].props.onClick()
+  const opened = render()
+  assert.equal(classNodes(opened, 'cnt-hint')[0].props['data-open'], 'true')
+  assert.equal(classNodes(render(), 'cnt-hintbtn')[0].props['aria-expanded'], 'true')
+  classNodes(render(), 'cnt-hintbtn')[0].props.onClick()
+  assert.equal(classNodes(render(), 'cnt-hint')[0].props['data-open'], 'false', '再次点击关闭')
+  classNodes(render(), 'cnt-hintbtn')[0].props.onClick()
+  let focused = false
+  classNodes(render(), 'cnt-hint')[0].props.onKeyDown({
+    key: 'Escape',
+    preventDefault: () => {},
+    currentTarget: { querySelector: () => ({ focus: () => { focused = true } }) },
+  })
+  assert.equal(classNodes(render(), 'cnt-hint')[0].props['data-open'], 'false', 'Esc 关闭且不被焦点重新打开')
+  assert.equal(focused, true)
+})
+
+test('overview 就绪也不能覆盖 status 的后台更新态，空态共用忙碌禁用', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const state = mod.effectiveStateOf(
+    { state: 'ready' },
+    { state: null },
+    { state: 'backfilling' },
+  )
+  assert.equal(state, 'backfilling')
+  assert.equal(mod.syncBusy(false, state), true)
+  const empty = mod.EmptyState({ onSync: () => {}, syncing: mod.syncBusy(false, state), t })
+  assert.equal(classNodes(empty, 'cnt-btnprimary')[0].props.disabled, true, '空态入口同样不能重复更新')
+  assert.equal(textOf(classNodes(empty, 'cnt-btnprimary')[0]), '正在更新…')
+})
+
+test('窄屏初始最新日和键盘目标列会滚入可视区域', () => {
+  const { mod } = mount()
+  const calls = []
+  const node = {
+    scrollWidth: 720,
+    clientWidth: 264,
+    scrollLeft: 0,
+    scrollTo: (options) => { calls.push(options); node.scrollLeft = options.left },
+  }
+  mod.scrollChartIndexIntoView(node, CHART.labels.length - 1, CHART.labels.length)
+  assert.equal(node.scrollLeft, 456, '默认最新日定位到最右端')
+  mod.scrollChartIndexIntoView(node, 0, CHART.labels.length)
+  assert.equal(node.scrollLeft, 0, 'Home 首列重新进入可视区')
+  assert.deepEqual(calls.map((call) => call.behavior), ['auto', 'auto'], '定位不引入装饰动画')
+  const fallback = { scrollWidth: 720, clientWidth: 264, scrollLeft: 0 }
+  mod.scrollChartIndexIntoView(fallback, CHART.labels.length - 1, CHART.labels.length)
+  assert.equal(fallback.scrollLeft, 456, '无 scrollTo 时也能定位')
 })

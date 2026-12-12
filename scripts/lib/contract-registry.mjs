@@ -207,8 +207,8 @@ const EM = [
     shadow: {
       since: '2026-11-27',
       verdict: 'HTTP_STATUS 403',
-      evidence: '2026-11-28 direct Akamai 403; proxy TLS reset; company_tickers shape verified via host egress',
-      revisit: '2026-12-05',
+      evidence: '2026-11-28 direct Akamai 403; proxy TLS reset; company_tickers shape verified via host egress; 2026-12-12 re-probe from Taipei egress still TRANSPORT (fetch failed)',
+      revisit: '2027-01-12',
     },
   }),
   ds('official', 'sec_filings', 'weekly', { ticker: 'AAPL', limit: 5 }, {
@@ -216,8 +216,8 @@ const EM = [
     shadow: {
       since: '2026-11-27',
       verdict: 'HTTP_STATUS 403',
-      evidence: '2026-11-28 direct 403/proxy TLS reset; submissions recent columns verified via host egress; recent-only scope',
-      revisit: '2026-12-05',
+      evidence: '2026-11-28 direct 403/proxy TLS reset; submissions recent columns verified via host egress; recent-only scope; 2026-12-12 re-probe from Taipei egress still TRANSPORT (fetch failed)',
+      revisit: '2027-01-12',
     },
   }),
   ds('official', 'sec_daily_filings', 'weekly', { filing_date: dayShift(-1) }, {
@@ -225,8 +225,8 @@ const EM = [
     shadow: {
       since: '2026-11-27',
       verdict: 'HTTP_STATUS 403',
-      evidence: '2026-11-28 direct 403/proxy TLS reset; real idx proves wrapped fixed-width header and QTR path, parser fixed; live 2026 idx still blocked',
-      revisit: '2026-12-05',
+      evidence: '2026-11-28 direct 403/proxy TLS reset; real idx proves wrapped fixed-width header and QTR path, parser fixed; live 2026 idx still blocked; 2026-12-12 re-probe from Taipei egress still TRANSPORT (fetch failed)',
+      revisit: '2027-01-12',
     },
   }),
   ds('official', 'sec_fulltext_search', 'weekly', { q: '"apple"', forms: ['8-K'], limit: 3 }, {
@@ -234,8 +234,8 @@ const EM = [
     shadow: {
       since: '2026-11-27',
       verdict: 'HTTP_STATUS 403',
-      evidence: '2026-11-28 direct 403/proxy TLS reset; hits._source.adsh/ciks/display_names verified via host egress',
-      revisit: '2026-12-05',
+      evidence: '2026-11-28 direct 403/proxy TLS reset; hits._source.adsh/ciks/display_names verified via host egress; 2026-12-12 re-probe from Taipei egress still TRANSPORT (fetch failed)',
+      revisit: '2027-01-12',
     },
   }),
   ds('official', 'sec_market_frame', 'weekly', { tag: 'Assets', unit: 'USD', period: 'CY2025Q1I' }, {
@@ -244,8 +244,8 @@ const EM = [
     shadow: {
       since: '2026-11-27',
       verdict: 'HTTP_STATUS 403',
-      evidence: '2026-11-28 direct 403/proxy TLS reset; frames pts=5655 and instant/duration rows verified via host egress',
-      revisit: '2026-12-05',
+      evidence: '2026-11-28 direct 403/proxy TLS reset; frames pts=5655 and instant/duration rows verified via host egress; 2026-12-12 re-probe from Taipei egress still TRANSPORT (fetch failed)',
+      revisit: '2027-01-12',
     },
   }),
   // push2 系（个股基本面 / ST 名单）：字段已用录制真报文验证，但 2026-11-22 16:00 后本机出口对该域名
