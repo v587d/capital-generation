@@ -48,6 +48,15 @@ const round2 = (value) => (value === null || !Number.isFinite(value) ? null : Ma
 export function createService({ store, sync, now = () => Date.now(), holderCredential = null }) {
   const syncState = () => (typeof sync?.snapshot === 'function' ? sync.snapshot() : { running: false, phase: 'idle', progress: { done: 0, total: 0 }, lastError: null })
 
+  /** A union of stored rows would compress an unpublished session and bridge its neighbouring deltas. */
+  const datesOf = (state, rowsByCode) => {
+    const dateSet = new Set()
+    for (const rows of rowsByCode.values()) for (const row of rows) dateSet.add(row[0])
+    return Array.isArray(state.calendar) && state.calendar.length > 0
+      ? [...new Set(state.calendar)].sort()
+      : [...dateSet].sort()
+  }
+
   /** Storage is read on every call: the page polls while backfilling and must see progress. */
   async function load() {
     const [state, seriesMap, indexMap, navMap, calibration, quotes] = await Promise.all([
@@ -59,16 +68,10 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       store.readQuotes(),
     ])
     const rowsByCode = new Map()
-    const dateSet = new Set()
-    for (const code of POOL_CODES) {
-      const rows = seriesMap.get(code)?.rows ?? []
-      rowsByCode.set(code, rows)
-      for (const row of rows) dateSet.add(row[0])
-    }
+    for (const code of POOL_CODES) rowsByCode.set(code, seriesMap.get(code)?.rows ?? [])
     const navByCode = new Map()
     for (const [code, value] of navMap.entries()) navByCode.set(code, new Map(value.rows ?? []))
-    const dates = [...dateSet].sort()
-    return { state, rowsByCode, indexMap, navByCode, calibration, quotes, dates }
+    return { state, rowsByCode, indexMap, navByCode, calibration, quotes, dates: datesOf(state, rowsByCode) }
   }
 
   const rowAt = (rows, date) => (date === null ? undefined : rows.find((row) => row[0] === date))
@@ -194,8 +197,13 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       const codeSet = new Set(codes)
       const groupFlows = metricFlows.map((flow) => {
         let net = 0
-        for (const [code, amount] of flow.byCode ?? []) if (codeSet.has(code)) net += amount
-        return { ...flow, net }
+        let covered = 0
+        for (const [code, amount] of flow.byCode ?? []) {
+          if (!codeSet.has(code)) continue
+          net += amount
+          covered += 1
+        }
+        return { ...flow, net, covered }
       })
       const amounts = [...(today?.byCode ?? new Map()).entries()]
         .filter(([code]) => codeSet.has(code))
@@ -293,7 +301,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
     const poolScale = etfs.reduce((sum, etf) => sum + (Number.isFinite(etf.scale) ? etf.scale : 0), 0)
     const bp20 = poolScale > 0 && Number.isFinite(sums['20d']) ? round2((sums['20d'] / poolScale) * 10_000) : null
     // 结论句要能回答「今天这笔在 20 日里算大还是小」：日均的分母是真正参与累计的天数，不是常数 20。
-    const cum20Days = Math.min(TRADING_WINDOW['20d'], metricFlows.length)
+    const cum20Days = tail(metricFlows, TRADING_WINDOW['20d']).length
     const avg20 = cum20Days > 0 && Number.isFinite(sums['20d']) ? Math.round(sums['20d'] / cum20Days) : null
     const matrixDates = metricFlows.slice(-MATRIX_DAYS).map((flow) => flow.date)
     const matrix = {
@@ -366,8 +374,8 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
     const indexValues = []
     const deltaShares = []
     const net = []
-    let previous
-    for (const date of windowDates) {
+    for (let index = 0; index < windowDates.length; index += 1) {
+      const date = windowDates[index]
       const row = byDate.get(date)
       navValues.push(navByDate.get(date) ?? null)
       if (row === undefined) {
@@ -381,11 +389,12 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       shares.push(row[1])
       close.push(row[2])
       indexValues.push(indexByDate.get(date) ?? null)
-      const delta = previous === undefined || previous[1] === undefined ? null : row[1] - previous[1]
+      // Same alignment as buildFlows: a missing previous session is a gap, never a bridged delta.
+      const previous = index > 0 ? byDate.get(windowDates[index - 1]) : undefined
+      const delta = previous === undefined ? null : row[1] - previous[1]
       const price = basis === 'nav' ? (navByDate.get(date) ?? null) : row[2]
       deltaShares.push(delta)
       net.push(delta === null || price === null ? null : Math.round(delta * price))
-      previous = row
     }
     const latestRow = byDate.get(asOf)
     const latestPrevious = at > 0 ? byDate.get(dates[at - 1]) : undefined
@@ -423,14 +432,14 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
    * withheld (`total_share_below_anchor`) instead of extrapolated.
    */
   async function holders() {
-    const { rowsByCode, calibration, dates } = await load()
+    const { rowsByCode, calibration, dates, state } = await load()
     const { asOf } = resolveAsOf(rowsByCode, dates)
     const total = POOL_CODES.length
     const credential = typeof holderCredential === 'function' ? await holderCredential().catch(() => null) : null
     if (calibration === null) {
       return {
         available: false,
-        reason: credential === false ? 'credential_missing' : 'not_synced',
+        reason: credential === false ? 'credential_missing' : state.lastRunAt > 0 ? 'upstream_failed' : 'not_synced',
         anchorReport: ANCHOR_REPORT,
         asOf: null,
         institutionsAsOf: null,
@@ -495,10 +504,11 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
    * Self-check for the status bar: a whole exchange whose shares did not move for a session usually
    * means the source did not update, not that every fund was flat.
    */
-  function anomaliesOf(rowsByCode, dates) {
-    if (dates.length < 2) return []
-    const last = dates[dates.length - 1]
-    const previous = dates[dates.length - 2]
+  function anomaliesOf(rowsByCode, dates, asOf) {
+    const at = asOf === null ? -1 : dates.indexOf(asOf)
+    if (at < 1) return []
+    const last = dates[at]
+    const previous = dates[at - 1]
     const out = []
     for (const market of ['SH', 'SZ']) {
       const codes = POOL.filter((etf) => etf.exchange === market).map((etf) => etf.code)
@@ -518,7 +528,15 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
   }
 
   async function status() {
-    const [{ state, rowsByCode, dates }, live] = await Promise.all([load(), Promise.resolve(syncState())])
+    // The 2s poll only needs state and shares; reading NAV/indices/calibration here is wasted work.
+    const [state, seriesMap, live] = await Promise.all([
+      store.readState(),
+      store.readAllSeries(),
+      Promise.resolve(syncState()),
+    ])
+    const rowsByCode = new Map()
+    for (const code of POOL_CODES) rowsByCode.set(code, seriesMap.get(code)?.rows ?? [])
+    const dates = datesOf(state, rowsByCode)
     return {
       state: live.running ? 'backfilling' : state.lastRunAt > 0 ? 'ready' : 'empty',
       lastSyncAt: state.lastRunAt,
@@ -529,7 +547,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       lastError: live.lastError,
       gaps: state.gaps,
       revisions: state.revisions,
-      anomalies: anomaliesOf(rowsByCode, dates),
+      anomalies: anomaliesOf(rowsByCode, dates, resolveAsOf(rowsByCode, dates).asOf),
       pending: state.pending,
       sources: state.sources,
     }

@@ -150,6 +150,13 @@ test('sanitize：只把非有限数与 undefined 变成 null，不动合法值',
   assert.deepEqual(sanitize({ a: Number.NaN, b: undefined, c: 0, d: null, e: [1, undefined] }), { a: null, b: null, c: 0, d: null, e: [1, null] })
 })
 
+test('同步：请求体超过上限返回 400，不让读取异常变成 500', async () => {
+  const handler = createRouteHandler(fakeService(), { sync() {}, ensureFresh: async () => ({ running: false }) })
+  const response = await invoke(handler, { method: 'POST', url: `${ROUTE_PATH}/sync`, body: { blob: 'x'.repeat(9000) } })
+  assert.equal(response.status, 400)
+  assert.equal(response.json.code, 'invalid_query')
+})
+
 test('底仓接口：同样先过认证围栏，服务层没有 holders 时给 503', async () => {
   const service = fakeService()
   const fenced = createRouteHandler(service, { sync() {} }, { authorize: () => 401 })

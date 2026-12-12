@@ -17,6 +17,18 @@ function sharesOn(date, code) {
   return base + day
 }
 
+function countingStore(store) {
+  const writes = []
+  return {
+    writes,
+    ...store,
+    putSeriesRows(code, incoming) {
+      writes.push({ code, rows: incoming.length })
+      return store.putSeriesRows(code, incoming)
+    },
+  }
+}
+
 function fakeUpstream(overrides = {}) {
   const calls = { sse: [], szse: [], closes: [], nav: [], quotes: 0, topHolders: [] }
   const ms = (date) => Date.parse(`${date}T00:00:00+08:00`)
@@ -142,10 +154,103 @@ test('首次同步：写入池内全部代码、最后交易日与新上市队�
   upstream.calls.sse.length = 0
   sync.sync()
   await settle(sync)
-  // Only the two most recent published days are re-read; older days are already final.
-  assert.deepEqual(upstream.calls.sse, [CALENDAR.at(-1)].filter((date) => date >= '2026-11-29'))
+  // Only the two most recent published sessions are re-read; older days are already final.
+  assert.deepEqual(upstream.calls.sse, ['2026-11-27', '2026-11-30'])
   const second = await store.readState()
   assert.equal(second.revisions, state.revisions, '未变化的重读不应记修订')
+})
+
+test('回补批量写：按交易日攒批，写入次数远少于逐日逐只', async () => {
+  const store = countingStore(memoryStore())
+  const sync = createSync({ store, upstream: fakeUpstream(), now: () => NOW })
+  sync.sync()
+  await settle(sync)
+
+  const shCodes = POOL.filter((etf) => etf.exchange === 'SH').map((etf) => etf.code)
+  const shWrites = store.writes.filter((write) => shCodes.includes(write.code))
+  assert.equal(shWrites.length, shCodes.length, `${CALENDAR.length} 个交易日应攒成一批，而不是逐日写 ${shCodes.length * CALENDAR.length} 次`)
+  for (const code of shCodes) {
+    const rows = (await store.readSeries(code)).rows
+    assert.equal(rows.length, CALENDAR.length)
+    assert.equal(rows.at(-1)[1], sharesOn(CALENDAR.at(-1), code))
+  }
+})
+
+test('SSE 写入失败：整批记缺口，已写入的代码保留，下一轮续跑补齐', async () => {
+  const store = memoryStore()
+  const shCodes = POOL.filter((etf) => etf.exchange === 'SH').map((etf) => etf.code)
+  let failOnce = true
+  const failingStore = {
+    ...store,
+    putSeriesRows(code, incoming) {
+      if (failOnce && code === shCodes[0]) {
+        failOnce = false
+        throw new Error('storage down')
+      }
+      return store.putSeriesRows(code, incoming)
+    },
+  }
+  const sync = createSync({ store: failingStore, upstream: fakeUpstream(), now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const first = await store.readState()
+  assert.ok(first.gaps.some((gap) => gap.reason === 'fetch_failed'), '写入失败不能静默吞掉')
+  assert.equal((await store.readSeries(shCodes[0])).rows.length, 0)
+
+  sync.sync()
+  await settle(sync)
+  for (const code of shCodes) assert.equal((await store.readSeries(code)).rows.length, CALENDAR.length)
+})
+
+test('跨周末：周一重读周五盘后预估并记修订，今日未披露不请求也不记缺口', async () => {
+  const store = memoryStore()
+  const monday = Date.parse('2026-12-07T10:00:00+08:00')
+  const calendar = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07']
+  const calls = []
+  let confirmed = false
+  const upstream = {
+    calls,
+    async tradingCalendar() { return calendar },
+    async sseSnapshot(date) {
+      const target = date ?? '2026-12-04'
+      calls.push(target)
+      if (target === '2026-12-07') return []
+      return POOL.map((etf) => ({
+        fund_code: etf.code,
+        fund_name: etf.name,
+        shares: 1_000_000_000 + (confirmed && target === '2026-12-04' && etf.code === '510300' ? 500_000 : 0),
+      }))
+    },
+    async szseSnapshot() { return [] },
+    async szseHistory() { return { rows: [] } },
+    async closes() { return new Map() },
+    async indexSeries() { return new Map() },
+    async holdersCredential() { return false },
+    async topHolders() { return [] },
+    async institutions() { return [] },
+    async navLatest() { return [] },
+    async navRange() { return [] },
+    async quotes() { return [] },
+  }
+  await store.putState({
+    lastRunAt: monday - 3_600_000,
+    lastTradeDate: '2026-12-04',
+    backfill: { from: '2026-12-01', to: '2026-12-04', done: 10, total: 10 },
+    gaps: [], revisions: 0, universe: [], pending: [], sources: [],
+  })
+  for (const etf of POOL) await store.putSeriesRows(etf.code, [['2026-12-04', 1_000_000_000, 4]])
+
+  const sync = createSync({ store, upstream, now: () => monday })
+  confirmed = true
+  sync.sync()
+  await settle(sync)
+
+  const state = await store.readState()
+  assert.equal((await store.readSeries('510300')).rows.at(-1)[1], 1_000_500_000, '周五预估值应在周一被确认')
+  assert.equal(state.revisions, 1)
+  assert.equal(calls.includes('2026-12-07'), false, '不应请求尚未披露的今天')
+  assert.ok(state.gaps.every((gap) => gap.date !== '2026-12-07'), '未披露的今天不应记缺口')
+  assert.equal(state.backfill.to, '2026-12-04')
 })
 
 test('修订：预估值被交易所改成另一份时记一次修订，而不是静默覆盖', async () => {

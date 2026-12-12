@@ -22,6 +22,8 @@ const GAP_WINDOW_DAYS = 30
 const MAX_GAPS = 240
 const MAX_PENDING = 60
 const MAX_CONSECUTIVE_FAILURES = 3
+/** Flush a bounded batch: one failed write then costs at most this many sessions, not a whole backfill. */
+const SSE_BATCH_DATES = 20
 /** 底仓/机构占比一年只变一两次：缓存一天，命中就不发请求。 */
 export const HOLDERS_TTL_MS = 24 * 3_600_000
 /** 报告日总份额回看窗口：报告日若不是交易日，深交所按「不晚于报告日」的最近一条取值。 */
@@ -109,13 +111,19 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
 
     const shCodes = POOL.filter((etf) => etf.exchange === 'SH').map((etf) => etf.code)
     const szCodes = POOL.filter((etf) => etf.exchange === 'SZ').map((etf) => etf.code)
-    // The last two published days are always re-read: an evening snapshot is provisional and the
-    // next morning confirms it, and that correction is the only reason `revisions` exists.
-    const recent = (date) => date >= dateOf(now() - 2 * DAY_MS)
+    // The trading calendar already carries today's partial bar, so "recent" must be measured from
+    // the last published session, not wall-clock days: a Friday evening snapshot is confirmed on
+    // Monday morning, and a weekend/holiday must not produce a request for an unpublished session.
+    const today = beijingParts(now()).date
+    const beforeToday = dates.filter((date) => date < today)
+    const cutoff = beforeToday.includes(state.lastTradeDate) ? state.lastTradeDate : beforeToday.at(-1) ?? ''
+    const published = dates.filter((date) => date <= cutoff)
+    const recentDates = new Set(published.slice(-2))
+    const recent = (date) => recentDates.has(date)
     const missingByCode = new Map()
     for (const code of POOL_CODES) {
       const have = existing(code)
-      missingByCode.set(code, dates.filter((date) => !have.has(date) || recent(date)))
+      missingByCode.set(code, published.filter((date) => !have.has(date) || recent(date)))
     }
     const sseDates = [...new Set(shCodes.flatMap((code) => missingByCode.get(code)))]
     const szPlans = szCodes
@@ -138,7 +146,24 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     // already contains today's partial bar, which would otherwise look like "today is confirmed".
     let latestPublished = state.lastTradeDate ?? ''
     const gapRecent = (date) => date >= dateOf(now() - GAP_WINDOW_DAYS * DAY_MS)
-    const shCodesByDate = new Map()
+    const buffered = new Map(shCodes.map((code) => [code, []]))
+    const bufferedDates = []
+    const flushShares = async () => {
+      for (const code of shCodes) {
+        const incoming = buffered.get(code)
+        if (incoming.length === 0) continue
+        const result = await store.putSeriesRows(code, incoming)
+        count.revisions += result.revisions
+      }
+      for (const date of bufferedDates) if (date > latestPublished) latestPublished = date
+    }
+    const clearBuffer = () => {
+      for (const code of shCodes) buffered.get(code).length = 0
+      bufferedDates.length = 0
+    }
+    const markBufferedGaps = () => {
+      for (const date of bufferedDates) if (gapRecent(date)) gaps.push({ code: '*', date, reason: 'fetch_failed' })
+    }
 
     phase = 'sse'
     let failures = 0
@@ -151,16 +176,30 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
           if (gapRecent(date)) gaps.push({ code: '*', date, reason: 'no_snapshot' })
         } else {
           const byCode = new Map(rows.map((row) => [row.fund_code, row]))
-          shCodesByDate.set(date, byCode)
-          if (date > latestPublished) latestPublished = date
+          bufferedDates.push(date)
           for (const code of shCodes) {
             const row = byCode.get(code)
             if (row === undefined) {
               if (gapRecent(date)) gaps.push({ code, date, reason: 'not_in_snapshot' })
               continue
             }
-            const result = await store.putSeriesRows(code, [[date, row.shares, null]])
-            count.revisions += result.revisions
+            buffered.get(code).push([date, row.shares, null])
+          }
+          if (bufferedDates.length >= SSE_BATCH_DATES) {
+            try {
+              await flushShares()
+            } catch (error) {
+              markSource('sse', error)
+              markBufferedGaps()
+              failures += 1
+              log(`SSE 写入失败：${error instanceof Error ? error.message : String(error)}`)
+            } finally {
+              clearBuffer()
+            }
+            if (failures >= MAX_CONSECUTIVE_FAILURES) {
+              log(`SSE 连续 ${failures} 次失败，本轮停止抓取`)
+              break
+            }
           }
         }
       } catch (error) {
@@ -173,6 +212,16 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
         }
       }
       progress.done += 1
+    }
+    // An early break must still persist the sessions already fetched successfully.
+    try {
+      await flushShares()
+    } catch (error) {
+      markSource('sse', error)
+      markBufferedGaps()
+      log(`SSE 写入失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      clearBuffer()
     }
 
     phase = 'szse'
@@ -219,7 +268,7 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
 
     // Unit NAV is the preferred 金额 price basis; it only backfills once, then tracks the latest date.
     if (fuyaoReady) {
-      const navTarget = latestPublished === '' ? lastCal : latestPublished
+      const navTarget = latestPublished === '' ? cutoff : latestPublished
       const navNeeded = POOL.filter((etf) => {
         const rows = navMap.get(etf.code)?.rows ?? []
         return rows.length === 0 || rows[rows.length - 1][0] < navTarget
@@ -391,8 +440,9 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     const next = {
       lastRunAt: now(),
       lastTradeDate: latestPublished === '' ? null : latestPublished,
-      backfill: { from: horizonStart, to: lastCal, done: progress.done, total: progress.total },
+      backfill: { from: horizonStart, to: cutoff, done: progress.done, total: progress.total },
       gaps: mergedGaps,
+      calendar: dates,
       revisions: state.revisions + count.revisions,
       universe,
       pending,

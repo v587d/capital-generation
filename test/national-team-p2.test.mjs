@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { POOL, POOL_CODES } from '../national-team/etf-catalog.js'
+import { INDEX_GROUPS, POOL, POOL_CODES } from '../national-team/etf-catalog.js'
 import { createService } from '../national-team/service.js'
 import { memoryStore } from './national-team-harness.mjs'
 
@@ -60,6 +60,11 @@ async function seeded({ navSkip = null, holders = true, dates = DATES } = {}) {
 }
 
 const serviceOf = (store, extra = {}) => createService({ store, sync: idleSync, now: () => NOW, ...extra })
+
+async function withCalendar(store, dates) {
+  await store.putState({ ...(await store.readState()), calendar: dates })
+  return store
+}
 
 test('价格口径：全窗口都有净值时整页按净值，缺一条就整页回落收盘价', async () => {
   const navPage = await serviceOf(await seeded()).overview('3m')
@@ -186,6 +191,70 @@ test('自检：一个市场整片份额两日不变时给出异常', async () =>
   assert.deepEqual(status.anomalies.map((item) => item.market), ['SH'])
   assert.equal(status.anomalies[0].date, ASOF)
   assert.equal(status.anomalies[0].reason, 'frozen_shares')
+})
+
+test('单只序列：缺披露日不跨缺口搭桥，顶部大数与最近 10 日表同口径', async () => {
+  const dates = DATES.slice(-80)
+  const gapPrevious = dates.length - 2
+  const gapEarlier = dates.length - 6
+  const store = memoryStore()
+  for (const etf of POOL) {
+    const rows = dates
+      .filter((date, index) => !(etf.code === '510300' && (index === gapPrevious || index === gapEarlier)))
+      .map((date, index) => [date, sharesAt(index), closeAt(index)])
+    await store.putSeriesRows(etf.code, rows)
+  }
+  await withCalendar(store, dates)
+  const single = await serviceOf(store).series('510300', '3m')
+  const atGapPrevious = single.data.dates.indexOf(dates[gapPrevious])
+  const atGapEarlier = single.data.dates.indexOf(dates[gapEarlier])
+  assert.equal(single.data.net[atGapPrevious], null)
+  assert.equal(single.data.net[atGapEarlier], null)
+  assert.equal(single.data.net[atGapEarlier + 1], null, '缺口后的下一日不得用更早的份额搭桥')
+  assert.equal(single.data.latest.net, single.data.net.at(-1), '顶部大数与序列末值必须同口径')
+})
+
+test('分指数分位：整组当天无成员披露时该日不进样本', async () => {
+  const dates = DATES.slice(-80)
+  const gap = dates[40]
+  const groupCodes = POOL.filter((etf) => etf.index === INDEX_GROUPS[0].index).map((etf) => etf.code)
+  const store = memoryStore()
+  for (const etf of POOL) {
+    const rows = dates
+      .filter((date) => !(groupCodes.includes(etf.code) && date === gap))
+      .map((date, index) => [date, sharesAt(index), closeAt(index)])
+    await store.putSeriesRows(etf.code, rows)
+  }
+  await withCalendar(store, dates)
+  const data = await serviceOf(store).overview('3m')
+  // 缺披露当天和其后的前一个交易日无法配对，两天都不进样本。
+  assert.equal(data.groups[0].percentile.net.n, 77)
+  assert.equal(data.groups[1].percentile.net.n, 79)
+})
+
+test('一句话结论：日均分母只算真正有覆盖的交易日', async () => {
+  const dates = DATES.slice(-12)
+  const gap = dates[5]
+  const store = memoryStore()
+  for (const etf of POOL) {
+    const rows = dates.filter((date) => date !== gap).map((date, index) => [date, sharesAt(index), closeAt(index)])
+    await store.putSeriesRows(etf.code, rows)
+  }
+  await withCalendar(store, dates)
+  const data = await serviceOf(store).overview('3m')
+  // 缺口当天与次日无配对，11 个候选中只有 9 天真正参与累计。
+  assert.equal(data.direction.avg20, Math.round(data.direction.net20 / 9))
+})
+
+test('底仓：同步过但底仓缓存缺失时报读取失败，未同步才报尚未同步', async () => {
+  const store = await seeded({ holders: false })
+  await store.putState({
+    lastRunAt: NOW, lastTradeDate: ASOF,
+    backfill: { from: DATES[0], to: ASOF, done: 1, total: 1 },
+    gaps: [], revisions: 0, universe: [], pending: [], sources: [],
+  })
+  const holders = await serviceOf(store, { holderCredential: async () => true }).holders()
+  assert.equal(holders.reason, 'upstream_failed')
 })
 
 test('同步进行中：overview 报 backfilling，页面才会轮询进度并在收尾后自动刷新', async () => {

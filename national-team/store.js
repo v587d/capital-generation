@@ -81,6 +81,8 @@ const stateSchema = z.object({
     total: z.number().int(),
   }),
   gaps: z.array(z.object({ code: z.string(), date: z.string(), reason: z.string() })),
+  /** Trading calendar of the last sync, so a session with no published shares stays a visible gap. */
+  calendar: z.array(z.string()).optional(),
   revisions: z.number().int(),
   /** Every ETF code ever seen in an exchange snapshot; the code-set diff is the new-listing queue. */
   universe: z.array(z.string()),
@@ -116,6 +118,7 @@ export function emptyState() {
     lastTradeDate: null,
     backfill: { from: '', to: '', done: 0, total: 0 },
     gaps: [],
+    calendar: [],
     revisions: 0,
     universe: [],
     pending: [],

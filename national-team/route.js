@@ -134,7 +134,12 @@ export function createRouteHandler(service, sync, options = {}) {
         return
       }
       if (method === 'POST' && path === `${ROUTE_PATH}/sync`) {
-        await readBody(req)
+        try {
+          await readBody(req)
+        } catch {
+          send(res, 400, { ok: false, code: 'invalid_query', message: '请求体过大' })
+          return
+        }
         if (typeof sync?.sync !== 'function') {
           send(res, 503, { ok: false, code: 'store_unavailable', message: '同步服务未就绪' })
           return

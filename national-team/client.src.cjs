@@ -1649,9 +1649,8 @@ function HoldersSection({ holders, t }) {
     h('span', null, h('span', { className: 'cnt-cardtitle' }, t('holders.title'))),
     h(Hint, { label: t('holders.title'), hint: t('hint.holder') }))
   if (data === null) {
-    const reason = holders.code === 'store_unavailable' ? 'upstream_failed' : 'upstream_failed'
     return h('section', { className: 'cnt-card' }, head,
-      h('div', { className: 'cnt-cardbodynote' }, t(`holders.unavailable.${reason}`)))
+      h('div', { className: 'cnt-cardbodynote' }, t('holders.unavailable.upstream_failed')))
   }
   if (data.available !== true) {
     const reason = data.reason === 'credential_missing' ? 'credential_missing' : data.reason === 'not_synced' ? 'not_synced' : 'upstream_failed'
@@ -2016,12 +2015,12 @@ function syncBusy(syncing, effectiveState) {
   return syncing || effectiveState === 'backfilling'
 }
 
-function UpdateButton({ busy, onSync, t }) {
+function UpdateButton({ busy, onSync, t, describedBy }) {
   return h('button', {
     type: 'button',
     className: 'cnt-btn cnt-btnprimary',
     disabled: busy,
-    'aria-describedby': 'cnt-sync-note',
+    'aria-describedby': describedBy,
     onClick: () => { void onSync() },
   }, busy ? t('syncing') : t('sync'))
 }
@@ -2038,7 +2037,7 @@ function SyncActions({ syncing, updating, refreshing, lastSyncAt, onSync, onRefr
         : t('sync.manual')
   return h('div', { className: 'cnt-sync' },
     h('div', { className: 'cnt-headactions' },
-      h(UpdateButton, { busy, onSync, t }),
+      h(UpdateButton, { busy, onSync, t, describedBy: 'cnt-sync-note' }),
       h('button', {
         type: 'button',
         className: 'cnt-btn',
