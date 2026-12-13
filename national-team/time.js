@@ -8,7 +8,7 @@ const DATE = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
 })
 const DAY_AND_HOUR = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 })
 
 /** `YYYY-MM-DD` in Beijing; `null` for anything that is not a usable epoch. */
@@ -19,11 +19,11 @@ export function beijingDate(ms) {
   return DATE.format(date)
 }
 
-/** `{ date, hour }` in Beijing; the hour drives the T+1 provisional window. */
+/** `{ date, hour, minute }` in Beijing; the hour drives the T+1 provisional window. */
 export function beijingParts(ms) {
   const parts = DAY_AND_HOUR.formatToParts(new Date(ms))
   const of = (type) => parts.find((part) => part.type === type)?.value ?? ''
-  return { date: `${of('year')}-${of('month')}-${of('day')}`, hour: Number(of('hour')) }
+  return { date: `${of('year')}-${of('month')}-${of('day')}`, hour: Number(of('hour')), minute: Number(of('minute')) }
 }
 
 /** Wall-clock date of a `YYYY-MM-DD HH:MM:SS` quote stamp, or `null` when unreadable. */

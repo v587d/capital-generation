@@ -54,7 +54,7 @@
     - id: capital-watchlist
       name: './watchlist/index.js'
 
-# ── 国家队动向 (host plane) ───────────────────────────────────────────────────
+# ── 宽基ETF动向 (host plane) ───────────────────────────────────────────────────
 # Same injection reason and the same literal path-like `name` rule as chart-ui/watchlist. The row
 # reaches the exchanges itself and imports ../lib/sources/official-etf-shares.js + tencent-http.js
 # (shared parsers), so no second copy of the official-share or K-line parsing lives in the package.

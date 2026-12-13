@@ -11,6 +11,7 @@ import {
   breadth,
   buildFlows,
   cumulate,
+  extremeDays,
   flowPercentiles,
   indexChange,
   persistence,
@@ -21,7 +22,7 @@ import {
   TRADING_WINDOW,
   windowSums,
 } from './flow-metrics.js'
-import { ANCHOR_REPORT, anchorOf, explainOf, reportPct } from './holders-metrics.js'
+import { ANCHOR_REPORT, anchorOf, explainOf, reductionFloorOf, reportPct } from './holders-metrics.js'
 import { beijingParts } from './time.js'
 
 export const RANGES = ['3m', '6m', '1y']
@@ -36,6 +37,8 @@ const MIN_COVERAGE_RATIO = 0.6
 const PROVISIONAL_HOUR = 15
 /** Detail-page matrix: 10 sessions × the pool. */
 const MATRIX_DAYS = 10
+const RECENT_DIVERGENCE_DAYS = 5
+const BENCHMARK_INDEX = '沪深300'
 
 const ratio = (numerator, denominator) => {
   if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return null
@@ -121,6 +124,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       currentPct: anchor.pct,
       anchored: anchor.anchored,
       note: anchor.note,
+      reductionFloorShares: reductionFloorOf(holdShare, row === undefined ? null : row[1]),
     }
   }
 
@@ -151,6 +155,8 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
         groups: [],
         etfs: [],
         matrix: { dates: [], codes: POOL_CODES, net: [] },
+        extremes: [],
+        basisNote: null,
         pending: state.pending.slice(0, 20),
         quoteAsOf: null,
         meta: { asOf: null, capturedAt: stamp, coverage, priceBasis: 'close', provisional: false, quoteAsOf: null },
@@ -215,7 +221,20 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       const net = groupCovered ? amounts.reduce((sum, amount) => sum + amount, 0) : null
       const windowNet = windowSums(groupFlows)
       // Same session on both legs: 「指数当日收益符号 vs 池净额符号」, never the chart window.
-      const change = indexChange(indexMap.get(group.indexCode)?.rows ?? [], previousDate ?? asOf, asOf)
+      const groupIndexRows = indexMap.get(group.indexCode)?.rows ?? []
+      const change = indexChange(groupIndexRows, previousDate ?? asOf, asOf)
+      // Same rule as the headline divergence, applied to each of the last five sessions for this group.
+      const recent = { misaligned: 0, sampled: 0 }
+      for (const flow of tail(groupFlows, RECENT_DIVERGENCE_DAYS)) {
+        if (flow.covered === 0 || flow.net === 0) continue
+        const at = dates.indexOf(flow.date)
+        const before = at > 0 ? dates[at - 1] : null
+        const dayChange = before === null ? null : indexChange(groupIndexRows, before, flow.date)
+        if (dayChange === null) continue
+        recent.sampled += 1
+        const aligned = flow.net > 0 ? dayChange >= 0 : dayChange <= 0
+        if (!aligned) recent.misaligned += 1
+      }
       return {
         index: group.index,
         count: codes.length,
@@ -228,8 +247,15 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
         cum60: windowNet['60d'],
         indexChgPct: change,
         percentile: flowPercentiles(groupFlows),
+        recent,
       }
     })
+    const divergenceRecent = groupStats.reduce(
+      (total, group) => ({ count: total.count + group.recent.misaligned, sample: total.sample + group.recent.sampled }),
+      { count: 0, sample: 0 },
+    )
+    const benchmarkIndexCode = INDEX_GROUPS.find((group) => group.index === BENCHMARK_INDEX)?.indexCode ?? null
+    const benchmarkRows = benchmarkIndexCode === null ? [] : indexMap.get(benchmarkIndexCode)?.rows ?? []
 
     // Only real disagreements are listed; the card reads 有/无 from this array.
     const divergence = groupStats
@@ -313,6 +339,17 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       })),
     }
     const quoteAsOf = quotes?.tradeDate ?? null
+    const extremes = extremeDays(metricFlows).map((item) => {
+      const at = dates.indexOf(item.date)
+      const before = at > 0 ? dates[at - 1] : null
+      return {
+        ...item,
+        benchmark: BENCHMARK_INDEX,
+        benchmarkChgPct: before === null ? null : indexChange(benchmarkRows, before, item.date),
+      }
+    })
+    // Basis flips to close when any member lacks NAV on any day in the lookback; the page must say so.
+    const basisNote = basis === 'close' && navByCode.size > 0 ? 'nav_partial' : null
 
     const data = {
       asOf,
@@ -337,6 +374,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
         strength: { ratio: strengthRatio === null ? null : Math.round(strengthRatio * 100) / 100, label: strengthLabel(strengthRatio) },
         persistence: persistenceState,
         divergence,
+        divergenceRecent,
         percentile: percentiles,
         avg20,
         bp20,
@@ -345,9 +383,11 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       groups,
       etfs,
       matrix,
+      extremes,
+      basisNote,
       pending: state.pending.slice(0, 20),
       quoteAsOf,
-      meta: { asOf, capturedAt: stamp, coverage, priceBasis: basis, provisional, quoteAsOf },
+      meta: { asOf, capturedAt: stamp, coverage, priceBasis: basis, provisional, quoteAsOf, basisNote },
     }
     return data
   }
@@ -484,7 +524,14 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
         index: etf.index,
         reports,
         institutions,
-        current: { asOf, totalShare: row === undefined ? null : row[1], pct: anchor.pct, anchored: anchor.anchored, note: anchor.note },
+        current: {
+          asOf,
+          totalShare: row === undefined ? null : row[1],
+          pct: anchor.pct,
+          anchored: anchor.anchored,
+          note: anchor.note,
+          reductionFloorShares: reductionFloorOf(anchorReport?.holdShare ?? null, row === undefined ? null : row[1]),
+        },
         explain,
       }
     })

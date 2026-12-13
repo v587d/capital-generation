@@ -15,6 +15,27 @@ import { beijingParts } from './time.js'
 export const HORIZON_DAYS = 252
 /** Page opens within this age reuse storage instead of re-hitting the exchanges. */
 export const FRESH_MS = 8 * 3_600_000
+/** How often an open app checks whether a scheduled slot has passed; the check itself is free. */
+export const AUTO_SYNC_CHECK_MS = 10 * 60_000
+/** Beijing weekday slots: 08:40 picks up the confirmed T-1 shares, 16:30 the provisional T-day shares. */
+const AUTO_SYNC_SLOTS = [{ hour: 8, minute: 40 }, { hour: 16, minute: 30 }]
+const pad2 = (value) => String(value).padStart(2, '0')
+
+/**
+ * Whether the latest passed weekday slot (Beijing) has not been synced yet. Missed slots collapse
+ * into one run, and a run recorded after the slot start covers it.
+ */
+export function autoSyncDue(lastRunAt, nowMs) {
+  const parts = beijingParts(nowMs)
+  const weekday = new Date(`${parts.date}T00:00:00Z`).getUTCDay()
+  if (weekday === 0 || weekday === 6) return false
+  const minutes = parts.hour * 60 + parts.minute
+  const passed = AUTO_SYNC_SLOTS.filter((slot) => minutes >= slot.hour * 60 + slot.minute)
+  if (passed.length === 0) return false
+  const slot = passed[passed.length - 1]
+  const slotStart = Date.parse(`${parts.date}T${pad2(slot.hour)}:${pad2(slot.minute)}:00+08:00`)
+  return !(Number.isFinite(lastRunAt) && lastRunAt >= slotStart)
+}
 /** A listing seen in an exchange snapshot but not in the pool needs a human decision, weekly is enough. */
 const UNIVERSE_REFRESH_MS = 7 * 24 * 3_600_000
 /** Only recent gaps are actionable; older holes are listings that had not launched yet. */

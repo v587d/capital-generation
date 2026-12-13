@@ -1,13 +1,14 @@
 /**
  * Host half of `@v587d/national-team`: official ETF shares → daily net subscription, one storage
- * domain (`capital_national_team`), one auth-fenced prefix route. Network is page-triggered only;
- * there is no background timer because the GUI process may not be running at the 16:30 close.
+ * domain (`capital_national_team`), one auth-fenced prefix route. Network runs on page open, on a
+ * manual refresh, and on a best-effort timer while the app is open (weekday 08:40 / 16:30 Beijing).
+ * A closed app runs nothing; the page-open gate catches up on the next open.
  */
 import { createCapabilityBridge } from './capability-bridge.js'
 import { createRouteHandler, ROUTE_PATH } from './route.js'
 import { createService } from './service.js'
 import { createStore, domainSpec } from './store.js'
-import { createSync } from './sync.js'
+import { AUTO_SYNC_CHECK_MS, autoSyncDue, createSync } from './sync.js'
 import { createUpstream } from './upstream.js'
 
 export const name = 'capital-national-team'
@@ -88,10 +89,22 @@ export function apply(ctx) {
   // Only via inject: a resolved `ctx.get('webServer')` does not make `ctx.webServer` legal.
   ctx.inject(['webServer'], registerRoute)
 
+  // Best effort: only an open app can run it, so the page-open gate in service/sync stays the fallback.
+  ctx.effect(() => {
+    const tick = () => {
+      desk.store.readState()
+        .then((state) => (autoSyncDue(state.lastRunAt, Date.now()) ? desk.sync.sync() : undefined))
+        .catch(() => {})
+    }
+    const timer = setInterval(tick, AUTO_SYNC_CHECK_MS)
+    timer.unref?.()
+    return () => clearInterval(timer)
+  }, 'capital-national-team: scheduled sync')
+
   // The domain is ours to close; a sync still in flight is allowed to finish its current write.
   ctx.effect(() => () => {
     desk.close().catch(() => {})
   }, 'capital-national-team: domain')
 
-  ctx.logger?.info?.('capital-national-team: 国家队动向服务与 /capital-national-team 路由已挂载')
+  ctx.logger?.info?.('capital-national-team: 宽基ETF动向服务与 /capital-national-team 路由已挂载')
 }

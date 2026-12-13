@@ -208,6 +208,22 @@ export function flowPercentiles(flows, window = PERCENTILE_WINDOW) {
   }
 }
 
+/**
+ * Most recent sessions whose own net sits in the top or bottom `tail` share of the trailing window
+ * (the day itself included). Descriptive only: "上一次同等量级是哪天", never a timing signal.
+ */
+export function extremeDays(flows, { window = PERCENTILE_WINDOW, tail: share = 0.05, limit = 8 } = {}) {
+  const filled = flows.filter((flow) => flow.covered > 0)
+  const out = []
+  for (let index = filled.length - 1; index >= 0 && out.length < limit; index -= 1) {
+    if (filled.length - index > window) break
+    const { pct, n } = percentileOfLatest(filled.slice(0, index + 1).map((flow) => flow.net), window)
+    if (pct === null) continue
+    if (pct >= 1 - share || pct <= share) out.push({ date: filled[index].date, net: filled[index].net, pct, n })
+  }
+  return out
+}
+
 /** `近5/20/60日累计` for one group or the whole pool, tolerant of empty days. */
 export function windowSums(flows) {
   const result = {}

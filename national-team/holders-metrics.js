@@ -118,6 +118,18 @@ export function anchorOf(holdShare, currentTotalShare) {
 }
 
 /**
+ * Lower bound on how much 汇金 has reduced since the annual report: its holding now is at most the
+ * fund's total shares, so the reduction is at least `anchor − total`. Only defined once the total has
+ * fallen below the anchor; it never estimates what remains.
+ */
+export function reductionFloorOf(holdShare, currentTotalShare) {
+  if (!Number.isFinite(holdShare) || holdShare <= 0) return null
+  if (!Number.isFinite(currentTotalShare) || currentTotalShare < 0) return null
+  if (currentTotalShare >= holdShare) return null
+  return holdShare - currentTotalShare
+}
+
+/**
  * 解释度 = 汇金披露净增 ÷ 该基金净增份额. Only meaningful once the fund's own share change clears
  * 5% of the anchor; outside that band the ratio is dominated by retail flows and is flagged.
  */

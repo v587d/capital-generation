@@ -58,7 +58,7 @@ const CLIENT_BUNDLES = [
   { dir: 'config', label: 'settings 卡片 bundle' },
   { dir: 'watchlist', label: '自选股客户端 bundle' },
   { dir: 'automation', label: '投研自动化客户端 bundle' },
-  { dir: 'national-team', label: '国家队动向客户端 bundle' },
+  { dir: 'national-team', label: '宽基ETF动向客户端 bundle' },
 ].map((entry) => ({ ...entry, id: JSON.parse(readFileSync(join(ROOT, entry.dir, 'package.json'), 'utf8')).name }))
 
 /** Probe marker line; the parent process keys off it. */
@@ -668,7 +668,7 @@ try {
         console.log(`smoke-boot: ${nationalTeamFence.ok ? '✅' : '❌'} /capital-national-team/status 围栏：匿名 HTTP ${nationalTeamFence.anonymousStatus}（应 401）、带 cookie HTTP ${nationalTeamFence.status}（应 200），state=${nationalTeamFence.state ?? '?'}${nationalTeamFence.cause ? `，原因=${nationalTeamFence.cause}` : ''}`)
       } catch (error) {
         nationalTeamFence = { ok: false, error: String(error?.message ?? error) }
-        console.log(`smoke-boot: ❌ 国家队动向路由探针失败：${nationalTeamFence.error}`)
+        console.log(`smoke-boot: ❌ 宽基ETF动向路由探针失败：${nationalTeamFence.error}`)
       }
       // The skill-doc route is only real in a host; test both catalog ends (own path layout each).
       try {
