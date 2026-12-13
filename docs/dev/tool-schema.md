@@ -57,7 +57,7 @@ plain 对象）即整次失败。正确写法：条件展开（`buildProfile`）
 ## 10.4 上游错误码的处置
 
 `code=2004` = 同花顺客户端专用：不重试、不注册成 capability。`5003` = 上游数据源不可用，属数据
-缺口，描述写明「不要反复重试」。
+缺口，描述写明「不要反复重试」。`5002` = 上游瞬时超时（实测「Fund manager detail timeout」带 request_id）：生产按 timeout 重试、探针单次不重试，单次出现不是契约失败——进 `knownCodes` 不开单，别当数据缺口反复 force_refresh。
 
 ## 10.5 检索面新护栏同样要拿真报文验过
 

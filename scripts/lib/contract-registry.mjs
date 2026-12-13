@@ -31,8 +31,10 @@ export const FAMILY_SECRET = {
   ftshare: 'FTSHARE_API_KEY',
 }
 
-/** Known upstream gap codes: not a failure, but listed in the report every day. */
-export const KNOWN_GAP_CODES = Object.freeze(['1002', '2004', '5003'])
+/** Known upstream codes that are not contract failures: data gaps plus transient timeouts.
+ *  5002 (e.g. "Fund manager detail timeout") is retryable in production; the probe fires once,
+ *  so a single 5002 must not be filed as ENVELOPE. */
+export const KNOWN_GAP_CODES = Object.freeze(['1002', '2004', '5002', '5003'])
 
 const ETFS = '510300.SH'
 const A_SHARE = '600519.SH'
@@ -124,8 +126,8 @@ const FUYAO = [
   ds('fuyao', 'fund_stock_report_dates', 'weekly', { thscode: ETFS }),
   ds('fuyao', 'fund_bond_report_dates', 'weekly', { thscode: ETFS }),
   ds('fuyao', 'fund_manager_experience', 'weekly', {}, MANAGER_RESOLVE),
-  ds('fuyao', 'fund_manager_style', 'weekly', {}, { ...MANAGER_RESOLVE, knownCodes: ['5003'] }),
-  ds('fuyao', 'fund_manager_performance', 'weekly', { range: 'year' }, { ...MANAGER_RESOLVE, knownCodes: ['5003'] }),
+  ds('fuyao', 'fund_manager_style', 'weekly', {}, { ...MANAGER_RESOLVE, knownCodes: ['5003', '5002'] }),
+  ds('fuyao', 'fund_manager_performance', 'weekly', { range: 'year' }, { ...MANAGER_RESOLVE, knownCodes: ['5003', '5002'] }),
   ds('fuyao', 'fund_income', 'weekly', { thscode: ETFS }),
   ds('fuyao', 'fund_balance', 'weekly', { thscode: ETFS }),
   ds('fuyao', 'fund_financial_indicators', 'weekly', { thscode: ETFS }),
@@ -170,8 +172,26 @@ const EM = [
   ds('eastmoney', 'eastmoney_top_buy_sell_ticker', 'daily', { ...BILLBOARD },
     { requires: 'ticker', resolveFrom: { capability: 'eastmoney_top_buy_sell_market', params: { ...BILLBOARD }, path: 'item.0.thscode' } }),
   ds('eastmoney', 'eastmoney_lockup_expiry', 'daily', { start_date: dayShift(0), end_date: dayShift(90), page: 1, size: 3 }),
-  ds('eastmoney', 'eastmoney_sector_rotation', 'daily', { page: 1, size: 3 }, { note: '海外视角经 302 到 push2delay 延迟镜像，禁止对它做新鲜度断言' }),
-  ds('eastmoney', 'eastmoney_cashflow_rotation', 'daily', { page: 1, size: 3 }, { note: '同上' }),
+  // push2 clist 是出口敏感端点：hosted 机房拿到 502（开单），本机出口先 PASS 后连续 fetch failed
+  // （TRANSPORT、不开单）——同一个网络抖动，判据只取决于连接在哪侧断掉。形状从未 GUARD。
+  ds('eastmoney', 'eastmoney_sector_rotation', 'daily', { page: 1, size: 3 }, {
+    note: '海外视角经 302 到 push2delay 延迟镜像，禁止对它做新鲜度断言',
+    shadow: {
+      since: '2026-12-05',
+      verdict: 'HTTP_STATUS 502',
+      evidence: 'push2 clist 出口抖动：hosted 海外 2026-12-05/12-07/12-12 均 502、12-09 PASS；本机 2026-12-13 上海出口(AS24400) 先 51ms PASS、随后同 IP 连续 TRANSPORT fetch failed；同主机 ulist/push2his 与已影子 security_profile/st_stock_list 同期 PASS；无 GUARD',
+      revisit: '2027-02-13',
+    },
+  }),
+  ds('eastmoney', 'eastmoney_cashflow_rotation', 'daily', { page: 1, size: 3 }, {
+    note: '同 sector_rotation：push2 clist，禁止新鲜度断言',
+    shadow: {
+      since: '2026-12-05',
+      verdict: 'HTTP_STATUS 502',
+      evidence: 'push2 clist 出口抖动：hosted 海外 2026-12-05/12-07/12-12 均 502、12-09 PASS；本机 2026-12-13 上海出口(AS24400) 先 60ms PASS、随后同 IP 连续 TRANSPORT fetch failed(~970ms)；同主机 ulist/push2his 同期 PASS；无 GUARD',
+      revisit: '2027-02-13',
+    },
+  }),
   ds('eastmoney', 'eastmoney_cpi', 'daily', EM_RANGE, { expect: { minRows: 1 } }),
   ds('eastmoney', 'eastmoney_ppi', 'daily', EM_RANGE, { expect: { minRows: 1 } }),
   ds('eastmoney', 'eastmoney_gdp', 'daily', EM_RANGE, { expect: { minRows: 1 } }),
@@ -187,7 +207,16 @@ const EM = [
   ds('eastmoney', 'eastmoney_holder_number_snapshot', 'daily', { page: 1, size: 3 }),
   ds('eastmoney', 'eastmoney_mutual_quota', 'daily', {}, { note: '无参数；closed_reason 非空表示休市，是合法结果' }),
   ds('eastmoney', 'eastmoney_margin_trading', 'daily', { ticker: A_SHARE, start_date: dayShift(-30), end_date: dayShift(-1), page: 1, size: 3 }),
-  ds('eastmoney', 'eastmoney_global_quote', 'daily', { symbols: ['SPX', 'NDX', 'HSI', 'HSAHP'] }, { expect: { minRows: 1 }, note: '指数 amount 为 0 时输出 null；部分符号未回是合法行，不是空结果' }),
+  ds('eastmoney', 'eastmoney_global_quote', 'daily', { symbols: ['SPX', 'NDX', 'HSI', 'HSAHP'] }, {
+    expect: { minRows: 1 },
+    note: '指数 amount 为 0 时输出 null；部分符号未回是合法行，不是空结果',
+    shadow: {
+      since: '2026-12-05',
+      verdict: 'HTTP_STATUS 502',
+      evidence: '同属 push2 出口(ulist)：hosted 海外 2026-12-05(第4天)与 12-09 两次 502，12-12 与本机 2026-12-13 上海出口(AS24400) 47/67ms PASS；未出现 GUARD，判据分歧只来自出口',
+      revisit: '2027-02-13',
+    },
+  }),
   ds('eastmoney', 'eastmoney_global_kline', 'daily', { symbol: 'NDX', start_date: dayShift(-30), end_date: dayShift(-1) }, { expect: { minRows: 1 } }),
   ds('eastmoney', 'eastmoney_margin_total', 'daily', { start_date: dayShift(-30), end_date: dayShift(-1), page: 1, size: 3 }, { expect: { minRows: 1 }, note: '深/京 T+1，最近一天可能只有沪市一行' }),
   ds('eastmoney', 'eastmoney_convertible_bond_list', 'daily', { start_date: dayShift(-180), end_date: dayShift(-1), page: 1, size: 3 }),

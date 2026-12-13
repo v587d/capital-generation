@@ -54,6 +54,7 @@
 - 回归：`npm test` 全量 **2130 条（2129 pass / 0 fail / 1 skip）**；`test/national-team-client.test.mjs` 19 → **27 条**（新增手动更新与超时提醒、后台更新统一禁用、说明入口点击 / Esc / 焦点返回、指数过滤与三列排序缺失值置底、图表键盘与点选读数、矩阵归位、窄屏选中列滚动、价格口径说明）；`npm run smoke:boot` 全绿。
 - 版本：根包 + 五个随包嵌套包（chart-ui / config / watchlist / automation / national-team）+ `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步 2.36.0。
 - **顺带维护**：SEC 五条影子豁免（`sec_ticker_cik` / `sec_filings` / `sec_daily_filings` / `sec_fulltext_search` / `sec_market_frame`）的复核日已过期。2026-12-12 按当日出口复测，五条全部仍是 TRANSPORT（`fetch failed`，SEC 侧不可达），维持影子并如实记录本次实测证据，复核日顺延至 2027-01-12；没有改成 active，也没有删掉豁免。
+- **顺带维护（巡检误报）**：`eastmoney_sector_rotation` / `eastmoney_cashflow_rotation` / `eastmoney_global_quote` 三条 push2 系能力从 active 转 shadow——海外机房看到的是 502（开单），国内出口实测同一端点先 PASS 后连续 `fetch failed`（TRANSPORT、不开单），同主机 ulist/push2his 全程正常、全程无 GUARD，判据分歧只来自出口，不是契约坏掉。另把 `5002`（Fund manager detail timeout）列为良性上游码：生产已按 timeout 重试，探针单次不重试，不再开 ENVELOPE。三条影子复核日 2027-02-13；数据能力本身照常可用，只影响巡检告警。
 
 ## [2.35.0] - 2026-12-02
 
