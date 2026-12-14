@@ -202,6 +202,92 @@ test('SSE 写入失败：整批记缺口，已写入的代码保留，下一轮�
   for (const code of shCodes) assert.equal((await store.readSeries(code)).rows.length, CALENDAR.length)
 })
 
+test('陈旧缺口：数据已落库后不再显示，整日缺口按 SH 全量判定', async () => {
+  const store = memoryStore()
+  const staleDate = CALENDAR[0]
+  const shCodes = POOL.filter((etf) => etf.exchange === 'SH').map((etf) => etf.code)
+  const state = emptyState()
+  state.lastRunAt = NOW - 1000
+  state.lastTradeDate = CALENDAR.at(-1)
+  state.calendar = CALENDAR
+  state.gaps = [
+    { code: '*', date: staleDate, reason: 'no_snapshot' },
+    { code: '510300', date: staleDate, reason: 'not_in_snapshot' },
+  ]
+  await store.putState(state)
+  // Seed every SH code so the stale date is no longer requested this run: only the resolution
+  // check can drop these gaps.
+  for (const code of shCodes) await store.putSeriesRows(code, [[staleDate, sharesOn(staleDate, code), null]])
+
+  const sync = createSync({ store, upstream: fakeUpstream(), now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const next = await store.readState()
+  assert.equal(next.gaps.length, 0, `已落库的日期不应再显示缺口：${JSON.stringify(next.gaps)}`)
+})
+
+test('陈旧缺口：超出最后已披露日的缺口日也会重试，拿到数据后清除', async () => {
+  const store = memoryStore()
+  const gapDate = CALENDAR.at(-1)
+  const state = emptyState()
+  state.lastRunAt = NOW - 1000
+  state.lastTradeDate = CALENDAR[0]
+  state.calendar = CALENDAR
+  state.gaps = [{ code: '*', date: gapDate, reason: 'no_snapshot' }]
+  await store.putState(state)
+
+  const upstream = fakeUpstream()
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  assert.ok(upstream.calls.sse.includes(gapDate), '超出 cutoff 的缺口日也应重试')
+  const next = await store.readState()
+  assert.equal(next.gaps.some((gap) => gap.date === gapDate), false, `补到数据后缺口应清除：${JSON.stringify(next.gaps)}`)
+})
+
+test('整日缺口：SH 只补了一部分时不清除，避免半写入被当成已恢复', async () => {
+  const store = memoryStore()
+  const staleDate = CALENDAR[0]
+  const state = emptyState()
+  state.lastRunAt = NOW - 1000
+  state.lastTradeDate = CALENDAR.at(-1)
+  state.calendar = CALENDAR
+  state.gaps = [{ code: '*', date: staleDate, reason: 'no_snapshot' }]
+  await store.putState(state)
+  await store.putSeriesRows('510300', [[staleDate, sharesOn(staleDate, '510300'), null]])
+  const upstream = fakeUpstream()
+  const original = upstream.sseSnapshot
+  upstream.sseSnapshot = (date) => date === staleDate
+    ? original(date).then((rows) => rows.filter((row) => row.fund_code === '510300'))
+    : original(date)
+
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const next = await store.readState()
+  assert.ok(next.gaps.some((gap) => gap.date === staleDate), '只有一只补上时，整日缺口仍应保留')
+})
+
+test('快照偶发空读：重试一次拿到数据，不记 no_snapshot 缺口', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream()
+  const target = CALENDAR.at(-1)
+  const original = upstream.sseSnapshot
+  let callsForTarget = 0
+  upstream.sseSnapshot = async (date) => {
+    if (date === target) callsForTarget += 1
+    if (date === target && callsForTarget === 1) return []
+    return original(date)
+  }
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  assert.equal(callsForTarget, 2, '空读应重试一次')
+  const state = await store.readState()
+  assert.equal(state.gaps.some((gap) => gap.reason === 'no_snapshot'), false, '瞬时空读不应记缺口')
+  assert.equal((await store.readSeries('510300')).rows.some((row) => row[0] === target), true)
+})
+
 test('跨周末：周一重读周五盘后预估并记修订，今日未披露不请求也不记缺口', async () => {
   const store = memoryStore()
   const monday = Date.parse('2026-12-07T10:00:00+08:00')

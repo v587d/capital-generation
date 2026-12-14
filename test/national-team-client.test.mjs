@@ -281,6 +281,7 @@ test('总览按结论、分指数、ETF、趋势排序，区间使用宿主分�
   assert.deepEqual(order, ['cnt-groupcard', 'cnt-etfcard', 'cnt-flowcard'], '主流程先于趋势图')
   assert.equal(classNodes(tree, 'cnt-statcard').length, 4, '方向金额升入主卡，辅助卡保留强度/广度/持续性/背离')
   assert.ok(textOf(classNodes(tree, 'cnt-summaryvalue')[0]).includes('当日净申购 20.00 亿元'))
+  assert.ok(textOf(classNodes(tree, 'cnt-summarydate')[0]).includes('2026-11-30'), '结论卡右上角要写明金额所指的份额日')
   assert.deepEqual(classNodes(tree, 'cnt-subtitle').map(textOf), ['每日净申赎', '累计净申赎'])
   assert.equal(classNodes(tree, 'cnt-cardnote').length, 0, '图卡头不重复区间起止 / 交易日说明')
   const flow = classNodes(tree, 'cnt-flowcard')[0]
@@ -733,6 +734,9 @@ test('P2 缺口面板：列出代码、日期与原因', () => {
   assert.ok(text.includes('数据缺口'), '缺口面板标题')
   assert.ok(text.includes('取数失败') && text.includes('交易所当日无快照'), `缺口原因要翻译：${text}`)
   assert.ok(text.includes('2026-12-02'), '缺口日期')
+  const gapText = textOf(classNodes(tree, 'cnt-gapscard')[0])
+  assert.ok(gapText.includes('全部'), `整日缺口应显示「全部」而不是「—」：${gapText}`)
+  assert.ok(gapText.includes('不是某只 ETF 缺代码'), `整日缺口要有解释：${gapText}`)
 })
 
 test('单只详情保留自身序列与底仓小卡，不再混入池级矩阵', () => {

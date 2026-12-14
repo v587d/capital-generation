@@ -129,6 +129,9 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     const navMap = await store.readAllNav()
     const calibration = await store.readCalibration()
     const existing = (code) => new Set((seriesMap.get(code)?.rows ?? []).map((row) => row[0]))
+    // Gap resolution needs the whole run's writes, including rows persisted after this snapshot was read.
+    const knownRows = new Set()
+    for (const code of POOL_CODES) for (const row of seriesMap.get(code)?.rows ?? []) knownRows.add(`${code}|${row[0]}`)
 
     const shCodes = POOL.filter((etf) => etf.exchange === 'SH').map((etf) => etf.code)
     const szCodes = POOL.filter((etf) => etf.exchange === 'SZ').map((etf) => etf.code)
@@ -136,15 +139,21 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     // the last published session, not wall-clock days: a Friday evening snapshot is confirmed on
     // Monday morning, and a weekend/holiday must not produce a request for an unpublished session.
     const today = beijingParts(now()).date
+    const gapRecent = (date) => date >= dateOf(now() - GAP_WINDOW_DAYS * DAY_MS)
     const beforeToday = dates.filter((date) => date < today)
     const cutoff = beforeToday.includes(state.lastTradeDate) ? state.lastTradeDate : beforeToday.at(-1) ?? ''
     const published = dates.filter((date) => date <= cutoff)
     const recentDates = new Set(published.slice(-2))
     const recent = (date) => recentDates.has(date)
+    // A gap dated after the last confirmed session would otherwise never be requested again, so it
+    // could never be resolved. Retry recent gap dates that are still inside the calendar window.
+    const retryDates = new Set([...published, ...state.gaps
+      .filter((gap) => gapRecent(gap.date) && gap.date < today && dates.includes(gap.date))
+      .map((gap) => gap.date)])
     const missingByCode = new Map()
     for (const code of POOL_CODES) {
       const have = existing(code)
-      missingByCode.set(code, published.filter((date) => !have.has(date) || recent(date)))
+      missingByCode.set(code, [...retryDates].filter((date) => !have.has(date) || recent(date)))
     }
     const sseDates = [...new Set(shCodes.flatMap((code) => missingByCode.get(code)))]
     const szPlans = szCodes
@@ -166,7 +175,6 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     // `lastTradeDate` is the latest day whose shares were actually published; the trading calendar
     // already contains today's partial bar, which would otherwise look like "today is confirmed".
     let latestPublished = state.lastTradeDate ?? ''
-    const gapRecent = (date) => date >= dateOf(now() - GAP_WINDOW_DAYS * DAY_MS)
     const buffered = new Map(shCodes.map((code) => [code, []]))
     const bufferedDates = []
     const flushShares = async () => {
@@ -175,6 +183,7 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
         if (incoming.length === 0) continue
         const result = await store.putSeriesRows(code, incoming)
         count.revisions += result.revisions
+        for (const row of incoming) knownRows.add(`${code}|${row[0]}`)
       }
       for (const date of bufferedDates) if (date > latestPublished) latestPublished = date
     }
@@ -190,9 +199,15 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     let failures = 0
     for (const date of sseDates) {
       try {
-        const rows = await upstream.sseSnapshot(date)
+        let rows = await upstream.sseSnapshot(date)
         markSource('sse')
         failures = 0
+        if (rows.length === 0) {
+          // A session's snapshot can publish minutes after the calendar flags it as a trading day;
+          // confirm once before turning a transient empty read into a user-visible gap.
+          rows = await upstream.sseSnapshot(date)
+          markSource('sse')
+        }
         if (rows.length === 0) {
           if (gapRecent(date)) gaps.push({ code: '*', date, reason: 'no_snapshot' })
         } else {
@@ -259,6 +274,7 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
           if (incoming.length > 0) {
             const written = await store.putSeriesRows(plan.code, incoming)
             count.revisions += written.revisions
+            for (const [date] of incoming) knownRows.add(`${plan.code}|${date}`)
             const newest = incoming[incoming.length - 1][0]
             if (newest > latestPublished) latestPublished = newest
           }
@@ -457,7 +473,13 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
       progress.done += 1
     }
 
-    const mergedGaps = dedupeGaps([...state.gaps.filter((gap) => gapRecent(gap.date)), ...gaps])
+    // A gap clears once its shares land; otherwise one transient empty read stays visible for 30 days.
+    // A '*' gap needs every SH code, so a partial write cannot be mistaken for recovery.
+    const gapResolved = (gap) => gap.code === '*'
+      ? shCodes.every((code) => knownRows.has(`${code}|${gap.date}`))
+      : knownRows.has(`${gap.code}|${gap.date}`)
+    const keptGaps = state.gaps.filter((gap) => gapRecent(gap.date) && !gapResolved(gap))
+    const mergedGaps = dedupeGaps([...keptGaps, ...gaps])
     const next = {
       lastRunAt: now(),
       lastTradeDate: latestPublished === '' ? null : latestPublished,

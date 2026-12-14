@@ -77,6 +77,7 @@ const zh = {
   'basis.close': '按收盘价估算',
   'basis.nav': '按净值估算',
   'summary.label': '一句话结论',
+  'summary.asOf': '数据截至 {date}',
   'summary.today': '当日{direction} {net} 亿元',
   'summary.cum20': '近 20 个交易日累计 {cum20} 亿元（日均 {avg20} 亿元）',
   'summary.cum20Na': '近 20 个交易日累计 {cum20} 亿元',
@@ -234,6 +235,8 @@ const zh = {
   'gaps.title': '数据缺口',
   'gaps.empty': '最近 30 天没有缺口',
   'gaps.colCode': '代码',
+  'gaps.allCodes': '全部',
+  'gaps.allNote': '「全部」指整日或全市场级缺口，不是某只 ETF 缺代码。',
   'gaps.colDate': '日期',
   'gaps.colReason': '原因',
   'gaps.reason.no_snapshot': '交易所当日无快照',
@@ -302,6 +305,7 @@ const en = {
   'basis.close': 'Estimated at close',
   'basis.nav': 'Estimated at NAV',
   'summary.label': 'Summary',
+  'summary.asOf': 'as of {date}',
   'summary.today': '{direction} of CNY {net} 100M today',
   'summary.cum20': 'CNY {cum20} 100M over the past 20 sessions (CNY {avg20} 100M a day)',
   'summary.cum20Na': 'CNY {cum20} 100M over the past 20 sessions',
@@ -458,6 +462,8 @@ const en = {
   'gaps.title': 'Data gaps',
   'gaps.empty': 'No gaps in the last 30 days',
   'gaps.colCode': 'Code',
+  'gaps.allCodes': 'All',
+  'gaps.allNote': '"All" means a whole-day or market-wide gap, not a missing fund code.',
   'gaps.colDate': 'Date',
   'gaps.colReason': 'Reason',
   'gaps.reason.no_snapshot': 'exchange published no snapshot',
@@ -662,6 +668,7 @@ const CSS = `
 .cnt-summary[data-tone="up"] { border-color: color-mix(in srgb, var(--cnt-up) 35%, var(--dsw-alias-border-l1)); }
 .cnt-summary[data-tone="down"] { border-color: color-mix(in srgb, var(--cnt-down) 35%, var(--dsw-alias-border-l1)); }
 .cnt-summaryhead { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
+.cnt-summarydate { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cnt-summaryvalue { font-size: 24px; line-height: 32px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cnt-summaryfacts { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
 .cnt-summarytext { min-width: 0; }
@@ -1145,7 +1152,9 @@ function SummaryLine({ data, t }) {
   return h('section', { className: 'cnt-summary', 'data-tone': direction.net > 0 ? 'up' : direction.net < 0 ? 'down' : 'flat' },
     h('div', { className: 'cnt-summaryhead' },
       h('span', null, t('summary.label')),
-      h(Hint, { label: t('summary.label'), hint })),
+      h(Hint, { label: t('summary.label'), hint }),
+      // 当日金额指向份额日，不是墙钟今天；右上角把日期摆出来，免得被误读成当天实时。
+      data?.asOf ? h('span', { className: 'cnt-summarydate' }, fill(t('summary.asOf'), { date: dateText(data.asOf) })) : null),
     h('div', { className: `cnt-summaryvalue ${toneOf(direction.net)}` }, parts[0]),
     h('div', { className: 'cnt-summaryfacts' },
       parts.slice(1).map((part, index) => h('div', { key: index, className: 'cnt-summarytext' }, part)),
@@ -1660,9 +1669,10 @@ function GapsPanel({ status, t }) {
           shown.length === 0
             ? h('tr', null, h('td', { colSpan: 3 }, t('gaps.empty')))
             : shown.map((gap, index) => h('tr', { key: `${gap.code}|${gap.date}|${index}` },
-              h('td', null, gap.code === '*' ? NONE : gap.code),
+              h('td', null, gap.code === '*' ? t('gaps.allCodes') : gap.code),
               h('td', null, typeof gap.date === 'string' ? gap.date : NONE),
-              h('td', { className: 'cnt-thleft' }, gapReasonText(t, gap.reason))))))))
+              h('td', { className: 'cnt-thleft' }, gapReasonText(t, gap.reason)))))),
+      shown.some((gap) => gap.code === '*') ? h('div', { className: 'cnt-cardbodynote' }, t('gaps.allNote')) : null))
 }
 
 function explainNote(explain, t) {
