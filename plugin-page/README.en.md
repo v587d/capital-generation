@@ -29,7 +29,7 @@ See [README senior analyst](https://github.com/v587d/capital-generation#senior-a
 
 ## CapGen research automation
 
-Built-in task templates cover news, quotes, reviews, research, portfolios and monitoring; they start a new session on schedule and can also be run manually. Tasks, the board, the run heatmap and notifications live on one page. Board TODOs are checked by the default-enabled TODO Verifier after the A/H close; when a condition triggers or needs your confirmation, it lands in task notifications.
+Built-in task templates cover news, quotes, reviews, research, portfolios and monitoring; they start a new session on schedule and can also be run manually. Tasks, the board, the run heatmap and notifications live on one page. Board TODOs are checked by the default-enabled TODO Verifier after the A/H close; you can also confirm the fact yourself (injected as known context into later runs for 24 hours), ignore it, or turn it into a seven-day tracking item. Triggers and items needing confirmation land in task notifications. Calendar and scheduler status notices sit in a horizontally scrolling strip in the board toolbar and can be dismissed.
 
 See [README CapGen automation](https://github.com/v587d/capital-generation#capgen-automation) for templates, budgets and notifications.
 

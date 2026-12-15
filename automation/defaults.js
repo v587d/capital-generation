@@ -48,6 +48,11 @@ export const TODO_DECISION_DEFERRED_DAYS = 90
 // the read side already hides those rows.
 export const TODO_DECISION_MEMORY_DAYS = 90
 export const TODO_DECISION_MEMORY_MAX = 40
+// User-triggered and AI-passive tracking both stay visible for seven days;
+// confirmed facts are trusted prompt context for the next 24 hours.
+export const TODO_TRACK_DAYS = 7
+export const TODO_FACT_WINDOW_HOURS = 24
+export const TODO_FACT_WINDOW_MS = TODO_FACT_WINDOW_HOURS * 60 * 60_000
 export const MAX_ASK_QUESTION_CHARS = 500
 export const MAX_ASK_PREVIEW_CHARS = 160
 export const MAX_ASK_ANSWER_CHARS = 20_000

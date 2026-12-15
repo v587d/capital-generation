@@ -33,6 +33,9 @@ export const isoInstant = z.string().refine((value) => ISO_UTC.test(value) && ne
 
 const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+const TODO_FACT = z.string().trim().min(1).refine((value) => Array.from(value).length <= 200, {
+  message: 'must be at most 200 characters',
+})
 
 export function isCalendarDate(value) {
   if (typeof value !== 'string') return false
@@ -301,6 +304,7 @@ export const BriefItemSchema = z.strictObject({
   trigger: z.string().max(80).optional(),
   dueAt: z.string().refine(isCalendarDate, { message: 'must be a valid YYYY-MM-DD date' }).optional(),
   dueLabel: z.string().max(20).optional(),
+  confirmOptions: z.array(z.string().min(1).max(24)).min(1).max(4).optional(),
   sourceQuote: z.string().min(1).max(160),
 })
 
@@ -364,6 +368,11 @@ export const TodoAckSchema = z.strictObject({
   /** Legacy field name: this is the decision timestamp for both confirmed and deferred. */
   confirmedAt: isoInstant,
   decision: z.enum(['confirmed', 'deferred']).optional(),
+  fact: TODO_FACT.optional(),
+}).superRefine((ack, ctx) => {
+  if (ack.decision === 'deferred' && ack.fact !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['fact'], message: 'deferred ack must not carry fact' })
+  }
 })
 
 /** Derived tracking state for one TODO item; briefs and acks stay the source of truth. */
@@ -373,8 +382,8 @@ export const TodoWatchSchema = z.strictObject({
   profileKey: z.string().min(1).max(80),
   todoId: z.string().min(1).max(200),
   kind: z.enum(['confirm', 'verify']),
-  status: z.enum(['watching', 'triggered', 'needs_human', 'resolved', 'expired']),
-  resolvedFrom: z.enum(['watching', 'triggered', 'needs_human', 'expired']).optional(),
+  status: z.enum(['watching', 'triggered', 'needs_human', 'tracking', 'resolved', 'expired']),
+  resolvedFrom: z.enum(['watching', 'triggered', 'needs_human', 'tracking', 'expired']).optional(),
   title: z.string().min(1).max(40),
   detail: z.string().max(120).optional(),
   symbol: z.string().max(20).optional(),
@@ -386,7 +395,9 @@ export const TodoWatchSchema = z.strictObject({
   /** Set when the user asks the verifier to try this item again; cleared on the next verdict. */
   autoRequestedAt: isoInstant.optional(),
   /** Why the watch ended without a user decision; only valid while status is `expired`. */
-  expiredReason: z.enum(['not_triggered', 'no_data', 'not_verified', 'not_confirmed', 'stale']).optional(),
+  expiredReason: z.enum(['not_triggered', 'no_data', 'not_verified', 'not_confirmed', 'stale', 'tracked_end']).optional(),
+  trackedAt: isoInstant.optional(),
+  trackedUntil: isoInstant.optional(),
   verdict: z.enum(['triggered', 'not_triggered', 'insufficient']).optional(),
   evidence: z.string().max(300).optional(),
   source: z.string().max(300).optional(),
@@ -406,6 +417,9 @@ export const TodoWatchSchema = z.strictObject({
   }
   if (watch.expiredReason !== undefined && watch.status !== 'expired') {
     ctx.addIssue({ code: 'custom', path: ['expiredReason'], message: 'expiredReason is only valid on expired watches' })
+  }
+  if (watch.status === 'tracking' && (watch.trackedAt === undefined || watch.trackedUntil === undefined)) {
+    ctx.addIssue({ code: 'custom', message: 'tracking watch requires trackedAt and trackedUntil' })
   }
 })
 
@@ -478,11 +492,20 @@ export const TaskPatchSchema = z.strictObject({
 
 export const TodoConfirmSchema = z.strictObject({
   id: z.string().min(1).max(200),
+  fact: TODO_FACT,
 })
 
 export const TodoDecisionSchema = z.strictObject({
   id: z.string().min(1).max(200),
-  action: z.enum(['confirm', 'defer', 'auto', 'reopen']),
+  action: z.enum(['confirm', 'defer', 'auto', 'reopen', 'track']),
+  fact: TODO_FACT.optional(),
+}).superRefine((value, ctx) => {
+  if (value.action === 'confirm' && value.fact === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['fact'], message: 'confirm requires fact' })
+  }
+  if (value.action !== 'confirm' && value.fact !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['fact'], message: 'fact is only valid for confirm' })
+  }
 })
 
 export const StorageClearSchema = z.strictObject({

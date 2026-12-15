@@ -108,7 +108,7 @@ export class AutomationError extends Error {
 }
 
 export function createAutomationService(options) {
-  const { store, scheduler, runner, calendar, profile, workspaces, version, settings, briefs, asks, boardService, storage, now = () => Date.now() } = options
+  const { store, scheduler, runner, calendar, profile, workspaces, version, settings, briefs, asks, boardService, storage, loadWatchlist, now = () => Date.now() } = options
   let chain = Promise.resolve()
 
   function serialize(operation) {
@@ -212,11 +212,23 @@ export function createAutomationService(options) {
     } catch (error) {
       workspaceError = sanitizeMessage(String(error?.message ?? error))
     }
+    let watchlist = { state: 'unavailable', count: null }
+    if (typeof loadWatchlist === 'function') {
+      try {
+        const result = await loadWatchlist()
+        if (result?.ok === true && Array.isArray(result.items)) {
+          watchlist = { state: result.items.length === 0 ? 'empty' : 'ready', count: result.items.length }
+        }
+      } catch {
+        // Watchlist is optional context for onboarding hints; meta must stay available.
+      }
+    }
     return {
       profile: { key: store.profileKey, name: profile.displayName, state: 'current' },
       version,
       storage,
       notifications: { unread },
+      watchlist,
       workspaces: workspaceList,
       defaultWorkspaceId: workspaceList.find((item) => item.default === true)?.id ?? null,
       ...(workspaceError === undefined ? {} : { workspaceError }),
@@ -476,7 +488,7 @@ export function createAutomationService(options) {
     }
     const parsed = parseStrict(TodoConfirmSchema, input, 'board/todo-confirm')
     try {
-      return await boardService.confirmTodo(parsed.id)
+      return await boardService.confirmTodo(parsed.id, parsed.fact)
     } catch (error) {
       if (error?.boardError === true) throw new AutomationError(error.code, error.message, error.status ?? 400)
       throw error
@@ -489,7 +501,7 @@ export function createAutomationService(options) {
     }
     const parsed = parseStrict(TodoDecisionSchema, input, 'board/todo-decision')
     try {
-      return await boardService.decideTodo(parsed.id, parsed.action)
+      return await boardService.decideTodo(parsed.id, parsed.action, parsed.fact)
     } catch (error) {
       if (error?.boardError === true) throw new AutomationError(error.code, error.message, error.status ?? 400)
       throw error

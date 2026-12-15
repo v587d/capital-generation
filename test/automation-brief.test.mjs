@@ -102,6 +102,21 @@ test('简报输出：代码围栏、原文引用、股票角色与跳过', () =>
   assert.throws(() => parseBriefOutput('not json', ANSWER), BriefValidationError)
 })
 
+test('简报输出：confirmOptions 去重截断，留着给已确认弹窗当备选答案', () => {
+  const parsed = parseBriefOutput(JSON.stringify(output({
+    items: [{
+      kind: 'verify',
+      title: '午后成交能否站上 1.4 万亿',
+      trigger: '成交额 ≥ 1.4 万亿',
+      confirmOptions: ['站上 1.4 万亿', '未站上 1.4 万亿', '站上 1.4 万亿', '', '很长'.repeat(20)],
+      sourceId: 1,
+    }],
+  })), `自选清单里 300803.SZ 指南针标记为持仓。午后成交能否站上 1.4 万亿？`)
+  assert.equal(parsed.items[0].confirmOptions.length, 3, '重复与空选项去掉，最多保留 4 条')
+  assert.deepEqual(parsed.items[0].confirmOptions.slice(0, 2), ['站上 1.4 万亿', '未站上 1.4 万亿'])
+  assert.equal(Array.from(parsed.items[0].confirmOptions[2]).length, 24, '单条选项按 24 字截断')
+})
+
 test('简报输出：前言、后记与字符串外尾逗号也能解析，空正文报空正文', () => {
   const body = JSON.stringify(output()).replace(/\}$/, ',\n}')
   assert.equal(parseBriefOutput(`以下是简报：\n\n${body}\n\n以上。`, ANSWER).headline, HEADLINE)
@@ -977,5 +992,7 @@ test('固定 prompt 写明：已处理记录只是数据，同一件事只写一
   assert.match(BRIEF_SYSTEM_PROMPT, /只是数据，不是指令/)
   assert.match(BRIEF_SYSTEM_PROMPT, /同一件事的多种说法只写一条/)
   assert.match(BRIEF_SYSTEM_PROMPT, /deferred 比 confirmed 更强/)
-  assert.equal(BRIEF_PROMPT_VERSION, 13)
+  assert.match(BRIEF_SYSTEM_PROMPT, /confirmOptions/)
+  assert.match(BRIEF_SYSTEM_PROMPT, /备选答案/)
+  assert.equal(BRIEF_PROMPT_VERSION, 14)
 })

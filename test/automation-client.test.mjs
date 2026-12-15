@@ -74,10 +74,10 @@ function factoryRequire(name, createElement) {
   if (name === '@deepseek-ai/dsh-client-ui-primitives') {
     const empty = () => null
     const names = [
-      'IconAlarmClockOutlineRegular', 'IconChecklistOutlineRegular', 'IconChevronDownOutlineRegular',
-      'IconChevronLeftOutlineRegular', 'IconChevronRightOutlineRegular', 'IconClockOutlineRegular', 'IconCopyOutlineRegular',
+      'IconAlarmClockOutlineRegular', 'IconCheckCircleOutlineRegular', 'IconChecklistOutlineRegular', 'IconChevronDownOutlineRegular',
+      'IconChevronLeftOutlineRegular', 'IconChevronRightOutlineRegular', 'IconClockOutlineRegular', 'IconCloseCircleFillRegular', 'IconCloseOutlineRegular', 'IconCopyOutlineRegular',
       'IconEditOutlineRegular', 'IconEllipsisOutlineRegular', 'IconFolderOpenOutlineRegular',
-      'IconInfoOutlineRegular',
+      'IconInfoOutlineRegular', 'IconNewChatOutlineRegular',
       'IconPauseOutlineRegular', 'IconPlayOutlineRegular',
       'IconPlusOutlineRegular', 'IconRefreshOutlineRegular', 'IconRightUpOutlineRegular', 'IconSearchOutlineRegular',
       'IconSlidersTwoOutlineRegular', 'IconSparkleRegular', 'IconTrashOutlineRegular', 'IconWarningOutlineRegular',
@@ -306,7 +306,7 @@ test('下拉统一为宿主设置同款：胶囊按钮 + Menu，不再渲染原�
   assert.match(block, /'aria-haspopup': 'menu'/, '按钮必须声明弹出菜单')
   assert.match(block, /h\(Menu, \{/, '菜单必须复用宿主的 Menu 浮层')
   assert.match(block, /selectedId: currentValue/, '菜单必须标出当前选中项')
-  assert.equal((clientSource.match(/h\(Select, \{/g) ?? []).length, 10, '十个内联下拉使用 Select（频率、时区、工作区、分类、看板范围、看板分类、TODO 时段、TODO 状态、个股标签）')
+  assert.equal((clientSource.match(/h\(Select, \{/g) ?? []).length, 14, '十四个内联下拉使用 Select（含日期年月日与运行页任务筛选）')
   assert.equal((clientSource.match(/h\(SelectField, \{/g) ?? []).length, 2, '两个表单整行下拉使用 SelectField')
   assert.match(clientSource, /\.capital-automation-select \{[^}]*background: var\(--ca-field\)/, '下拉按钮必须用宿主设置同款的填充胶囊')
   assert.match(clientSource, /\.capital-automation-select:hover:not\(:disabled\)/, '胶囊必须有 hover 反馈')
@@ -355,8 +355,7 @@ test('任务详情按状态收敛：头部去重、状态化卡片、配置页�
   assert.doesNotMatch(detail, /capital-generation/, '用户界面不出现内部 preset id')
   assert.match(detail, /h\(IconPlayOutlineRegular, \{ size: 14 \}\), zh\.runNow/, '「立即运行」必须带播放图标')
   assert.match(detail, /h\(activationIcon\(detail\.task\), \{ size: 14 \}\), activationLabel\(detail\.task\)/, '「添加 / 启用 / 暂停」必须带对应状态图标')
-  assert.match(detail, /onGoRuns: \(\) => onTab\('runs'\)/, '「完整记录」必须留在本任务的运行记录页签')
-  assert.doesNotMatch(detail, /onOpenAllRuns/, '任务详情不应把用户带去全局运行页')
+  assert.match(detail, /onOpenAllRuns\(detail\.task\.id\)/, '「完整记录」跳到全局运行页并按当前任务筛选')
   assert.match(detail, /onCancelRun: onRequestCancelRun,[\s\S]*?onOpenSession: openSession/, '概览必须接上取消与打开 session 的回调')
 
   const overviewStart = clientSource.indexOf('function OverviewTab(props)')
@@ -494,6 +493,7 @@ test('触发器组件：规则选项嵌在频率与时间之间，按单选/多�
   const factory = new Function(
     'h', 'Select', 'Switch', 'Menu', 'IconChevronDownOutlineRegular', 'useState', 'useEffect',
     'zh', 'WEEKDAYS', 'normalizeTrigger', 'triggerChanged', 'timezoneOptions',
+    'onceHasPassed', 'parseLocalDateKey', 'isValidDateInput', 'dateStringFromParts', 'localDateKey',
     `${fnSource}\nreturn TriggerFields`,
   )
   const TriggerFields = factory(
@@ -531,6 +531,14 @@ test('触发器组件：规则选项嵌在频率与时间之间，按单选/多�
     (trigger) => trigger,
     (cadence, trigger) => ({ ...trigger, cadence }),
     (current) => [current, 'Asia/Shanghai', 'UTC'].map((value) => ({ value, label: value })),
+    () => false,
+    (key) => {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''))
+      return match === null ? null : { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }
+    },
+    (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? '')),
+    (year, month, day) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
   )
   const render = (trigger) => TriggerFields({
     trigger,
@@ -593,10 +601,12 @@ test('触发器组件：规则选项嵌在频率与时间之间，按单选/多�
   assert.equal(monthlyLast.find((node) => node?.type === 'menu-stub').props.selectedId, 'last', '月末必须标在「月末」项')
 
   const once = flatten(render({ ...base, cadence: 'once', date: '2027-06-30' }))
-  const dateInput = once.find((node) => node !== null && typeof node === 'object' && node.type === 'input' && node.props.type === 'date')
-  assert.ok(dateInput, '单次模式必须渲染日期输入框')
-  assert.equal(dateInput.props.value, '2027-06-30', '单次日期必须回显')
-  assert.equal(dateInput.props.title, '只在这天运行一次', '单次日期必须带一次性说明')
+  const dateFields = classes(once, 'capital-automation-datefields')
+  assert.equal(dateFields.length, 1, '单次模式必须渲染宿主日期选择器')
+  assert.equal(dateFields[0].props.title, '只在这天运行一次', '单次日期必须带一次性说明')
+  const dateSelects = selects(once).filter((node) => ['运行年份', '运行月份', '运行日'].includes(node.props.label))
+  assert.deepEqual(dateSelects.map((node) => node.props.value), ['2027', '6', '30'], '单次日期必须回显年月日')
+  assert.equal(once.some((node) => node?.type === 'input' && node.props.type === 'date'), false, '不能再使用原生日期输入框')
   assert.equal(classes(once, 'capital-automation-triggerfield').length, 3, '单次是频率、日期、时间三个字段')
   assert.equal(classes(once, 'capital-automation-weekday').length + classes(once, 'capital-automation-monthlychip').length, 0, '规则不能再展开成整行按钮')
 })
@@ -739,6 +749,10 @@ test('看板：默认首页、空态引导手动运行、五个模块与无历�
   assert.match(clientSource, /\['board', 'tasks', 'runs'\]\.map/, 'Header 顺序必须是看板/任务/运行')
   assert.match(clientSource, /useState\('board'\)/, '打开页面默认停在看板')
   assert.match(clientSource, /function BoardEmpty\(/, '看板必须有独立空态')
+  assert.match(clientSource, /watchlistEmptyHint: '你的自选股还是空的/, '空自选股要在首次引导里明确提示')
+  assert.match(clientSource, /watchlistEmpty: meta\?\.watchlist\?\.state === 'empty'/, '看板与任务页都要读取自选股空态')
+  assert.match(clientSource, /STARTER_TEMPLATE_IDS = \['morning-brief', 'daily-review'\]/, '模板墙要给新手推荐两个起步模板')
+  assert.match(clientSource, /sourceBuiltinId !== 'todo-verifier-close'/, '空态 CTA 不能把系统核验任务算成已有内容任务')
   assert.doesNotMatch(clientSource, /不会自动跑，也不会补历史运行/, '空态不再常驻这段说明')
   assert.match(clientSource, /hasActiveTasks \? zh\.board\.goTasks : zh\.board\.goEnable/, '空态 CTA 必须按任务状态给文案')
   assert.match(clientSource, /onGoTasks: \(\) => switchTab\('tasks'\)/, '空态 CTA 只切任务页')
@@ -850,11 +864,13 @@ test('看板：默认首页、空态引导手动运行、五个模块与无历�
   assert.match(todoRow, /className: 'capital-automation-todomenu'/, '待人工处理右侧改为更多操作按钮')
   assert.match(todoRow, /'aria-haspopup': 'menu'/, '更多操作必须打开菜单')
   assert.match(todoRow, /id: 'confirm'/, '菜单必须包含已确认')
+  assert.match(todoRow, /id: 'confirm',[\s\S]{0,220}IconCheckCircleOutlineRegular/, '已确认用圆圈对勾图标，不用表单图标')
+  assert.match(todoRow, /id: 'defer',[\s\S]{0,180}IconCloseCircleFillRegular/, '忽略用同尺寸圆圈叉号，不再用时钟')
   assert.doesNotMatch(todoRow, /archived/, 'TODO 行不再有历史归档分支')
   assert.match(todoRow, /const status = boardTodoStatus\(item\)/, 'TODO 行只算活跃状态')
   assert.match(todoRow, /const actionable = boardTodoCheckable\(status\)/, '能不能操作由状态决定')
   assert.match(todoRow, /const pastDue = typeof item\.dueAt === 'string' && item\.dueAt < localDateKey\(new Date\(\)\)/, '过期条目不能再转入自动校验')
-  assert.match(todoRow, /const autoAvailable = !pastDue && boardTodoAutoAvailable\(item, status\)/, '过期条目的自动分支必须禁用')
+  assert.match(todoRow, /const autoAvailable = \(status === 'tracking' \|\| !pastDue\) && boardTodoAutoAvailable\(item, status\)/, '过期条目的自动分支禁用，但跟踪项可转回核验')
   assert.match(todoRow, /const tags = watchLabel\.length > 0/, 'TODO 行显示 watch 状态标签')
   assert.doesNotMatch(todoRow, /capital-automation-historyconclusion|historymeta/, '历史结论标签不再渲染')
   assert.match(todoRow, /id: 'auto'/, '菜单必须包含转入自动校验')
@@ -873,6 +889,11 @@ test('看板：默认首页、空态引导手动运行、五个模块与无历�
   assert.doesNotMatch(clientSource, /todoAttention|capital-automation-todocount/, 'TODO 标题不再提示待处理条数')
   assert.match(clientSource, /item\.todoId !== undefined\s*\?\s*\(\) => onOpenTodo\(item\)/, 'TODO 通知必须直接回到看板')
   assert.match(clientSource, /function openTodoFromNotification\(/, '通知中心必须能处理 TODO 通知')
+  assert.match(clientSource, /async function markNotificationRead\(item\)/, '通知点击必须统一标记已读')
+  assert.match(clientSource, /setTodoFocus\(\{ id: item\.todoId/, 'TODO 通知必须定位到具体 TODO')
+  assert.match(clientSource, /setDetailFocusRunId\(runId\)/, '任务通知必须按 runId 定位运行记录')
+  assert.match(clientSource, /focusId: todoFocusId/, 'TODO 面板必须接收通知定位')
+  assert.match(clientSource, /data-highlight/, 'TODO 与运行定位必须有高亮落点')
   assert.match(clientSource, /capital-automation-healthissues/, '运行健康必须列异常')
   const healthStart = clientSource.indexOf('function RunHealthPanel(props)')
   const healthEnd = clientSource.indexOf('function BoardPage(props)', healthStart)
@@ -918,10 +939,11 @@ test('看板右侧：默认展开，可整体收起，四个面板各自折叠',
   assert.match(clientSource, /\.capital-automation-tododesc \{[^}]*font-size: 12px; line-height: 20px/, 'TODO 说明必须加大行距')
   assert.match(clientSource, /className: 'capital-automation-todomenu'/, 'TODO 行必须有更多操作按钮')
   assert.match(clientSource, /todoAcked: '已确认'/, '确认成功后必须给出明确回执')
-  assert.match(clientSource, /api\.decideTodo\(item\.id, action\)/, '决定必须写回服务端，不能只改本地状态')
-  assert.match(clientSource, /onDecideTodo: \(item, action\) => \{ decideTodo\(item, action\) \}/, '看板必须把决定动作接到 TODO 行')
-  assert.match(clientSource, /optimisticDecisionRef\.current\.set\(item\.id, \{ action, at \}\)/, '点击后先本地应用决定，不等网络回执')
-  assert.match(clientSource, /setBoard\(\(current\) => applyTodoDecision\(current, item\.id, action, at\)\)/, '决定后本地立即更新看板')
+  assert.match(clientSource, /api\.decideTodo\(item\.id, action, fact\)/, '决定必须写回服务端，确认时带事实')
+  assert.match(clientSource, /onDecideTodo: \(item, action, fact\) => decideTodo\(item, action, fact\)/, '看板必须把决定动作接到 TODO 行')
+  assert.match(clientSource, /onDecideTodo: requestTodoDecision/, 'TODO 面板上的确认动作先经过弹窗')
+  assert.match(clientSource, /optimisticDecisionRef\.current\.set\(item\.id, \{ action, at, fact \}\)/, '点击后先本地应用决定，不等网络回执')
+  assert.match(clientSource, /setBoard\(\(current\) => applyTodoDecision\(current, item\.id, action, at, fact\)\)/, '决定后本地立即更新看板')
   assert.doesNotMatch(clientSource, /capital-automation-todocheckspin/, '决定不能等网络回执转圈')
   assert.match(clientSource, /'data-decided': decided \? 'true' : undefined/, '已决定行必须有收起态属性')
   assert.match(clientSource, /function boardTodoEntries\(todos, now = new Date\(\)\)/, '今日 TODO 排序必须复用统一归档逻辑')
@@ -947,14 +969,14 @@ test('看板右侧：默认展开，可整体收起，四个面板各自折叠',
   assert.match(clientSource, /\.capital-automation-healthval \{[^}]*color: var\(--dsw-alias-label-primary\); font-size: 12\.5px; line-height: 19px/, '运行健康值必须高对比')
   assert.match(clientSource, /\.capital-automation-healthissuetitle \{[^}]*color: var\(--dsw-alias-label-primary\); font-size: 12\.5px; line-height: 19px; font-weight: 600/, '异常行任务名必须高亮')
   assert.doesNotMatch(clientSource, /capital-automation-healthline/, '运行健康不再用整段 label：value 拼接')
-  assert.match(clientSource, /action: h\('div', \{ className: 'capital-automation-todofilters' \},[\s\S]{0,600}options: boardTodoFilterOptions\(\)/, 'TODO 标题栏必须有日期档位筛选')
+  assert.match(clientSource, /action: h\('div', \{ className: 'capital-automation-todofilters' \},[\s\S]{0,600}options: boardTodoFilterOptions\(/, 'TODO 标题栏必须有日期档位筛选')
   assert.match(clientSource, /const \[filter, setFilter\] = useState\('today'\)/, 'TODO 默认只看今天/尽快')
   assert.match(clientSource, /const BOARD_TODO_PERIODS = \['today', 'future', 'expired'\]/, 'TODO 只保留今天/尽快、将来、已过期三档')
   assert.doesNotMatch(clientSource, /dueTomorrow|dueThisWeek|dueLater|todoFilterAll/, '不再保留明天/本周/以后筛选')
   assert.match(clientSource, /className: 'capital-automation-todolist'/, 'TODO 必须平铺，不再按日期分组')
   assert.match(clientSource, /\.capital-automation-todolist[^}]*margin: 0; padding: 0/, 'TODO 列表必须去掉浏览器默认缩进')
   assert.doesNotMatch(clientSource, /capital-automation-todogroup/, 'TODO 不再显示日期分组标题')
-  assert.match(clientSource, /showDue: true/, '两个筛选档位下都显示行内日期')
+  assert.match(clientSource, /showDue: history !== true/, '待办档位下显示行内日期，已处理不显示')
   assert.match(clientSource, /todoEmptyToday: '今天暂无待办'/, '当天没有待办时必须有暂无话术')
   assert.match(clientSource, /filter === 'today'\s*\? zh\.board\.todoEmptyToday/, '今天档位的空态必须用当天话术')
   assert.match(clientSource, /function boardTodoDueLabel\(/, 'TODO 行内日期必须由统一 helper 计算')
@@ -1023,6 +1045,9 @@ test('TODO 日期归并：今天/尽快、将来、已过期，未来日期不�
   assert.equal(boardTodoPeriod({ dueAt: '2026-11-06', deferredAt: at(6), watch: { status: 'resolved', resolvedFrom: 'needs_human' } }, now), 'expired', '隔天忽略的条目按原日期归档')
   assert.equal(boardTodoPeriod({ dueAt: '2026-11-06', watch: { status: 'watching', autoRequestedAt: at(7) } }, now), 'expired', '过期后自动请求不再覆盖到期日')
   assert.equal(boardTodoPeriod({ dueAt: '2026-11-06', watch: { status: 'watching' } }, now), 'expired', '普通自动核验过期项不强行留在今天')
+  assert.equal(boardTodoPeriod({ dueAt: '2026-11-06', watch: { status: 'tracking', trackedUntil: at(9) } }, now), 'today', '跟踪项即使过了原到期日也留在今天')
+  assert.equal(boardTodoPeriod({ kind: 'track', firstSeenAt: at(6) }, now), 'today', '没有 watch 的跟踪项按七天兜底')
+  assert.equal(boardTodoPeriod({ kind: 'track', firstSeenAt: new Date(2026, 9, 20).toISOString() }, now), 'expired', '超过七天的跟踪项归档')
   assert.equal(boardTodoPeriod({ dueAt: '2026-11-08' }, now), 'future', '明天归入将来')
   assert.equal(boardTodoPeriod({ dueAt: '2026-11-18' }, now), 'future', '更远日期收入将来，到当天才浮到今天')
   assert.equal(boardTodoPeriod({ dueLabel: '尽快', finishedAt: at(7) }, now), 'today', '当天生成的“尽快”归入今天优先队列')
@@ -1103,9 +1128,16 @@ test('TODO 决定：先本地收起，已决定行排到今天最后', () => {
     stats: { todos: 1 },
   }
   const at = '2026-11-11T03:00:00.000Z'
-  const confirmed = helpers.applyTodoDecision(before, 'todo-1', 'confirm', at)
+  const confirmed = helpers.applyTodoDecision(before, 'todo-1', 'confirm', at, '站上 1.4 万亿')
   assert.equal(confirmed.todos[0].ackedAt, at, '点击后必须立即写入本地确认时间')
   assert.equal(confirmed.todos[0].decision, 'confirmed', '必须记录确认决定')
+  assert.equal(confirmed.todos[0].fact, '站上 1.4 万亿', '确认事实必须落到本地行')
+  const tracked = helpers.applyTodoDecision(before, 'todo-1', 'track', at)
+  assert.equal(tracked.todos[0].watch.status, 'tracking', '转跟踪立即切到 tracking')
+  assert.equal(tracked.todos[0].watch.trackedAt, at)
+  assert.equal(Date.parse(tracked.todos[0].watch.trackedUntil) - Date.parse(at), 7 * 86_400_000, '本地跟踪窗口也是七天')
+  assert.equal(tracked.stats.todos, 1, '转跟踪仍计入今日 TODO')
+  assert.equal(helpers.applyTodoDecision(confirmed, 'todo-1', 'track', at).todos[0].fact, undefined, '已确认改跟踪要清掉事实')
   assert.equal(confirmed.todos[0].watch.status, 'resolved', 'watch 必须立即收口为 resolved')
   assert.equal(confirmed.todos[0].watch.resolvedFrom, 'needs_human', '决定前状态必须留档')
   assert.equal(confirmed.stocks[0].todoCount, 0, '个股跟进数必须立即扣除')
@@ -1114,6 +1146,7 @@ test('TODO 决定：先本地收起，已决定行排到今天最后', () => {
 
   const deferred = helpers.applyTodoDecision(confirmed, 'todo-1', 'defer', '2026-11-11T03:10:00.000Z')
   assert.equal(deferred.todos[0].ackedAt, undefined, '改判忽略必须撤掉确认时间')
+  assert.equal(deferred.todos[0].fact, undefined, '改判忽略必须撤掉确认事实')
   assert.equal(deferred.todos[0].deferredAt, '2026-11-11T03:10:00.000Z', '改判忽略必须写入忽略时间')
   assert.equal(deferred.todos[0].decision, 'deferred', '改判忽略必须记录决定')
   assert.equal(deferred.stocks[0].todoCount, 0, '确认改忽略不重复扣减')
@@ -1123,7 +1156,7 @@ test('TODO 决定：先本地收起，已决定行排到今天最后', () => {
   assert.equal(auto.todos[0].decision, undefined, '转自动必须撤掉人工决定')
   assert.equal(auto.todos[0].ackedAt, undefined, '转自动必须撤掉确认时间')
   assert.equal(auto.todos[0].deferredAt, undefined, '转自动必须撤掉忽略时间')
-  assert.equal(auto.todos[0].watch.status, 'watching', '转自动必须立即显示自动核验中')
+  assert.equal(auto.todos[0].watch.status, 'watching', '转自动必须立即显示收盘后核验')
   assert.equal(auto.todos[0].watch.autoRequestedAt, '2026-11-11T03:20:00.000Z', '转自动必须记录请求时间')
   assert.equal(auto.stocks[0].todoCount, 1, '转自动必须恢复个股跟进数')
   assert.equal(auto.stats.todos, 1, '转自动必须恢复今日统计')
@@ -1147,18 +1180,48 @@ test('TODO 决定：先本地收起，已决定行排到今天最后', () => {
   assert.equal(restored.stats.todos, 1, '写回失败必须恢复今日统计')
 })
 
+test('TODO 已确认弹窗：备选答案 + 自由输入 + 影响范围与 24 小时', () => {
+  const start = clientSource.indexOf('function TodoConfirmModal')
+  const end = clientSource.indexOf('function InboxModal', start)
+  assert.ok(start >= 0 && end > start, '必须能定位已确认弹窗')
+  const modal = clientSource.slice(start, end)
+  assert.match(modal, /item\.confirmOptions/, '弹窗读取 AI 生成的备选答案')
+  assert.match(modal, /capital-automation-confirmoptions/, '备选答案有独立选项区')
+  assert.match(modal, /capital-automation-confirmoption/, '备选答案是可选按钮')
+  assert.match(modal, /type: 'text'/, '弹窗必须给用户自由输入框')
+  assert.match(modal, /cleanSelected\.length > 0 && cleanCustom\.length > 0/, '支持既选备选也自己输入')
+  assert.match(modal, /\$\{cleanSelected\}；\$\{cleanCustom\}/, '两者合并成一条确认事实')
+  assert.match(modal, /zh\.board\.todoConfirmImpact/, '弹窗要写清影响范围')
+  assert.match(clientSource, /todoConfirmImpact: '[^']*24 小时[^']*所有自动化任务/, '影响范围写明 24 小时与注入所有任务')
+  assert.match(clientSource, /function requestTodoDecision/, '确认动作先由看板拦截')
+  assert.match(clientSource, /action === 'confirm' && fact === undefined/, '点已确认先弹窗，不直接提交')
+  assert.match(clientSource, /setTodoConfirmItem\(item\)/, '打开确认弹窗')
+  assert.match(clientSource, /h\(TodoConfirmModal/, '看板必须渲染确认弹窗')
+  assert.match(clientSource, /todoActionTrack: '跟踪'/, '菜单有跟踪动作')
+  assert.match(clientSource, /id: 'track'/, '更多操作菜单必须包含跟踪')
+  assert.match(clientSource, /todoTrackingUntil: '跟踪到 \{date\}（还剩 \{n\} 天）'/, '跟踪项显示跟踪截止与剩余天数')
+  assert.match(clientSource, /todoFactPrefix: '确认事实：'/, '已确认行显示确认的事实')
+  assert.match(clientSource, /capital-automation-todofact/, '确认事实有展示落点')
+})
+
 test('TODO 决定菜单：track / 已触发 / 美股不提供自动校验', () => {
   const start = clientSource.indexOf('function boardTodoAutoAvailable')
   const end = clientSource.indexOf('function boardCategoryOptions', start)
   assert.ok(start >= 0 && end > start, '必须能定位自动校验可用性函数')
-  const helpers = new Function(`${clientSource.slice(start, end)}; return { boardTodoAutoAvailable, boardTodoAutoReason }`)()
-  const { boardTodoAutoAvailable, boardTodoAutoReason } = helpers
+  const helpers = new Function(`${clientSource.slice(start, end)}; return { boardTodoAutoAvailable, boardTodoAutoReason, boardTodoTrackAvailable }`)()
+  const { boardTodoAutoAvailable, boardTodoAutoReason, boardTodoTrackAvailable } = helpers
+  assert.equal(boardTodoTrackAvailable({ kind: 'verify', watch: {} }, 'watching'), true, '收盘后核验可以转跟踪')
+  assert.equal(boardTodoTrackAvailable({ kind: 'confirm', watch: {} }, 'needs_human'), true, '待人工处理可以转跟踪')
+  assert.equal(boardTodoTrackAvailable({ kind: 'verify', watch: {} }, 'tracking'), false, '已在跟踪不重复转换')
+  assert.equal(boardTodoTrackAvailable({ kind: 'verify', watch: {} }, 'triggered'), false, '已触发不再转跟踪')
+  assert.equal(boardTodoTrackAvailable({ kind: 'track', watch: null }, 'tracking'), false, '没有 watch 的开放跟踪不提供转换')
   assert.equal(boardTodoAutoAvailable({ kind: 'track', watch: null }, 'tracking'), false, 'track 只给确认/忽略')
-  assert.equal(boardTodoAutoAvailable({ kind: 'confirm', watch: { autoEligible: true } }, 'needs_human'), true, 'confirm 可转入自动')
+  assert.equal(boardTodoAutoAvailable({ kind: 'confirm', watch: { autoEligible: true } }, 'needs_human'), false, 'confirm 不提供自动分支')
   assert.equal(boardTodoAutoAvailable({ kind: 'verify', watch: { autoEligible: true } }, 'resolved'), true, '已决定项可改判为自动')
+  assert.equal(boardTodoAutoAvailable({ kind: 'verify', watch: { autoEligible: true } }, 'tracking'), true, '跟踪项可转回收盘后核验')
   assert.equal(boardTodoAutoAvailable({ kind: 'verify', watch: { autoEligible: false } }, 'needs_human'), false, '服务端标记不可自动时不展示')
   assert.equal(boardTodoAutoAvailable({ kind: 'verify', watch: { autoEligible: true } }, 'triggered'), false, '已触发只给确认/忽略')
-  assert.equal(boardTodoAutoAvailable({ kind: 'verify', watch: { autoEligible: true } }, 'watching'), false, '自动核验中不重复转入')
+  assert.equal(boardTodoAutoAvailable({ kind: 'verify', watch: { autoEligible: true } }, 'watching'), false, '收盘后核验不重复转入')
   assert.equal(boardTodoAutoReason({ kind: 'track', watch: null }, 'tracking'), '', 'track 不展示自动校验条目')
   assert.equal(
     boardTodoAutoReason({ kind: 'verify', watch: { autoEligible: false, autoIneligibleReason: 'us_symbol' } }, 'needs_human'),
@@ -1188,6 +1251,45 @@ test('历史 TODO 只在数据层：界面不提供历史档与日期选择器',
   )
   assert.doesNotMatch(clientSource, /todoEmptyHistory|todoResumeReminder|data-archived/, '历史行文案与样式删干净')
   assert.doesNotMatch(clientSource, /minDate: board\?\.range\?\.from/, 'TODO 面板不再接看板范围的起始日期')
+  assert.match(clientSource, /todoHistory: '已处理'/, '已决定事项入口叫「已处理」')
+  assert.match(clientSource, /history\s*\?\s*decidedItems\.map/, '已处理列出已决定条目')
+  assert.match(clientSource, /type: 'separator', id: 'todo-history-separator'/, '已处理必须在时段下拉里用分隔线与将来区隔')
+  assert.match(clientSource, /options\.push\(\{ value: 'history', label: zh\.board\.todoHistory \}\)/, '已处理是时段下拉的第三项')
+  assert.match(clientSource, /\.capital-automation-panelhead \.capital-automation-todofilters \.capital-automation-select \{[^}]*width: 100px/, '两个下拉固定宽度，切换档位不会左右跳')
+  assert.match(clientSource, /className: 'capital-automation-todostateslot'/, '已处理模式用占位保留状态下拉宽度，避免下拉整体跳动')
+  assert.match(clientSource, /'data-hidden': history \? 'true' : undefined/, '已处理模式隐藏状态下拉但保留占位')
+  assert.match(clientSource, /disabled: history/, '隐藏状态下拉不参与交互')
+})
+
+test('看板提醒：日历/调度状态进入工具栏横向滚动，可关闭并持久化', () => {
+  const start = clientSource.indexOf('function pageStatusNotices')
+  const end = clientSource.indexOf('function PageBanners', start)
+  assert.ok(start >= 0 && end > start, '必须能定位页面状态提醒')
+  const pageStatusNotices = new Function('zh', `${clientSource.slice(start, end)}; return pageStatusNotices`)({
+    standbyBanner: '本窗口待命',
+    calendarBanner: '日历不可用',
+    calendarCoverageBanner: '日历只覆盖到 {through}',
+    calendarUnknown: '未知',
+  })
+  const notices = pageStatusNotices({
+    storage: { state: 'ready' },
+    scheduler: { state: 'standby' },
+    calendar: { available: true, coverageDays: 10, through: '2026-12-31' },
+  })
+  assert.deepEqual(notices.map((notice) => notice.id), ['standby', 'calendar-coverage'], '多条提醒合并到同一条滚动条')
+  assert.match(notices[1].text, /2026-12-31/)
+  assert.deepEqual(pageStatusNotices({ storage: { state: 'unavailable' }, calendar: {} }), [], '存储不可用时不再叠加状态提醒')
+
+  assert.match(clientSource, /function BoardNoticeTicker/)
+  assert.match(clientSource, /notices\.length > 0\s*\?\s*h\(BoardNoticeTicker/, '工具栏中间放滚动提醒')
+  assert.match(clientSource, /notices\.map\(\(notice\) => notice\.text\)\.join\('　·　'\)/, '多条提醒用分隔符合成一条')
+  assert.match(clientSource, /capital-automation-boardnoticetrack/, '提醒文本必须有滚动轨道')
+  assert.match(clientSource, /@keyframes capital-automation-boardnotice-scroll/, '提醒横向滚动')
+  assert.match(clientSource, /BOARD_NOTICE_DISMISS_KEY = 'capital-automation:board-notices:v1'/, '关闭状态按签名持久化')
+  assert.match(clientSource, /readBoardNoticeDismissals/, '重新打开页面仍尊重手动关闭')
+  assert.match(clientSource, /title: zh\.board\.noticeDismiss/, '提醒必须有手动关闭按钮')
+  assert.match(clientSource, /includeStatus: tab !== 'board' \|\| board === null \|\| board\.empty !== false/, '看板有内容时状态提醒只在工具栏出现，不再占整行')
+  assert.match(clientSource, /prefers-reduced-motion: reduce[^}]*capital-automation-boardnoticetrack/, '减少动效时停掉横向滚动')
 })
 
 test('看板工具栏：去掉标题，筛选靠左、动作靠右', () => {
@@ -1195,7 +1297,7 @@ test('看板工具栏：去掉标题，筛选靠左、动作靠右', () => {
   assert.match(clientSource, /capital-automation-boardtoolbar' \},\s*h\('div', \{ className: 'capital-automation-boardtools' \}/, '时间范围/分类必须是工具栏第一组、贴左')
   assert.match(clientSource, /className: 'capital-automation-boardactions'[\s\S]{0,400}zh\.board\.refresh/, '刷新与收起右侧单独成组')
   assert.match(clientSource, /\.capital-automation-boardtools \{[^}]*gap: 7px; \}/, '筛选组不再 margin-left:auto')
-  assert.match(clientSource, /\.capital-automation-boardactions \{[^}]*margin-left: auto/, '动作组靠右')
+  assert.match(clientSource, /\.capital-automation-boardtoolbarspacer \{ flex: 1 1 120px/, '动作组靠弹性占位推到右边')
 })
 
 test('看板简报时间：平铺卡片、相对时间、完整时间留在 title', () => {
@@ -1224,12 +1326,12 @@ test('顶部统计：今天/总量、人工/自动、当天新增与点击高亮
   assert.match(clientSource, /statsBriefsTotal: '总简报'/, '简报统计保留范围总量')
   assert.match(clientSource, /statsTodoManual: '人工'/, 'TODO 统计拆出人工')
   assert.match(clientSource, /statsTodoAuto: '自动'/, 'TODO 统计拆出自动')
-  assert.match(clientSource, /statsGaps: '数据能力缺口'/, '缺口统计改名')
+  assert.match(clientSource, /statsGaps: '数据缺口'/, '缺口统计改名')
   assert.match(clientSource, /statsIssuesToday: '今天运行异常'/, '异常统计只数今天')
   assert.match(clientSource, /label: \[zh\.board\.statsBriefsToday, ' \/ ', zh\.board\.statsBriefsTotal\]/, '简报标签为 今天 / 总')
   assert.match(clientSource, /label: \[zh\.board\.statsTodos, ' : ', zh\.board\.statsTodoManual, ' \/ ', zh\.board\.statsTodoAuto\]/, 'TODO 标签为 今天 : 人工 / 自动')
   assert.match(clientSource, /label: \[zh\.board\.statsStocks, ' \/ ', zh\.board\.statsStocksNew\]/, '个股标签为 动态 / 新增')
-  assert.match(clientSource, /label: \[zh\.board\.statsGaps, ' \/ ', zh\.board\.statsGapsNew\]/, '缺口标签为 能力缺口 / 新增')
+  assert.match(clientSource, /label: \[zh\.board\.statsGaps, ' \/ ', zh\.board\.statsGapsNew\]/, '缺口标签为 数据缺口 / 新增')
   assert.match(clientSource, /value: stats\?\.briefsToday \?\? 0/, '今天简报必须读服务端当天计数')
   assert.match(clientSource, /value: stats\?\.briefs \?\? 0 \},\s*\]/, '总简报只读')
   assert.match(clientSource, /value: stats\?\.stocksNewToday \?\? 0/, '个股新增必须读服务端当天新增')
@@ -1266,7 +1368,7 @@ test('顶部统计：今天/总量、人工/自动、当天新增与点击高亮
 
 test('TODO 两轴筛选：时段下拉 + 状态下拉，状态按行内徽章归类', () => {
   assert.match(clientSource, /const BOARD_TODO_PERIODS = \['today', 'future', 'expired'\]/, '时段还是今天/将来/历史三档')
-  assert.match(clientSource, /const BOARD_TODO_STATES = \['all', 'auto', 'human', 'track'\]/, '状态是第二个筛选轴：全部 / 自动核验中 / 待人工处理 / 跟踪')
+  assert.match(clientSource, /const BOARD_TODO_STATES = \['all', 'auto', 'human', 'track'\]/, '状态是第二个筛选轴：全部 / 收盘后核验 / 待人工处理 / 跟踪')
   assert.doesNotMatch(
     clientSource,
     /todoFilterTracking|boardTrackingRows|TodoTrackingChart/,
@@ -1274,13 +1376,14 @@ test('TODO 两轴筛选：时段下拉 + 状态下拉，状态按行内徽章归
   )
   assert.match(clientSource, /function boardTodoStateOptions\(\)/, '状态下拉必须有自己的选项表')
   assert.match(clientSource, /todoStateLabel: '按状态筛选'/)
-  assert.match(clientSource, /todoStateAuto: '自动核验中'/)
+  assert.match(clientSource, /todoStateAuto: '收盘后核验'/, '标签不需要「中」字')
+  assert.match(clientSource, /watchWatching: '收盘后核验'/, '行内徽章与筛选项统一叫「收盘后核验」')
   assert.match(clientSource, /todoStateHuman: '待人工处理'/)
   assert.match(clientSource, /todoStateTrack: '跟踪'/)
   assert.match(clientSource, /options: boardTodoStateOptions\(\)/, '状态下拉必须接到 Select')
   assert.match(
     clientSource,
-    /className: 'capital-automation-todofilters' \},[\s\S]{0,240}options: boardTodoFilterOptions\(\)[\s\S]{0,320}options: boardTodoStateOptions\(\)/,
+    /className: 'capital-automation-todofilters' \},[\s\S]*?options: boardTodoFilterOptions\([\s\S]*?options: boardTodoStateOptions\(\)/,
     '时段与状态两个下拉并排放在 TODO 标题栏',
   )
   assert.match(clientSource, /require\('\.\/todo-view\.js'\)/, '天数计算复用纯函数模块，不在页面里重写一遍')
@@ -1290,7 +1393,7 @@ test('TODO 两轴筛选：时段下拉 + 状态下拉，状态按行内徽章归
   assert.doesNotMatch(clientSource, /已跟踪/, '「已跟踪」会和状态名「跟踪」混淆')
   assert.match(clientSource, /h\(IconClockOutlineRegular, \{ size: 11, 'aria-hidden': 'true' \}\)/, '倒计时必须配时钟图标')
   assert.match(clientSource, /\.capital-automation-todoage \{[^}]*margin-left: auto/, '倒计时推到日期行最右，日期留在最左')
-  assert.match(clientSource, /showCountdown: filter === 'future'/, '倒计时只在将来档出现（今天行内日期已经写「今天」）')
+  assert.match(clientSource, /showCountdown: history !== true && filter === 'future'/, '倒计时只在将来档出现（今天行内日期已经写「今天」）')
   assert.doesNotMatch(clientSource, /TodoProgressBar|capital-automation-todoprogress/, '每行的进度条去掉')
   assert.doesNotMatch(clientSource, /TodoDueChart|capital-automation-duerow/, '顶部「未来两周到期」整块去掉')
   assert.doesNotMatch(clientSource, /todoDue[A-Z]|todoProgress[A-Z]/, '旧文案清干净')
@@ -1298,7 +1401,7 @@ test('TODO 两轴筛选：时段下拉 + 状态下拉，状态按行内徽章归
   assert.match(clientSource, /todoMerged: '合并 \{n\} 条同类'/, '合并行必须告诉用户这是一件事的多条说法')
   assert.match(clientSource, /todoVariants: '其它说法'/)
   assert.match(clientSource, /todoReopen: '恢复为待处理'/, '决定必须能撤回')
-  assert.match(clientSource, /id === 'confirm' \|\| id === 'auto' \|\| id === 'defer' \|\| id === 'reopen'/, '当天已决定的行可以在「...」菜单里改判或撤回')
+  assert.match(clientSource, /id === 'confirm' \|\| id === 'auto' \|\| id === 'defer' \|\| id === 'track' \|\| id === 'reopen'/, '当天已决定的行可以在「...」菜单里改判或撤回')
   assert.match(clientSource, /todoDecisionUntil: '同类问题到 \{date\} 前不再提醒/, '决定行必须说清静默到哪天')
   assert.match(clientSource, /const countdown = showCountdown === true \? todoCountdownLabel\(item, new Date\(\)\) : null/, '倒计时挂在行内日期这一行的尾巴上')
   assert.match(clientSource, /className: 'capital-automation-todoage',\s*\n\s*'data-open': countdown\.open/, '已持续的天数与到期倒计时用不同语气')

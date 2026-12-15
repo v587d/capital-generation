@@ -6,11 +6,13 @@
 const { createElement: h, useEffect, useRef, useState } = require('react')
 const {
   IconAlarmClockOutlineRegular,
+  IconCheckCircleOutlineRegular,
   IconChecklistOutlineRegular,
   IconChevronDownOutlineRegular,
+  IconCloseOutlineRegular,
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
-  IconCloseOutlineRegular,
+  IconCloseCircleFillRegular,
   IconClockOutlineRegular,
   IconCopyOutlineRegular,
   IconEditOutlineRegular,
@@ -113,6 +115,9 @@ const zh = {
     goTasks: '去任务页运行',
     goEnable: '去启用任务',
     newTask: '新建任务',
+    watchlistEmptyHint: '你的自选股还是空的：任务可以运行，但简报和 TODO 只会覆盖很少内容。先到左侧「自选股」添加几只，再启用任务。',
+    templateStartHint: '建议先从下面标记的 2 个模板开始，跑顺后再增加周报或专项任务。',
+    templateRecommended: '建议先开',
     statsBriefsToday: '今天简报',
     statsBriefsTotal: '总简报',
     statsTodos: '今天 TODO',
@@ -120,17 +125,18 @@ const zh = {
     statsTodoAuto: '自动',
     statsStocks: '个股动态',
     statsStocksNew: '新增',
-    statsGaps: '数据能力缺口',
+    statsGaps: '数据缺口',
     statsGapsNew: '新增',
     statsIssuesToday: '今天运行异常',
     statsBriefsTodayHint: '点击高亮今天的简报卡片',
     statsTodoHint: '点击查看今天的 TODO',
     statsTodoManualHint: '需要你处理或跟踪的 TODO',
-    statsTodoAutoHint: '自动核验中的 TODO',
+    statsTodoAutoHint: '收盘后核验的 TODO',
     statsStockHint: '点击查看个股动态',
-    statsGapHint: '点击查看数据能力缺口',
+    statsGapHint: '点击查看数据缺口',
     statsIssuesTodayHint: '点击查看今天的运行异常',
     refresh: '刷新',
+    noticeDismiss: '关闭提醒',
     range: '时间范围',
     range7: '最近 7 天',
     range14: '最近 14 天',
@@ -170,12 +176,26 @@ const zh = {
     todoAcked: '已确认',
     todoMoreTitle: '更多操作',
     todoActionConfirm: '已确认',
-    todoActionAuto: '转入自动校验',
+    todoActionAuto: '转入收盘后核验',
     todoActionDefer: '忽略',
-    todoAutoQueued: '已转入自动校验，下一次收盘核验',
+    todoActionTrack: '跟踪',
+    todoAutoQueued: '已转入收盘后核验，下一交易日 17:00 检查（仅 A/港股）',
     todoDeferred: '已忽略；同类问题有新变化才会重新出现',
+    todoTracked: '已转为跟踪，7 天内持续显示',
     todoReopened: '已恢复为待处理',
-    watchWatching: '自动核验中',
+    todoConfirmTitle: '确认事实',
+    todoConfirmHint: '选择备选答案，或直接填写你确认的事实（也可以两者都填）。',
+    todoConfirmOptions: '备选答案',
+    todoConfirmInputLabel: '你确认的事实',
+    todoConfirmPlaceholder: '例如：午后成交额站上 1.4 万亿',
+    todoConfirmImpactLabel: '影响范围',
+    todoConfirmImpact: '确认后本条不再收盘后核验并收起；确认的事实会作为已知条件，注入之后 24 小时内启动的所有自动化任务（不影响普通对话）。',
+    todoConfirmEmpty: '请选择备选答案或填写确认的事实。',
+    todoConfirmTooLong: '确认事实不能超过 200 个字符。',
+    todoConfirmSubmit: '确认',
+    todoFactPrefix: '确认事实：',
+    todoTrackingUntil: '跟踪到 {date}（还剩 {n} 天）',
+    watchWatching: '收盘后核验',
     watchTriggered: '已触发',
     watchNeedsHuman: '待人工处理',
     watchResolved: '已确认',
@@ -184,16 +204,16 @@ const zh = {
     watchEvidence: '核验依据',
     watchSource: '来源',
     watchDeferredHint: '已忽略；同类问题有新变化才会重新出现',
-    watchChecked: '自动核验于 {time}',
+    watchChecked: '核验于 {time}',
     notificationFallbackTodoTriggered: '条件已触发，查看 TODO 详情。',
-    notificationFallbackTodoNeedsHuman: '自动核验无法完成，需要你处理。',
+    notificationFallbackTodoNeedsHuman: '收盘后核验无法完成，需要你处理。',
     todoEmptyToday: '今天暂无待办',
     todoEmptyGroup: '暂无「{label}」待办',
     todoEmptyState: '没有「{label}」的待办',
     todoFilterLabel: '筛选 TODO',
     todoStateLabel: '按状态筛选',
     todoStateAll: '全部状态',
-    todoStateAuto: '自动核验中',
+    todoStateAuto: '收盘后核验',
     todoStateHuman: '待人工处理',
     todoStateTrack: '跟踪',
     todoMerged: '合并 {n} 条同类',
@@ -202,6 +222,8 @@ const zh = {
     todoDecisionUntil: '同类问题到 {date} 前不再提醒；出现新的数字、日期或状态变化会重新出现',
     todoDecisionSubject: '同类问题已处理',
     todoReopen: '恢复为待处理',
+    todoHistory: '已处理',
+    todoHistoryEmpty: '最近没有已处理的待办',
     todoAgeLeft: '还剩 {n} 天',
     todoAgeOpen: '已持续 {n} 天',
     todoDateLabel: '选择历史日期',
@@ -246,6 +268,8 @@ const zh = {
     healthFailed: '失败',
     healthTimeout: '超时',
     healthMissed: '错过',
+    healthSkippedOverlap: '重叠跳过',
+    healthCalendarSkipped: '日历跳过',
     healthUnknown: '中断/未知',
     healthBlocked: '需确认',
     healthActive: '进行中',
@@ -454,6 +478,9 @@ const zh = {
   runsEmptyBody: '任务运行后，这里会显示状态、耗时与错误条数；结果与过程在 session 里。',
   runsEmptyAction: '去添加模板',
   runsLimitHint: '仅显示最近 {n} 条运行记录。',
+  runsLoadMore: '加载更早的运行记录',
+  runTaskFilter: '按任务筛选',
+  runTaskAll: '全部任务',
   cancelRunConfirmTitle: '取消这次运行？',
   cancelRunConfirmBody: '取消会向当前运行发送停止信号；已经产生的中间结果会留在 session 里。',
   cancelRunConfirm: '确认取消',
@@ -473,7 +500,7 @@ const zh = {
   markTaskRead: '本任务标为已读',
   notificationsTitle: '任务通知',
   notificationsEntry: '任务通知',
-  notificationsHint: '运行失败、超时、成功与交易日历问题会出现在这里。',
+  notificationsHint: '运行失败、超时、成功、跳过与交易日历问题会出现在这里。',
   notificationsUnread: '{n} 条未读',
   allRead: '全部已读',
   noNotifications: '没有未读或历史任务通知。',
@@ -497,7 +524,7 @@ const zh = {
   systemTechnical: '技术信息',
   close: '关闭',
   confirmDeleteTitle: '删除这个任务？',
-  confirmDeleteBody: '任务配置、运行记录与相关通知会一起删除，无法恢复。',
+  confirmDeleteBody: '任务配置、运行记录、任务简报、追问与相关通知会一起删除，相关 TODO 和个股动态也会从看板移除，无法恢复。',
   confirmHibernateTitle: '休眠并恢复默认？',
   confirmHibernateBody: '当前对内置模板的修改会被清空，任务回到模板区；历史运行记录保留。',
   confirmDelete: '确认删除',
@@ -670,7 +697,7 @@ function installStyles() {
     .capital-automation-live { display: inline-flex; align-items: center; gap: 6px; color: var(--ca-business-text); font-size: 12px; }
     .capital-automation-livedot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: capital-automation-pulse 1.6s ease-in-out infinite; }
     @keyframes capital-automation-pulse { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 30%, transparent); } 50% { opacity: .55; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 0%, transparent); } }
-    @media (prefers-reduced-motion: reduce) { .capital-automation-livedot { animation: none; } .capital-automation-skeleton { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .capital-automation-livedot { animation: none; } .capital-automation-skeleton { animation: none; } .capital-automation-boardnoticemarquee[data-animate="true"] .capital-automation-boardnoticetrack { animation: none; } .capital-automation-boardnoticemarquee[data-animate="true"] { overflow-x: auto; scrollbar-width: none; } }
     .capital-automation-table { overflow: hidden; border: .5px solid var(--ca-table-line); border-radius: 16px; background: var(--ca-card); }
     .capital-automation-thead { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; padding-right: 18px; border-bottom: .5px solid var(--ca-table-line); background: color-mix(in srgb, var(--dsw-alias-label-primary) 3.5%, var(--ca-card)); color: var(--ca-muted); font-size: 11.5px; font-weight: 500; letter-spacing: .02em; line-height: 16px; }
     .capital-automation-theadmain { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(110px, .85fr) minmax(128px, .95fr) 88px; gap: 14px; padding: 9px 0 9px 16px; }
@@ -790,7 +817,9 @@ function installStyles() {
     .capital-automation-panelhead .capital-automation-btn { margin-left: auto; }
     .capital-automation-panelhead .capital-automation-select { margin-left: auto; }
     .capital-automation-panelhead .capital-automation-todofilters { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
-    .capital-automation-panelhead .capital-automation-todofilters .capital-automation-select { margin-left: 0; }
+    .capital-automation-panelhead .capital-automation-todofilters .capital-automation-select { width: 100px; max-width: 100px; margin-left: 0; }
+    .capital-automation-todostateslot { display: inline-flex; }
+    .capital-automation-todostateslot[data-hidden="true"] { visibility: hidden; pointer-events: none; }
     .capital-automation-panelhead .capital-automation-btn[data-variant="ghost"] { padding-right: 0; }
     .capital-automation-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 18px; }
     .capital-automation-kvitem { min-width: 0; }
@@ -801,6 +830,7 @@ function installStyles() {
     .capital-automation-policy p + p { margin-top: 5px; }
     .capital-automation-hint { margin: 0; color: var(--ca-muted); font-size: 11.5px; line-height: 18px; }
     .capital-automation-hint[data-tone="error"] { color: var(--ca-error-text); }
+    .capital-automation-hint[data-tone="warn"] { color: var(--ca-warn-text); }
     .capital-automation-notice { margin: 0; color: var(--ca-success-text); font-size: 12px; line-height: 18px; }
     .capital-automation-error { margin: 0; color: var(--ca-error-text); font-size: 12px; line-height: 18px; }
     .capital-automation-toast { position: fixed; bottom: 26px; left: 50%; z-index: 1300; max-width: min(520px, calc(100vw - 40px)); transform: translateX(-50%); padding: 8px 15px; border: .5px solid var(--ca-line-soft); border-radius: 999px; background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-base); box-shadow: 0 8px 26px rgba(0,0,0,.22); font-size: 12px; line-height: 18px; }
@@ -888,6 +918,9 @@ function installStyles() {
     body:not([data-ds-dark-theme]) .capital-automation-triggertime, body:not([data-ds-dark-theme]) .capital-automation-triggerdate { color-scheme: light; }
     .capital-automation-triggerdetail { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; min-height: 32px; }
     .capital-automation-triggerdetail > .capital-automation-triggerfield { flex: 1 1 auto; min-width: 0; }
+    .capital-automation-datefields { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .capital-automation-datefields .capital-automation-select { width: auto; min-width: 0; }
+    .capital-automation-datefields[data-invalid="true"] .capital-automation-select { border-color: color-mix(in srgb, var(--ca-error) 58%, var(--ca-line-soft)); }
     .capital-automation-triggerdetail .capital-automation-triggerpick { flex: 1 1 auto; width: auto; min-width: 0; max-width: 190px; height: 32px; padding: 0 8px 0 10px; border: .5px solid var(--ca-line-soft); border-radius: 9px; background: var(--ca-card); font-size: 12px; }
     .capital-automation-triggerdetail .capital-automation-triggerpick:hover:not(:disabled) { border-color: var(--ca-line); background: var(--ca-card); }
     .capital-automation-monthpick [role="menu"] [role="menu"] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; width: 196px; min-width: 0; max-height: 252px; overflow-y: auto; padding: 6px; }
@@ -1031,7 +1064,21 @@ function installStyles() {
     .capital-automation-board { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
     .capital-automation-boardtoolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
     .capital-automation-boardtools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-    .capital-automation-boardactions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-left: auto; }
+    .capital-automation-boardtoolbarspacer { flex: 1 1 120px; min-width: 0; }
+    .capital-automation-boardactions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .capital-automation-boardnotice { box-sizing: border-box; display: flex; flex: 1 1 240px; align-items: center; gap: 6px; min-width: 120px; height: 28px; padding: 0 4px 0 9px; border: .5px solid color-mix(in srgb, var(--ca-warn) 38%, var(--ca-line-soft)); border-radius: 8px; background: color-mix(in srgb, var(--ca-warn) 7%, var(--ca-field)); color: var(--ca-warn-text); overflow: hidden; }
+    .capital-automation-boardnotice[data-tone="error"] { border-color: color-mix(in srgb, var(--ca-error) 38%, var(--ca-line-soft)); background: color-mix(in srgb, var(--ca-error) 7%, var(--ca-field)); color: var(--ca-error-text); }
+    .capital-automation-boardnoticeicon { flex: none; opacity: .8; }
+    .capital-automation-boardnoticemarquee { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+    .capital-automation-boardnoticetrack { display: inline-block; min-width: max-content; padding-right: 28px; }
+    .capital-automation-boardnoticetext { display: inline-block; white-space: nowrap; font-size: 11.5px; line-height: 20px; }
+    .capital-automation-boardnoticemarquee[data-animate="true"] .capital-automation-boardnoticetrack { animation: capital-automation-boardnotice-scroll var(--notice-duration, 30s) linear infinite; }
+    .capital-automation-boardnoticemarquee:hover .capital-automation-boardnoticetrack { animation-play-state: paused; }
+    .capital-automation-boardnoticeclose { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: .65; cursor: pointer; }
+    .capital-automation-boardnoticeclose:hover { background: color-mix(in srgb, currentColor 12%, transparent); opacity: 1; }
+    .capital-automation-boardnoticeclose:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 1px; }
+    @keyframes capital-automation-boardnotice-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+    @media (prefers-reduced-motion: reduce) { .capital-automation-boardnoticemarquee[data-animate="true"] .capital-automation-boardnoticetrack { animation: none; } .capital-automation-boardnoticemarquee[data-animate="true"] { overflow-x: auto; scrollbar-width: none; } }
     .capital-automation-boardstats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
     .capital-automation-boardstat { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 62px; padding: 10px 12px; border: .5px solid var(--ca-line); border-radius: 12px; background: var(--ca-card); color: inherit; text-align: left; }
     .capital-automation-boardstatlabel { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 3px; color: var(--ca-muted); font-size: 11.5px; line-height: 17px; }
@@ -1047,6 +1094,8 @@ function installStyles() {
     .capital-automation-boardmain { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .capital-automation-briefcard { box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 13px; border: .5px solid var(--ca-line); border-radius: 16px; background: var(--ca-card); min-width: 0; transition: border-color .2s ease, box-shadow .2s ease; }
     .capital-automation-briefcard[data-highlight="true"] { border-color: var(--ca-business); box-shadow: 0 0 0 1px var(--ca-business); }
+    .capital-automation-todoitem[data-highlight="true"] { background: color-mix(in srgb, var(--ca-business) 8%, transparent); box-shadow: inset 2px 0 0 var(--ca-business); }
+    .capital-automation-run[data-highlight="true"] { background: color-mix(in srgb, var(--ca-business) 8%, transparent); box-shadow: inset 2px 0 0 var(--ca-business); }
     .capital-automation-briefhead { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 14px; }
     .capital-automation-brieftitle { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; min-width: 0; }
     .capital-automation-brieftitle h3 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 13.5px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
@@ -1133,6 +1182,12 @@ function installStyles() {
     .capital-automation-todotitle:hover, .capital-automation-gaptitle:hover { color: var(--ca-business-text); }
     .capital-automation-todotitle:focus-visible, .capital-automation-gaptitle:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 2px; border-radius: 4px; }
     .capital-automation-tododesc { margin: 3px 0 0; color: var(--ca-muted); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+    .capital-automation-todofact { margin: 3px 0 0; color: var(--ca-muted); font-size: 11.5px; line-height: 18px; overflow-wrap: anywhere; }
+    .capital-automation-confirmoptions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+    .capital-automation-confirmoption { border: .5px solid var(--ca-line-soft); border-radius: 999px; background: var(--ca-card); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 20px; padding: 5px 10px; cursor: pointer; }
+    .capital-automation-confirmoption[data-selected="true"] { border-color: var(--ca-business); background: color-mix(in srgb, var(--ca-business) 12%, var(--ca-card)); color: var(--ca-business-text); }
+    .capital-automation-confirmoption:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--ca-business)); outline-offset: 1px; }
+    .capital-automation-confirmimpact { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--ca-field); color: var(--ca-muted); font-size: 11.5px; line-height: 18px; overflow-wrap: anywhere; }
     .capital-automation-todometa { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; color: var(--ca-caption); font-size: 11px; line-height: 17px; }
     .capital-automation-todoage { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: var(--ca-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .capital-automation-todoage[data-open="true"] { color: var(--ca-muted); }
@@ -1216,6 +1271,8 @@ function installStyles() {
     }
     @media (max-width: 560px) {
       .capital-automation-boardtoolbar { align-items: flex-start; }
+      .capital-automation-boardnoticemarquee[data-animate="true"] .capital-automation-boardnoticetrack { animation: none; }
+      .capital-automation-boardnoticemarquee[data-animate="true"] { overflow-x: auto; scrollbar-width: none; }
       .capital-automation-boardstats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .capital-automation-boardempty { min-height: 320px; padding: 32px 16px; }
       .capital-automation-briefcard { padding: 14px 14px 12px; }
@@ -1317,8 +1374,11 @@ function createApi() {
       return request(`/board${query}`)
     },
     warm,
-    confirmTodo: (id) => request('/board/todos/confirm', { method: 'POST', body: { id } }),
-    decideTodo: (id, action) => request('/board/todos/decision', { method: 'POST', body: { id, action } }),
+    confirmTodo: (id, fact) => request('/board/todos/confirm', { method: 'POST', body: { id, fact } }),
+    decideTodo: (id, action, fact) => request('/board/todos/decision', {
+      method: 'POST',
+      body: fact === undefined ? { id, action } : { id, action, fact },
+    }),
     retryBrief: (runId) => request(`/board/briefs/${encodeURIComponent(runId)}/retry`, { method: 'POST' }),
     askBrief: (runId, question, timeZone) => request(`/board/briefs/${encodeURIComponent(runId)}/ask`, {
       method: 'POST',
@@ -2132,11 +2192,16 @@ function RunStatus(props) {
 }
 
 function RunRow(props) {
-  const { run, task, onCancel, onOpenSession, onOpenTask, busy } = props
+  const { run, task, onCancel, onOpenSession, onOpenTask, busy, highlighted = false } = props
+  const taskTitle = task?.title ?? run.taskTitle
+  const taskId = task?.id ?? run.taskId
   const active = isActiveRun(run)
   const errorCount = Array.isArray(run.errors) ? run.errors.length : 0
   const [errorsOpen, setErrorsOpen] = useState(false)
   const errorPanelId = `capital-automation-run-errors-${run.id}`
+  useEffect(() => {
+    if (highlighted === true && errorCount > 0) setErrorsOpen(true)
+  }, [highlighted, errorCount])
   const errorBadge = errorCount > 0
     ? h('button', {
       type: 'button',
@@ -2152,13 +2217,17 @@ function RunRow(props) {
     zh.runErrors.replace('{n}', String(errorCount)),
     h(IconChevronRightOutlineRegular, { size: 12 }))
     : null
-  return h('div', { className: 'capital-automation-run' },
+  return h('div', {
+    id: `capital-automation-run-${run.id}`,
+    className: 'capital-automation-run',
+    'data-highlight': highlighted === true ? 'true' : undefined,
+  },
     h('div', { className: 'capital-automation-runhead' },
       h('div', { className: 'capital-automation-runmain' },
         h('div', { className: 'capital-automation-runline' },
-          task !== undefined && onOpenTask !== undefined
-            ? h('button', { type: 'button', className: 'capital-automation-runtitle capital-automation-runmaintitle', onClick: () => onOpenTask(task.id) }, task.title)
-            : h('span', { className: 'capital-automation-runtitle' }, run.taskTitle),
+          typeof taskId === 'string' && onOpenTask !== undefined
+            ? h('button', { type: 'button', className: 'capital-automation-runtitle capital-automation-runmaintitle', onClick: () => onOpenTask(taskId) }, taskTitle)
+            : h('span', { className: 'capital-automation-runtitle' }, taskTitle),
           h(RunStatus, { status: run.status })),
         h('div', { className: 'capital-automation-runmetaline' },
           h('span', { className: 'capital-automation-runmeta' }, `${formatShortTime(run.queuedAt, task?.trigger?.timezone)} · ${run.trigger === 'manual' ? zh.triggerManual : zh.triggerScheduled}`),
@@ -2183,7 +2252,7 @@ function RunRow(props) {
 }
 
 function RunList(props) {
-  const { runs, tasks, onCancel, onOpenSession, onOpenTask, busy, compact } = props
+  const { runs, tasks, onCancel, onOpenSession, onOpenTask, busy, compact, focusRunId = null } = props
   const taskMap = new Map(tasks.map((task) => [task.id, task]))
   if (runs.length === 0) {
     if (compact) return h('p', { className: 'capital-automation-hint' }, zh.detailNoRuns)
@@ -2201,6 +2270,7 @@ function RunList(props) {
       onOpenSession,
       onOpenTask,
       busy,
+      highlighted: typeof focusRunId === 'string' && run.id === focusRunId,
     })))
 }
 
@@ -2289,26 +2359,68 @@ function Header(props) {
             h('span', { className: 'capital-automation-btnlabel' }, zh.newTask))))))
 }
 
+const BOARD_NOTICE_DISMISS_KEY = 'capital-automation:board-notices:v1'
+const BOARD_NOTICE_DISMISS_MAX = 40
+
+function boardNoticeSignature(notice) {
+  return `${notice.id}|${notice.text}`
+}
+
+function readBoardNoticeDismissals() {
+  if (typeof localStorage === 'undefined') return new Set()
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BOARD_NOTICE_DISMISS_KEY) ?? '[]')
+    return new Set(Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function writeBoardNoticeDismissals(dismissed) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(BOARD_NOTICE_DISMISS_KEY, JSON.stringify([...dismissed].slice(-BOARD_NOTICE_DISMISS_MAX)))
+  } catch {
+    // A blocked localStorage must not break the ticker.
+  }
+}
+
+/** Non-blocking status messages move into the board toolbar; storage/load errors stay banners. */
+function pageStatusNotices(meta) {
+  if (meta === null || meta === undefined || meta.storage?.state === 'unavailable') return []
+  const notices = []
+  const schedulerState = meta.scheduler?.state
+  if (schedulerState === 'standby' || schedulerState === 'stopped') {
+    notices.push({ id: 'standby', tone: 'warn', text: zh.standbyBanner })
+  }
+  const calendarUnavailable = meta.calendar?.available === false
+  if (calendarUnavailable) {
+    notices.push({ id: 'calendar', tone: 'warn', text: zh.calendarBanner })
+  }
+  const calendarCoverage = meta.calendar?.coverageDays
+  if (!calendarUnavailable && typeof calendarCoverage === 'number' && calendarCoverage >= 0 && calendarCoverage < 30) {
+    notices.push({
+      id: 'calendar-coverage',
+      tone: 'warn',
+      text: zh.calendarCoverageBanner.replace('{through}', meta.calendar.through ?? zh.calendarUnknown),
+    })
+  }
+  return notices
+}
+
 function PageBanners(props) {
-  const { meta, loadError, onRetry } = props
+  const { meta, loadError, onRetry, includeStatus = true } = props
   const banners = []
   if (meta?.storage?.state === 'unavailable') {
     banners.push(h('div', { key: 'storage', className: 'capital-automation-banner', 'data-tone': 'error', role: 'alert' },
       `${zh.storageBanner}${meta.storage.error ? `：${meta.storage.error}` : ''}`))
   }
-  const schedulerState = meta?.scheduler?.state
-  if (meta !== null && meta !== undefined && meta.storage?.state !== 'unavailable' && (schedulerState === 'standby' || schedulerState === 'stopped')) {
-    banners.push(h('div', { key: 'standby', className: 'capital-automation-banner', 'data-tone': 'warn', role: 'status' }, zh.standbyBanner))
-  }
-  const calendarUnavailable = meta !== null && meta !== undefined && meta.calendar?.available === false
-  if (meta !== null && meta !== undefined && meta.storage?.state !== 'unavailable' && calendarUnavailable) {
-    banners.push(h('div', { key: 'calendar', className: 'capital-automation-banner', 'data-tone': 'warn', role: 'status' }, zh.calendarBanner))
-  }
-  const calendarCoverage = meta?.calendar?.coverageDays
-  if (meta !== null && meta !== undefined && meta.storage?.state !== 'unavailable' && !calendarUnavailable
-    && typeof calendarCoverage === 'number' && calendarCoverage >= 0 && calendarCoverage < 30) {
-    banners.push(h('div', { key: 'calendar-coverage', className: 'capital-automation-banner', 'data-tone': 'warn', role: 'status' },
-      zh.calendarCoverageBanner.replace('{through}', meta.calendar.through ?? zh.calendarUnknown)))
+  if (includeStatus === true) {
+    const dismissed = readBoardNoticeDismissals()
+    for (const notice of pageStatusNotices(meta)) {
+      if (dismissed.has(boardNoticeSignature(notice))) continue
+      banners.push(h('div', { key: notice.id, className: 'capital-automation-banner', 'data-tone': notice.tone, role: 'status' }, notice.text))
+    }
   }
   if (loadError.length > 0) {
     banners.push(h('div', { key: 'load', className: 'capital-automation-banner', 'data-tone': 'error', role: 'alert' },
@@ -2527,13 +2639,14 @@ function TaskTable(props) {
 }
 
 function TemplateCard(props) {
-  const { task, onOpen, onEnable, busy, disabled } = props
-  return h('article', { className: 'capital-automation-template' },
+  const { task, onOpen, onEnable, busy, disabled, recommended = false } = props
+  return h('article', { className: 'capital-automation-template', 'data-recommended': recommended === true ? 'true' : undefined },
     h('button', { type: 'button', className: 'capital-automation-templatemain', onClick: () => onOpen(task.id) },
       h(Glyph, { task, size: 38 }),
       h('span', { className: 'capital-automation-templatebody' },
         h('span', { className: 'capital-automation-templatetitlerow' },
           h('strong', null, task.title),
+          recommended ? h('span', { className: 'capital-automation-tag', 'data-tone': 'monitor' }, zh.board.templateRecommended) : null,
           h('span', {
             className: 'capital-automation-tag',
             'data-tone': toneOf(task),
@@ -2700,9 +2813,11 @@ function RunsSkeleton() {
 }
 
 function TaskDashboard(props) {
-  const { tasks, templates, runs, onOpenTask, onNewTask, onEnableTemplate, onAction, onRequestConfirm, onEdit, onRequestCancelRun, schedulerActive, storageReady, busyTaskId } = props
+  const { tasks, templates, runs, onOpenTask, onNewTask, onEnableTemplate, onAction, onRequestConfirm, onEdit, onRequestCancelRun, schedulerActive, storageReady, busyTaskId, watchlistEmpty = false } = props
+  const STARTER_TEMPLATE_IDS = ['morning-brief', 'daily-review']
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
+  const showStarter = !tasks.some((task) => task.state !== 'dormant' && task.sourceBuiltinId !== 'todo-verifier-close')
   const runningTasks = tasks.filter((task) => isActiveRun(task.lastRun))
   const templatesAvailable = templates.filter((task) => !isActiveRun(task.lastRun))
   const roster = tasks.filter((task) => !isActiveRun(task.lastRun) && !(task.origin === 'builtin' && task.state === 'dormant'))
@@ -2793,6 +2908,12 @@ function TaskDashboard(props) {
       ? h('section', { className: 'capital-automation-section' },
         h('div', { className: 'capital-automation-sectionhead' },
           h('h2', null, zh.templateSection)),
+        watchlistEmpty
+          ? h('p', { className: 'capital-automation-hint', 'data-tone': 'warn', style: { marginBottom: 8 } }, zh.board.watchlistEmptyHint)
+          : null,
+        showStarter
+          ? h('p', { className: 'capital-automation-hint', style: { marginBottom: 8 } }, zh.board.templateStartHint)
+          : null,
         h('div', { className: 'capital-automation-templates' },
           templatesAvailable.map((task) => h(TemplateCard, {
             key: task.id,
@@ -2801,6 +2922,7 @@ function TaskDashboard(props) {
             onEnable: onEnableTemplate,
             busy: busyTaskId === task.id,
             disabled: !storageReady,
+            recommended: showStarter && STARTER_TEMPLATE_IDS.includes(task.sourceBuiltinId),
           }))))
       : null)
 }
@@ -2929,6 +3051,62 @@ function MonthlySelect(props) {
   })
 }
 
+function DateSelect(props) {
+  const { value, onChange, disabled, invalid = false, title } = props
+  const fallback = parseLocalDateKey(localDateKey(new Date())) ?? { year: 2026, month: 1, day: 1 }
+  const parts = parseLocalDateKey(isValidDateInput(value) ? value : '') ?? fallback
+  const currentYear = fallback.year
+  const years = Array.from(new Set([
+    ...Array.from({ length: 6 }, (_, index) => currentYear + index),
+    parts.year,
+  ])).sort((left, right) => left - right)
+  const monthOptions = Array.from({ length: 12 }, (_, index) => ({
+    value: String(index + 1),
+    label: `${index + 1} 月`,
+  }))
+  const dayCount = new Date(parts.year, parts.month, 0).getDate()
+  const dayOptions = Array.from({ length: dayCount }, (_, index) => ({
+    value: String(index + 1),
+    label: `${index + 1} 日`,
+  }))
+  const update = (year, month, day) => {
+    const nextDayCount = new Date(year, month, 0).getDate()
+    onChange(dateStringFromParts(year, month, Math.min(day, nextDayCount)))
+  }
+  return h('div', {
+    className: 'capital-automation-datefields',
+    'data-invalid': invalid === true ? 'true' : undefined,
+    title,
+  },
+  h(Select, {
+    value: String(parts.year),
+    options: years.map((year) => ({ value: String(year), label: `${year} 年` })),
+    onChange: (next) => update(Number(next), parts.month, parts.day),
+    disabled,
+    label: '运行年份',
+    size: 'sm',
+    align: 'start',
+  }),
+  h(Select, {
+    value: String(parts.month),
+    options: monthOptions,
+    onChange: (next) => update(parts.year, Number(next), parts.day),
+    disabled,
+    label: '运行月份',
+    size: 'sm',
+    align: 'start',
+  }),
+  h(Select, {
+    value: String(parts.day),
+    options: dayOptions,
+    onChange: (next) => update(parts.year, parts.month, Number(next)),
+    disabled,
+    label: '运行日',
+    size: 'sm',
+    align: 'start',
+  }))
+}
+
 function TriggerFields(props) {
   const { trigger, onChange, disabled, meta, errorFor, touch, onFlush } = props
   const update = (patch) => onChange(normalizeTrigger({ ...trigger, ...patch }))
@@ -2980,17 +3158,12 @@ function TriggerFields(props) {
             : trigger.cadence === 'once'
               ? h('div', { className: 'capital-automation-triggerfield' },
                 h('span', { className: 'capital-automation-triggerlabel' }, zh.dayField),
-                h('input', {
-                  type: 'date',
-                  className: 'capital-automation-triggerdate',
+                h(DateSelect, {
                   value: trigger.date ?? '',
                   disabled,
+                  invalid: Boolean(dateError),
                   title: zh.onceHint,
-                  'aria-label': zh.dayField,
-                  'aria-invalid': dateError ? 'true' : undefined,
-                  'data-invalid': dateError ? 'true' : undefined,
-                  onChange: (event) => update({ date: event.target.value }),
-                  onBlur: () => { touchField('date'); commit() },
+                  onChange: (date) => { update({ date }); touchField('date'); commit() },
                 }))
               : null)),
     h('div', { className: 'capital-automation-triggerfield' },
@@ -3029,6 +3202,9 @@ function TriggerFields(props) {
   errors.length > 0
     ? h('div', { className: 'capital-automation-triggererrors' },
       errors.map((message) => h('span', { key: message, className: 'capital-automation-fielderror', role: 'alert' }, message)))
+    : null,
+  trigger.cadence === 'once' && errors.length === 0 && onceHasPassed(trigger)
+    ? h('p', { className: 'capital-automation-hint', 'data-tone': 'warn' }, `${zh.onceEnded}：${zh.onceEndedHint}`)
     : null,
   meta?.calendar?.available === false ? h('p', { className: 'capital-automation-hint' }, zh.nextRunUnavailable) : null)
 }
@@ -3132,11 +3308,13 @@ function Select(props) {
   const { value, options, onChange, disabled, label, block, size, align = 'start', title } = props
   const [open, setOpen] = useState(false)
   const triggerRef = useRef(null)
-  const items = options.map((option) => ({
-    id: String(option.value),
-    label: option.label,
-    disabled: option.disabled === true,
-  }))
+  const items = options.map((option) => option.type === 'separator'
+    ? { type: 'separator', id: String(option.id) }
+    : {
+      id: String(option.value),
+      label: option.label,
+      disabled: option.disabled === true,
+    })
   const currentValue = String(value ?? '')
   const current = items.find((item) => item.id === currentValue) ?? items[0]
   useEffect(() => {
@@ -3221,7 +3399,10 @@ function RunFilters(props) {
 }
 
 function RunsPage(props) {
-  const { runs, history, tasks, onCancel, onOpenSession, onOpenTask, onGoTasks, onNewTask, busy } = props
+  const {
+    runs, history, tasks, onCancel, onOpenSession, onOpenTask, onGoTasks, onNewTask, busy,
+    taskFilter = 'all', onTaskFilter, hasMoreRuns = false, onLoadMoreRuns, loadingMoreRuns = false,
+  } = props
   const [filter, setFilter] = useState('all')
   const counts = {
     all: runs.length,
@@ -3229,7 +3410,23 @@ function RunsPage(props) {
     succeeded: runs.filter((run) => run.status === 'succeeded').length,
     failed: runs.filter((run) => isFailureStatus(run.status)).length,
   }
+  const taskOptions = [{ value: 'all', label: zh.runTaskAll }]
+  const seenTasks = new Set()
+  for (const run of runs) {
+    if (seenTasks.has(run.taskId)) continue
+    seenTasks.add(run.taskId)
+    taskOptions.push({ value: run.taskId, label: run.taskTitle })
+  }
+  if (taskFilter !== 'all' && !seenTasks.has(taskFilter)) {
+    const title = tasks.find((task) => task.id === taskFilter)?.title ?? '所选任务'
+    taskOptions.push({ value: taskFilter, label: title })
+  }
+  const clearFilters = () => {
+    setFilter('all')
+    onTaskFilter?.('all')
+  }
   const visible = runs.filter((run) => {
+    if (taskFilter !== 'all' && run.taskId !== taskFilter) return false
     if (filter === 'active') return isActiveRun(run)
     if (filter === 'succeeded') return run.status === 'succeeded'
     if (filter === 'failed') return isFailureStatus(run.status)
@@ -3242,6 +3439,14 @@ function RunsPage(props) {
         h('h2', null, zh.runsTitle),
         h('span', null, zh.runsHint),
         h('div', { className: 'capital-automation-sectiontools' },
+          h(Select, {
+            value: taskFilter,
+            options: taskOptions,
+            onChange: (value) => onTaskFilter?.(value),
+            size: 'sm',
+            label: zh.runTaskFilter,
+            align: 'end',
+          }),
           h(RunFilters, { value: filter, counts, onChange: setFilter }))),
       runs.length === 0
         ? h('div', { className: 'capital-automation-empty' },
@@ -3252,10 +3457,19 @@ function RunsPage(props) {
             h('button', { type: 'button', className: 'capital-automation-btn', onClick: onGoTasks }, zh.runsEmptyAction),
             h('button', { type: 'button', className: 'capital-automation-btn', 'data-variant': 'primary', onClick: onNewTask }, zh.newTask)))
         : visible.length === 0
-          ? h(EmptyState, { title: zh.emptyFiltered, body: zh.filterNoRuns, action: () => setFilter('all'), actionLabel: zh.clearFilter })
+          ? h(EmptyState, { title: zh.emptyFiltered, body: zh.filterNoRuns, action: clearFilters, actionLabel: zh.clearFilter })
           : h('section', { className: 'capital-automation-card capital-automation-panel' },
             h(RunList, { runs: visible, tasks, onCancel, onOpenSession, onOpenTask, busy }),
-            runs.length >= 200 ? h('p', { className: 'capital-automation-hint', style: { paddingTop: 10 } }, zh.runsLimitHint.replace('{n}', '200')) : null)))
+            hasMoreRuns
+              ? h('div', { style: { paddingTop: 10, textAlign: 'center' } },
+                h('button', {
+                  type: 'button',
+                  className: 'capital-automation-btn',
+                  'data-size': 'sm',
+                  disabled: loadingMoreRuns === true,
+                  onClick: onLoadMoreRuns,
+                }, loadingMoreRuns === true ? zh.loading : zh.runsLoadMore))
+              : null)))
 }
 
 function OverviewTab(props) {
@@ -3520,7 +3734,7 @@ function DetailBar(props) {
 }
 
 function TaskDetailPage(props) {
-  const { detail, meta, api, onChanged, openSession, tab, onTab, onRequestConfirm, onRequestCancelRun, schedulerActive, storageReady } = props
+  const { detail, meta, api, onChanged, openSession, tab, onTab, onRequestConfirm, onRequestCancelRun, schedulerActive, storageReady, focusRunId = null, onOpenAllRuns } = props
   const [draft, setDraft] = useState(null)
   const [savedTask, setSavedTask] = useState(null)
   const [busy, setBusy] = useState('')
@@ -3600,6 +3814,18 @@ function TaskDetailPage(props) {
     setSaveError('')
     failedPayloadRef.current = null
   }, [detail])
+
+  useEffect(() => {
+    if (tab !== 'runs' || typeof focusRunId !== 'string' || detail.runs === undefined) return undefined
+    if (!detail.runs.some((run) => run.id === focusRunId)) return undefined
+    const timer = setTimeout(() => {
+      const node = document.getElementById(`capital-automation-run-${focusRunId}`)
+      if (node !== null && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }
+    }, 60)
+    return () => clearTimeout(timer)
+  }, [tab, focusRunId, detail])
 
   useEffect(() => {
     if (draft === null || savedTask === null || storageReadyNow === false) return undefined
@@ -3871,7 +4097,10 @@ function TaskDetailPage(props) {
       tab === 'overview' ? h(OverviewTab, {
         detail,
         meta,
-        onGoRuns: () => onTab('runs'),
+        onGoRuns: () => {
+          if (typeof onOpenAllRuns === 'function') onOpenAllRuns(detail.task.id)
+          else onTab('runs')
+        },
         onCancelRun: onRequestCancelRun,
         onOpenSession: openSession,
       }) : null,
@@ -3897,6 +4126,7 @@ function TaskDetailPage(props) {
           onCancel: (run) => onRequestCancelRun(run),
           onOpenSession: openSession,
           busy: busy.length > 0,
+          focusRunId,
         })) : null,
       tab === 'notifications' ? h(NotificationsTab, {
         detail,
@@ -4071,6 +4301,87 @@ function ConfirmModal(props) {
     error.length > 0 ? h('p', { className: 'capital-automation-error', role: 'alert', style: { marginTop: 8 } }, error) : null))
 }
 
+function TodoConfirmModal(props) {
+  const { item, onClose, onSubmit } = props
+  const [selected, setSelected] = useState('')
+  const [custom, setCustom] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (item === null || item === undefined) return null
+  const options = Array.isArray(item.confirmOptions)
+    ? item.confirmOptions.filter((option) => typeof option === 'string' && option.trim().length > 0)
+    : []
+  const submit = async () => {
+    const cleanSelected = selected.trim()
+    const cleanCustom = custom.trim()
+    if (cleanSelected.length === 0 && cleanCustom.length === 0) {
+      setError(zh.board.todoConfirmEmpty)
+      return
+    }
+    const fact = cleanSelected.length > 0 && cleanCustom.length > 0
+      ? `${cleanSelected}；${cleanCustom}`
+      : cleanSelected || cleanCustom
+    if (Array.from(fact).length > 200) {
+      setError(zh.board.todoConfirmTooLong)
+      return
+    }
+    setBusy(true)
+    setError('')
+    const result = await onSubmit(fact)
+    if (result?.ok === false) {
+      setError(result.error ?? zh.errorGeneric)
+      setBusy(false)
+    }
+  }
+  return h(Modal, {
+    open: true,
+    onClose: () => { if (!busy) onClose() },
+    title: zh.board.todoConfirmTitle,
+    closeLabel: zh.close,
+    className: 'capital-automation-modal capital-automation-modal-narrow',
+    contentClassName: 'capital-automation-modal-content',
+    footer: h('div', { className: 'capital-automation-formactions', style: { borderTop: 0, paddingTop: 0 } },
+      h('button', { type: 'button', className: 'capital-automation-btn', disabled: busy, onClick: onClose }, zh.cancel),
+      h('button', {
+        type: 'button',
+        className: 'capital-automation-btn',
+        'data-variant': 'primary',
+        disabled: busy,
+        onClick: () => { void submit() },
+      }, busy ? zh.processing : zh.board.todoConfirmSubmit)),
+  },
+  h('div', null,
+    h('p', { className: 'capital-automation-policy' }, item.title),
+    options.length > 0
+      ? h('div', null,
+        h('span', { className: 'capital-automation-formlabel' }, zh.board.todoConfirmOptions),
+        h('div', { className: 'capital-automation-confirmoptions' },
+          options.map((option, index) => h('button', {
+            key: `${option}-${index}`,
+            type: 'button',
+            className: 'capital-automation-confirmoption',
+            'data-selected': selected === option ? 'true' : undefined,
+            'aria-pressed': selected === option ? 'true' : 'false',
+            disabled: busy,
+            onClick: () => setSelected((current) => current === option ? '' : option),
+          }, option))))
+      : null,
+    h('p', { className: 'capital-automation-hint' }, zh.board.todoConfirmHint),
+    h('label', { className: 'capital-automation-field' },
+      h('span', { className: 'capital-automation-formlabel' }, zh.board.todoConfirmInputLabel),
+      h('input', {
+        type: 'text',
+        value: custom,
+        maxLength: 200,
+        placeholder: zh.board.todoConfirmPlaceholder,
+        disabled: busy,
+        onChange: (event) => setCustom(event.target.value),
+      })),
+    h('p', { className: 'capital-automation-confirmimpact' },
+      `${zh.board.todoConfirmImpactLabel}：${zh.board.todoConfirmImpact}`),
+    error.length > 0 ? h('p', { className: 'capital-automation-error', role: 'alert', style: { marginTop: 8 } }, error) : null))
+}
+
 function InboxModal(props) {
   const { open, onClose, notifications, onMarkAllRead, onOpenTask, onOpenTodo, busy } = props
   const unread = notifications.filter((item) => item.readAt === undefined).length
@@ -4102,7 +4413,7 @@ function InboxModal(props) {
           ? () => onOpenTodo(item)
           : item.taskId === undefined
             ? undefined
-            : () => onOpenTask(item.taskId),
+            : () => onOpenTask(item),
       }))))
 }
 
@@ -4158,6 +4469,14 @@ function boardTodoPeriod(item, now = new Date()) {
   }
   // A stopped watch has reached its lifecycle end, including date-less "尽快" items.
   if (item.watch?.status === 'expired') return 'expired'
+  // Tracking stays in today's list for its whole seven-day window, even past the original due date.
+  if (item.watch?.status === 'tracking') return 'today'
+  if (item.watch === null || item.watch === undefined) {
+    if (item.kind === 'track') {
+      const first = Date.parse(item.firstSeenAt ?? item.lastSeenAt ?? '')
+      if (Number.isFinite(first)) return now.getTime() < first + 7 * 86_400_000 ? 'today' : 'expired'
+    }
+  }
   if (typeof item.dueAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dueAt)) {
     if (item.dueAt < today) return 'expired'
     if (item.dueAt === today) return 'today'
@@ -4254,7 +4573,7 @@ function reopenBoardWatch(watch, at) {
 }
 
 /** Applied before the server remembers the decision, and to every board refresh in flight. */
-function applyTodoDecision(current, todoId, action, at) {
+function applyTodoDecision(current, todoId, action, at, fact) {
   if (current === null) return current
   const target = (current.todos ?? []).find((entry) => entry.id === todoId)
   if (target === undefined) return current
@@ -4267,7 +4586,31 @@ function applyTodoDecision(current, todoId, action, at) {
       ackedAt: undefined,
       deferredAt: undefined,
       decision: undefined,
+      decisionCoverage: undefined,
+      decisionUntil: undefined,
+      fact: undefined,
       watch: reopenBoardWatch(target.watch, at),
+    }
+  } else if (action === 'track') {
+    if (target.watch === null || target.watch === undefined) return current
+    next = {
+      ...target,
+      ackedAt: undefined,
+      deferredAt: undefined,
+      decision: undefined,
+      decisionCoverage: undefined,
+      decisionUntil: undefined,
+      fact: undefined,
+      watch: {
+        ...target.watch,
+        status: 'tracking',
+        resolvedFrom: null,
+        autoRequestedAt: null,
+        handoffReason: null,
+        expiredReason: null,
+        trackedAt: at,
+        trackedUntil: new Date(Date.parse(at) + 7 * 86_400_000).toISOString(),
+      },
     }
   } else if (action === 'reopen') {
     if (target.decision === undefined) return current
@@ -4278,6 +4621,7 @@ function applyTodoDecision(current, todoId, action, at) {
       decision: undefined,
       decisionCoverage: undefined,
       decisionUntil: undefined,
+      fact: undefined,
       watch: target.watch === null || target.watch === undefined
         ? target.watch
         : {
@@ -4290,12 +4634,13 @@ function applyTodoDecision(current, todoId, action, at) {
     }
   } else {
     const decision = action === 'defer' ? 'deferred' : 'confirmed'
-    if (target.decision === decision) return current
+    if (target.decision === decision && (decision !== 'confirmed' || fact === undefined || target.fact === fact)) return current
     next = {
       ...target,
       ackedAt: decision === 'confirmed' ? at : undefined,
       deferredAt: decision === 'deferred' ? at : undefined,
       decision,
+      ...(decision === 'confirmed' && typeof fact === 'string' ? { fact } : { fact: undefined }),
       watch: closeBoardWatch(target.watch),
     }
   }
@@ -4341,6 +4686,7 @@ function restoreBoardTodoState(current, todoId, previous) {
     decision: previous.decision,
     decisionCoverage: previous.decisionCoverage,
     decisionUntil: previous.decisionUntil,
+    fact: previous.fact,
     watch: previous.watch ?? null,
   }
   const wasOpen = boardTodoIsOpen(target)
@@ -4373,8 +4719,13 @@ function restoreBoardTodoState(current, todoId, previous) {
   }
 }
 
-function boardTodoFilterOptions() {
-  return BOARD_TODO_FILTERS.map((period) => ({ value: period, label: boardTodoGroupLabel(period) }))
+function boardTodoFilterOptions(includeHistory = false) {
+  const options = BOARD_TODO_FILTERS.map((period) => ({ value: period, label: boardTodoGroupLabel(period) }))
+  if (includeHistory) {
+    options.push({ type: 'separator', id: 'todo-history-separator' })
+    options.push({ value: 'history', label: zh.board.todoHistory })
+  }
+  return options
 }
 
 function boardTodoStateOptions() {
@@ -4462,22 +4813,24 @@ function boardTodoWatchLabel(status) {
 
 function boardTodoWatchHint(status, checkpointHint) {
   if (status === 'watching') return checkpointHint
-  if (status === 'triggered') return '自动核验已确认条件成立'
+  if (status === 'triggered') return '收盘后核验已确认条件成立'
   if (status === 'needs_human') return '需要你处理'
   if (status === 'resolved') return '已确认'
   if (status === 'deferred') return zh.board.watchDeferredHint
-  if (status === 'tracking') return '仅展示，不自动核验'
+  if (status === 'tracking') return '持续跟踪 7 天，不自动核验'
   return ''
 }
 
 function boardTodoVerifierHint(tasks) {
   const names = []
+  let at = '17:00'
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (task?.origin !== 'builtin' || task.state !== 'active' || !TODO_VERIFIER_IDS.has(task.sourceBuiltinId)) continue
+    if (typeof task.trigger?.time === 'string' && task.trigger.time.length > 0) at = task.trigger.time
     if (typeof task.title === 'string' && task.title.length > 0 && !names.includes(task.title)) names.push(task.title)
   }
-  if (names.length > 0) return `自动核验由「${names.join('、')}」执行（A/H 收盘）`
-  if (!Array.isArray(tasks) || tasks.length === 0) return '自动核验由「TODO 核验」执行（A/H 收盘）'
+  if (names.length > 0) return `收盘后核验由「${names.join('、')}」执行（A/港股，交易日 ${at}；美股暂不支持）`
+  if (!Array.isArray(tasks) || tasks.length === 0) return '收盘后核验由「TODO 核验」执行（A/港股，交易日 17:00；美股暂不支持）'
   return 'TODO 核验任务未启用'
 }
 
@@ -4487,14 +4840,19 @@ function boardTodoCheckable(status) {
 }
 
 function boardTodoAutoAvailable(item, status) {
-  if (item.kind !== 'confirm' && item.kind !== 'verify') return false
+  if (item.kind !== 'verify') return false
   if (item.watch === null || item.watch === undefined) return false
   if (item.watch.autoEligible !== true) return false
-  return status === 'needs_human' || status === 'resolved' || status === 'deferred'
+  return status === 'needs_human' || status === 'tracking' || status === 'resolved' || status === 'deferred'
+}
+
+function boardTodoTrackAvailable(item, status) {
+  if (item.watch === null || item.watch === undefined) return false
+  return status === 'watching' || status === 'needs_human'
 }
 
 function boardTodoAutoReason(item, status) {
-  if (item.kind === 'track') return ''
+  if (item.kind !== 'verify') return ''
   if (item.watch === null || item.watch === undefined) return ''
   if (item.watch.autoEligible === true) return ''
   if (item.watch.autoIneligibleReason === 'triggered' || status === 'triggered') return '条件已触发'
@@ -4560,11 +4918,14 @@ function boardPanelKey(id) {
 }
 
 function BoardEmpty(props) {
-  const { hasActiveTasks, storageReady, onGoTasks, onNewTask } = props
+  const { hasActiveTasks, storageReady, onGoTasks, onNewTask, watchlistEmpty = false } = props
   return h('section', { className: 'capital-automation-boardempty', 'aria-labelledby': 'capital-automation-boardempty-title' },
     h('span', { className: 'capital-automation-boardemptyicon', 'aria-hidden': 'true' }, h(IconSparkleRegular, { size: 22 })),
     h('h2', { id: 'capital-automation-boardempty-title' }, zh.board.emptyTitle),
     storageReady === false ? h('p', null, zh.storageBanner) : null,
+    watchlistEmpty
+      ? h('p', { className: 'capital-automation-hint', 'data-tone': 'warn' }, zh.board.watchlistEmptyHint)
+      : null,
     h('div', { className: 'capital-automation-boardemptyactions' },
       h('button', {
         type: 'button',
@@ -4708,8 +5069,43 @@ function BoardStats(props) {
       h('span', { className: 'capital-automation-boardstatvalue' }, valueParts(item.values)))))
 }
 
+function BoardNoticeTicker(props) {
+  const { notices, onDismiss } = props
+  if (!Array.isArray(notices) || notices.length === 0) return null
+  const text = notices.map((notice) => notice.text).join('　·　')
+  const tone = notices.some((notice) => notice.tone === 'error') ? 'error' : 'warn'
+  // A short message needs no movement; a long one loops seamlessly because the same line is
+  // rendered twice and the keyframes translate exactly half of the track.
+  const animate = text.length > 40
+  const duration = Math.max(18, Math.ceil(text.length * 0.35))
+  const loop = `${text}　　·　　`
+  return h('div', {
+    className: 'capital-automation-boardnotice',
+    'data-tone': tone,
+    role: 'status',
+    'aria-label': text,
+  },
+  h(IconInfoOutlineRegular, { size: 12, className: 'capital-automation-boardnoticeicon', 'aria-hidden': 'true' }),
+  h('div', {
+    className: 'capital-automation-boardnoticemarquee',
+    'data-animate': animate ? 'true' : undefined,
+    title: text,
+  }, h('span', {
+    className: 'capital-automation-boardnoticetrack',
+    'aria-hidden': 'true',
+    style: animate ? { '--notice-duration': `${duration}s` } : undefined,
+  }, h('span', { className: 'capital-automation-boardnoticetext' }, animate ? `${loop}${loop}` : text))),
+  h('button', {
+    type: 'button',
+    className: 'capital-automation-boardnoticeclose',
+    title: zh.board.noticeDismiss,
+    'aria-label': zh.board.noticeDismiss,
+    onClick: onDismiss,
+  }, h(IconCloseOutlineRegular, { size: 12 })))
+}
+
 function BoardToolbar(props) {
-  const { range, category, loading, onRange, onCategory, onRefresh, railOpen, onToggleRail } = props
+  const { range, category, loading, onRange, onCategory, onRefresh, railOpen, onToggleRail, notices = [], onDismissNotice } = props
   return h('div', { className: 'capital-automation-boardtoolbar' },
     h('div', { className: 'capital-automation-boardtools' },
       h(Select, {
@@ -4726,6 +5122,9 @@ function BoardToolbar(props) {
         label: zh.board.category,
         size: 'sm',
       })),
+    notices.length > 0
+      ? h(BoardNoticeTicker, { notices, onDismiss: onDismissNotice })
+      : h('span', { className: 'capital-automation-boardtoolbarspacer', 'aria-hidden': 'true' }),
     h('div', { className: 'capital-automation-boardactions' },
       h('button', {
         type: 'button',
@@ -5179,6 +5578,7 @@ function BoardSkeleton(props) {
     h('div', { className: 'capital-automation-board' },
     h('div', { className: 'capital-automation-boardtoolbar' },
       h('div', { className: 'capital-automation-boardtools' }, h(SkeletonBlock, { width: 82, height: 28, radius: 999 }), h(SkeletonBlock, { width: 72, height: 28, radius: 999 })),
+      h('span', { className: 'capital-automation-boardtoolbarspacer', 'aria-hidden': 'true' }),
       h('div', { className: 'capital-automation-boardactions' }, h(SkeletonBlock, { width: 58, height: 28, radius: 999 }), h(SkeletonBlock, { width: 84, height: 28, radius: 999 }))),
     h('div', { className: 'capital-automation-boardstats' },
       Array.from({ length: 5 }, (_, index) => h('div', { key: index, className: 'capital-automation-boardstat' }, h(SkeletonBlock, { width: 46, height: 9 }), h(SkeletonBlock, { width: 24, height: 16 })))),
@@ -5249,7 +5649,7 @@ function todoCountdownLabel(item, now = new Date()) {
 }
 
 function TodoRow(props) {
-  const { item, period, showDue = true, showCountdown = false, onOpenSession, onDecide, checkpointHint = '', pending = false } = props
+  const { item, period, showDue = true, showCountdown = false, onOpenSession, onDecide, checkpointHint = '', pending = false, highlighted = false } = props
   const [open, setOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const sources = Array.isArray(item.sources) && item.sources.length > 0
@@ -5273,6 +5673,22 @@ function TodoRow(props) {
   if (watch?.checkedAt && status !== 'resolved' && status !== 'deferred' && status !== 'tracking') {
     meta.push(h('span', { key: 'checked' }, zh.board.watchChecked.replace('{time}', formatShortTime(watch.checkedAt))))
   }
+  if (status === 'tracking' && typeof watch?.trackedUntil === 'string') {
+    const until = new Date(watch.trackedUntil)
+    if (!Number.isNaN(until.getTime())) {
+      const todayKey = localDateKey(new Date())
+      const untilKey = localDateKey(until)
+      const remaining = Math.max(0, Math.round((Date.parse(untilKey) - Date.parse(todayKey)) / 86_400_000))
+      const text = zh.board.todoTrackingUntil
+        .replace('{date}', formatMonthDay(untilKey))
+        .replace('{n}', String(remaining))
+      meta.push(h('span', {
+        key: 'tracking',
+        className: 'capital-automation-todoage',
+        title: text,
+      }, h(IconClockOutlineRegular, { size: 11, 'aria-hidden': 'true' }), text))
+    }
+  }
   const countdown = showCountdown === true ? todoCountdownLabel(item, new Date()) : null
   if (countdown !== null) {
     meta.push(h('span', {
@@ -5287,7 +5703,8 @@ function TodoRow(props) {
     : ''
   const actionable = boardTodoCheckable(status)
   const pastDue = typeof item.dueAt === 'string' && item.dueAt < localDateKey(new Date())
-  const autoAvailable = !pastDue && boardTodoAutoAvailable(item, status)
+  const autoAvailable = (status === 'tracking' || !pastDue) && boardTodoAutoAvailable(item, status)
+  const trackAvailable = boardTodoTrackAvailable(item, status)
   const basisAction = open ? zh.board.hideBasis : zh.board.showBasis
   const tags = watchLabel.length > 0
     ? h('div', { className: 'capital-automation-todotags' },
@@ -5303,9 +5720,23 @@ function TodoRow(props) {
     menuItems.push({
       id: 'confirm',
       label: decision === 'confirmed' ? `${zh.board.todoActionConfirm}（当前）` : zh.board.todoActionConfirm,
-      icon: h(IconChecklistOutlineRegular, { size: 14 }),
+      icon: h(IconCheckCircleOutlineRegular, { size: 14 }),
       disabled: pending || decision === 'confirmed',
     })
+    menuItems.push({
+      id: 'defer',
+      label: decision === 'deferred' ? `${zh.board.watchDeferred}（当前）` : zh.board.todoActionDefer,
+      icon: h(IconCloseCircleFillRegular, { size: 14 }),
+      disabled: pending || decision === 'deferred',
+    })
+    if (trackAvailable) {
+      menuItems.push({
+        id: 'track',
+        label: zh.board.todoActionTrack,
+        icon: h(IconAlarmClockOutlineRegular, { size: 14 }),
+        disabled: pending,
+      })
+    }
     if (autoAvailable) {
       menuItems.push({
         id: 'auto',
@@ -5314,7 +5745,7 @@ function TodoRow(props) {
         disabled: pending,
       })
     } else if (status !== 'watching') {
-      const autoReason = pastDue && status !== 'triggered' && item.kind !== 'track' ? '已过期' : boardTodoAutoReason(item, status)
+      const autoReason = pastDue && status !== 'triggered' && status !== 'tracking' && item.kind !== 'track' ? '已过期' : boardTodoAutoReason(item, status)
       if (autoReason.length > 0) {
         menuItems.push({
           id: 'auto-unavailable',
@@ -5324,12 +5755,6 @@ function TodoRow(props) {
         })
       }
     }
-    menuItems.push({
-      id: 'defer',
-      label: decision === 'deferred' ? `${zh.board.watchDeferred}（当前）` : zh.board.todoActionDefer,
-      icon: h(IconClockOutlineRegular, { size: 14 }),
-      disabled: pending || decision === 'deferred',
-    })
   }
   if (decision !== undefined) {
     menuItems.push({
@@ -5355,7 +5780,7 @@ function TodoRow(props) {
       items: menuItems,
       onSelect: (id) => {
         setMenuOpen(false)
-        if (id === 'confirm' || id === 'auto' || id === 'defer' || id === 'reopen') onDecide(item, id)
+        if (id === 'confirm' || id === 'auto' || id === 'defer' || id === 'track' || id === 'reopen') onDecide(item, id)
       },
       onClose: () => setMenuOpen(false),
       align: 'end',
@@ -5389,9 +5814,11 @@ function TodoRow(props) {
         : null)))
     : null
   return h('li', {
+    id: `capital-automation-todo-${item.id}`,
     className: 'capital-automation-todoitem',
     'data-decided': decided ? 'true' : undefined,
     'data-decision': decision,
+    'data-highlight': highlighted === true ? 'true' : undefined,
   },
   compact
     ? h('div', { className: 'capital-automation-todoline' },
@@ -5414,6 +5841,9 @@ function TodoRow(props) {
     ? h('p', { className: 'capital-automation-todowatchmsg', 'data-status': status }, watchMessage)
     : null,
   !decided && meta.length > 0 ? h('div', { className: 'capital-automation-todometa' }, meta) : null,
+  decided && decision === 'confirmed' && typeof item.fact === 'string' && item.fact.length > 0
+    ? h('p', { className: 'capital-automation-todofact' }, `${zh.board.todoFactPrefix}${item.fact}`)
+    : null,
   decided && item.decisionUntil !== undefined
     ? h('p', { className: 'capital-automation-tododecisionnote' },
       zh.board.todoDecisionUntil.replace('{date}', formatMonthDay(item.decisionUntil)))
@@ -5459,21 +5889,55 @@ function BoardPanel(props) {
 }
 
 function TodoPanel(props) {
-  const { todos, tasks, onOpenSession, onDecideTodo, pendingTodoIds = new Set(), open, onToggle } = props
+  const { todos, tasks, onOpenSession, onDecideTodo, pendingTodoIds = new Set(), open, onToggle, focusId = null, onFocusDone } = props
   const [filter, setFilter] = useState('today')
   const [state, setState] = useState('all')
+  const [highlightId, setHighlightId] = useState(null)
   const now = new Date()
+  const history = filter === 'history'
   const entries = boardTodoEntries(todos, now)
-  const scoped = entries
-    .filter((entry) => entry.period === filter && boardTodoMatchesState(entry, state))
+  const scoped = history
+    ? []
+    : entries.filter((entry) => entry.period === filter && boardTodoMatchesState(entry, state))
   if (filter === 'future') scoped.sort((left, right) => boardTodoDueOrder(left.item, right.item))
+  const decidedItems = entries
+    .filter((entry) => entry.decided)
+    .sort((left, right) => String(right.decidedAt ?? '').localeCompare(String(left.decidedAt ?? '')))
+    .map((entry) => entry.item)
   const checkpointHint = boardTodoVerifierHint(tasks)
-  const emptyText = filter === 'today'
-    ? zh.board.todoEmptyToday
-    : state !== 'all'
-      ? zh.board.todoEmptyState.replace('{label}', boardTodoStateLabel(state))
+  useEffect(() => {
+    if (typeof focusId !== 'string') return
+    const entry = entries.find((candidate) => candidate.item.id === focusId)
+    if (entry === undefined) {
+      onFocusDone?.()
+      return
+    }
+    setFilter(entry.decided ? 'history' : entry.period === 'future' ? 'future' : 'today')
+    setHighlightId(focusId)
+    onFocusDone?.()
+  }, [focusId])
+  useEffect(() => {
+    if (typeof highlightId !== 'string') return undefined
+    const scrollTimer = setTimeout(() => {
+      const node = document.getElementById(`capital-automation-todo-${highlightId}`)
+      if (node !== null && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }
+    }, 60)
+    const clearTimer = setTimeout(() => setHighlightId(null), BOARD_BRIEF_HIGHLIGHT_MS)
+    return () => {
+      clearTimeout(scrollTimer)
+      clearTimeout(clearTimer)
+    }
+  }, [highlightId, filter])
+  const emptyText = state !== 'all'
+    ? zh.board.todoEmptyState.replace('{label}', boardTodoStateLabel(state))
+    : filter === 'today'
+      ? zh.board.todoEmptyToday
       : zh.board.todoEmptyGroup.replace('{label}', boardTodoGroupLabel(filter))
-  const rows = scoped.map((entry) => ({ item: entry.item, period: entry.period, key: entry.item.id }))
+  const rows = history
+    ? decidedItems.map((item) => ({ item, period: 'expired', key: item.id }))
+    : scoped.map((entry) => ({ item: entry.item, period: entry.period, key: entry.item.id }))
   return h(BoardPanel, {
     id: 'capital-automation-todo',
     title: zh.board.todoTitle,
@@ -5482,32 +5946,38 @@ function TodoPanel(props) {
     action: h('div', { className: 'capital-automation-todofilters' },
       h(Select, {
         value: filter,
-        options: boardTodoFilterOptions(),
+        options: boardTodoFilterOptions(decidedItems.length > 0 || history),
         onChange: setFilter,
         size: 'sm',
         label: zh.board.todoFilterLabel,
         align: 'end',
       }),
-      h(Select, {
+      h('span', {
+        className: 'capital-automation-todostateslot',
+        'data-hidden': history ? 'true' : undefined,
+        'aria-hidden': history ? 'true' : undefined,
+      }, h(Select, {
         value: state,
         options: boardTodoStateOptions(),
         onChange: setState,
         size: 'sm',
         label: zh.board.todoStateLabel,
         align: 'end',
-      })),
+        disabled: history,
+      }))),
   }, rows.length === 0
-    ? h('p', { key: 'todo-empty', className: 'capital-automation-hint' }, emptyText)
-    : h('ul', { key: 'todo-list', className: 'capital-automation-todolist', 'data-period': filter }, rows.map((row) => h(TodoRow, {
+    ? h('p', { key: 'todo-empty', className: 'capital-automation-hint' }, history ? zh.board.todoHistoryEmpty : emptyText)
+    : h('ul', { key: 'todo-list', className: 'capital-automation-todolist', 'data-period': history ? 'decided' : filter }, rows.map((row) => h(TodoRow, {
       key: row.key,
       item: row.item,
       period: row.period,
-      showDue: true,
-      showCountdown: filter === 'future',
+      showDue: history !== true,
+      showCountdown: history !== true && filter === 'future',
       onOpenSession,
       onDecide: onDecideTodo,
       checkpointHint,
       pending: pendingTodoIds.has(row.item.id),
+      highlighted: row.key === highlightId,
     }))))
 }
 
@@ -5708,7 +6178,8 @@ function DataHealthPanel(props) {
 
 function healthIssueTone(status) {
   if (status === 'failed' || status === 'timed_out' || status === 'unknown_after_restart') return 'bad'
-  if (status === 'missed' || status === 'blocked_requires_user') return 'warn'
+  if (status === 'missed' || status === 'blocked_requires_user'
+    || status === 'skipped_overlap' || status === 'skipped_calendar_unavailable') return 'warn'
   return null
 }
 
@@ -5721,6 +6192,8 @@ function RunHealthPanel(props) {
     ['healthFailed', runs.failed ?? 0],
     ['healthTimeout', runs.timedOut ?? 0],
     ['healthMissed', runs.missed ?? 0],
+    ['healthSkippedOverlap', runs.skippedOverlap ?? 0],
+    ['healthCalendarSkipped', runs.calendarSkipped ?? 0],
     ['healthUnknown', runs.unknown ?? 0],
     ['healthBlocked', runs.blocked ?? 0],
     ['healthActive', runs.active ?? 0],
@@ -5782,12 +6255,56 @@ function BoardPage(props) {
   const {
     board, tasks, api, loading, error, range, category, onRange, onCategory, onRefresh,
     onOpenSession, onRetryBrief, retryingRunId, onLoadMore, loadingMore, onGoTasks, onNewTask, onGoRuns,
-    onDecideTodo, pendingTodoIds, hasActiveTasks, storageReady,
+    onDecideTodo, pendingTodoIds, hasActiveTasks, storageReady, todoFocus = null, onTodoFocusHandled, watchlistEmpty = false,
+    statusNotices = [],
   } = props
   const [railOpen, setRailOpen] = useState(() => readBoardUi().rail !== false)
   const [openPanels, setOpenPanels] = useState(() => boardPanelFlags(readBoardUi().panels))
   const [pendingJump, setPendingJump] = useState(null)
   const [briefHighlight, setBriefHighlight] = useState(0)
+  const [todoFocusId, setTodoFocusId] = useState(null)
+  const [todoConfirmItem, setTodoConfirmItem] = useState(null)
+  const [dismissedNotices, setDismissedNotices] = useState(() => readBoardNoticeDismissals())
+  const visibleStatusNotices = (Array.isArray(statusNotices) ? statusNotices : [])
+    .filter((notice) => !dismissedNotices.has(boardNoticeSignature(notice)))
+
+  function dismissStatusNotices() {
+    setDismissedNotices((current) => {
+      const next = new Set(current)
+      for (const notice of visibleStatusNotices) next.add(boardNoticeSignature(notice))
+      writeBoardNoticeDismissals(next)
+      return next
+    })
+  }
+
+  function requestTodoDecision(item, action, fact) {
+    if (action === 'confirm' && fact === undefined) {
+      setTodoConfirmItem(item)
+      return Promise.resolve({ ok: true, opened: true })
+    }
+    return onDecideTodo(item, action, fact)
+  }
+
+  useEffect(() => {
+    if (todoFocus === null || todoFocus === undefined || board === null) return
+    const target = (board.todos ?? []).find((item) => item.id === todoFocus.id)
+    setRailOpen(true)
+    saveBoardUi({ rail: true })
+    setOpenPanels((current) => {
+      if (current.todo === true) return current
+      const next = { ...current, todo: true }
+      saveBoardUi({ panels: next })
+      return next
+    })
+    if (target === undefined) {
+      if (loading === true) return
+      setPendingJump('capital-automation-todo')
+      onTodoFocusHandled?.()
+      return
+    }
+    setTodoFocusId(todoFocus.id)
+    onTodoFocusHandled?.()
+  }, [todoFocus, board, loading])
 
   useEffect(() => {
     if (briefHighlight === 0) return undefined
@@ -5848,7 +6365,7 @@ function BoardPage(props) {
   if (board?.empty === true) {
     return h('div', { className: 'capital-automation-board' },
       error.length > 0 ? h('div', { className: 'capital-automation-banner', 'data-tone': 'error', role: 'alert' }, error) : null,
-      h(BoardEmpty, { hasActiveTasks, storageReady, onGoTasks, onNewTask }))
+      h(BoardEmpty, { hasActiveTasks, storageReady, onGoTasks, onNewTask, watchlistEmpty }))
   }
   const todoToday = boardTodoTodaySplit(board?.todos ?? [])
   const boardStats = board?.stats === undefined
@@ -5864,6 +6381,8 @@ function BoardPage(props) {
       onRefresh,
       railOpen,
       onToggleRail: toggleRail,
+      notices: visibleStatusNotices,
+      onDismissNotice: dismissStatusNotices,
     }),
     error.length > 0 ? h('div', { className: 'capital-automation-banner', 'data-tone': 'error', role: 'alert' }, error) : null,
     h(BoardStats, {
@@ -5901,10 +6420,12 @@ function BoardPage(props) {
           todos: board?.todos ?? [],
           tasks,
           onOpenSession,
-          onDecideTodo,
+          onDecideTodo: requestTodoDecision,
           pendingTodoIds,
           open: openPanels.todo,
           onToggle: () => togglePanel('todo'),
+          focusId: todoFocusId,
+          onFocusDone: () => setTodoFocusId(null),
         }),
         h(StockRadar, {
           stocks: board?.stocks ?? [],
@@ -5927,7 +6448,18 @@ function BoardPage(props) {
           onOpenSession,
           open: openPanels.health,
           onToggle: () => togglePanel('health'),
-        }))))
+        }))),
+    todoConfirmItem !== null
+      ? h(TodoConfirmModal, {
+        item: todoConfirmItem,
+        onClose: () => setTodoConfirmItem(null),
+        onSubmit: async (fact) => {
+          const result = await requestTodoDecision(todoConfirmItem, 'confirm', fact)
+          if (result?.ok !== false) setTodoConfirmItem(null)
+          return result
+        },
+      })
+      : null)
 }
 
 function AutomationPage(props) {
@@ -5935,6 +6467,9 @@ function AutomationPage(props) {
   const [meta, setMeta] = useState(null)
   const [tasks, setTasks] = useState([])
   const [runs, setRuns] = useState([])
+  const [runsNextBefore, setRunsNextBefore] = useState(null)
+  const [runsLoadingMore, setRunsLoadingMore] = useState(false)
+  const [runsTaskFilter, setRunsTaskFilter] = useState('all')
   const [history, setHistory] = useState(null)
   const [notifications, setNotifications] = useState([])
   const [board, setBoard] = useState(null)
@@ -5949,6 +6484,8 @@ function AutomationPage(props) {
   const [runsReady, setRunsReady] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
   const [detail, setDetail] = useState(null)
+  const [detailFocusRunId, setDetailFocusRunId] = useState(null)
+  const [todoFocus, setTodoFocus] = useState(null)
   const [tab, setTab] = useState('board')
   const [detailTab, setDetailTab] = useState('overview')
   const [wizard, setWizard] = useState(false)
@@ -6050,11 +6587,12 @@ function AutomationPage(props) {
     const request = (async () => {
       try {
         const [nextRuns, nextHistory] = await Promise.all([
-          api.runs('?limit=200'),
+          api.runs('?limit=100'),
           api.history(`?days=${HISTORY_DAYS}&tz=${encodeURIComponent(browserTimeZone())}`),
         ])
         if (!mountedRef.current) return
         setRuns(Array.isArray(nextRuns.runs) ? nextRuns.runs : [])
+        setRunsNextBefore(typeof nextRuns.nextBefore === 'string' ? nextRuns.nextBefore : null)
         setHistory(nextHistory ?? null)
         setLoadError('')
       } catch (error) {
@@ -6068,6 +6606,26 @@ function AutomationPage(props) {
       await request
     } finally {
       if (runsInFlightRef.current === request) runsInFlightRef.current = null
+    }
+  }
+
+  async function loadMoreRuns() {
+    if (runsNextBefore === null || runsLoadingMore) return
+    setRunsLoadingMore(true)
+    try {
+      const page = await api.runs(`?limit=100&before=${encodeURIComponent(runsNextBefore)}`)
+      if (!mountedRef.current) return
+      const extra = Array.isArray(page.runs) ? page.runs : []
+      setRuns((current) => {
+        const seen = new Set(current.map((run) => run.id))
+        return [...current, ...extra.filter((run) => !seen.has(run.id))]
+      })
+      setRunsNextBefore(typeof page.nextBefore === 'string' ? page.nextBefore : null)
+      setLoadError('')
+    } catch (error) {
+      if (mountedRef.current) setLoadError(error.message ?? zh.errorGeneric)
+    } finally {
+      if (mountedRef.current) setRunsLoadingMore(false)
     }
   }
 
@@ -6121,7 +6679,7 @@ function AutomationPage(props) {
   function applyOptimisticDecisions(value) {
     let next = value
     for (const [id, entry] of optimisticDecisionRef.current) {
-      next = applyTodoDecision(next, id, entry.action, entry.at)
+      next = applyTodoDecision(next, id, entry.action, entry.at, entry.fact)
     }
     return next
   }
@@ -6183,10 +6741,17 @@ function AutomationPage(props) {
     }
   }
 
-  function decideTodo(item, action) {
-    if (typeof item?.id !== 'string') return
-    if (action !== 'confirm' && action !== 'auto' && action !== 'defer' && action !== 'reopen') return
-    if (pendingTodoIds.has(item.id) || optimisticDecisionRef.current.has(item.id)) return
+  async function decideTodo(item, action, fact) {
+    if (typeof item?.id !== 'string') return { ok: false, error: zh.errorGeneric }
+    if (action !== 'confirm' && action !== 'auto' && action !== 'defer' && action !== 'track' && action !== 'reopen') {
+      return { ok: false, error: zh.errorGeneric }
+    }
+    if (action === 'confirm' && (typeof fact !== 'string' || fact.trim().length === 0)) {
+      return { ok: false, error: zh.board.todoConfirmEmpty }
+    }
+    if (pendingTodoIds.has(item.id) || optimisticDecisionRef.current.has(item.id)) {
+      return { ok: false, error: zh.errorGeneric }
+    }
     // Paint the decision first; the write travels in the background and a crossing board poll is
     // overlaid with the same state.
     const at = new Date().toISOString()
@@ -6196,42 +6761,51 @@ function AutomationPage(props) {
       decision: item.decision,
       decisionCoverage: item.decisionCoverage,
       decisionUntil: item.decisionUntil,
+      fact: item.fact,
       watch: item.watch,
     }
-    optimisticDecisionRef.current.set(item.id, { action, at })
+    optimisticDecisionRef.current.set(item.id, { action, at, fact })
     setPendingTodoIds((current) => {
       const next = new Set(current)
       next.add(item.id)
       return next
     })
-    setBoard((current) => applyTodoDecision(current, item.id, action, at))
+    setBoard((current) => applyTodoDecision(current, item.id, action, at, fact))
     setNotice(action === 'confirm'
       ? zh.board.todoAcked
       : action === 'defer'
         ? zh.board.todoDeferred
-        : action === 'reopen' ? zh.board.todoReopened : zh.board.todoAutoQueued)
+        : action === 'track'
+          ? zh.board.todoTracked
+          : action === 'reopen' ? zh.board.todoReopened : zh.board.todoAutoQueued)
     setBoardError('')
-    void api.decideTodo(item.id, action).then(() => {
+    try {
+      await api.decideTodo(item.id, action, fact)
       optimisticDecisionRef.current.delete(item.id)
       // Ignore a poll that started before the server write; the next poll reads the truth.
       boardSequenceRef.current += 1
       if (mountedRef.current) setBoardLoading(false)
-    }).catch((error) => {
+      return { ok: true }
+    } catch (error) {
       optimisticDecisionRef.current.delete(item.id)
       boardSequenceRef.current += 1
-      if (!mountedRef.current) return
-      setBoardLoading(false)
-      setBoard((current) => restoreBoardTodoState(current, item.id, previous))
-      setNotice('')
-      setBoardError(error?.message ?? zh.errorGeneric)
-    }).finally(() => {
-      if (!mountedRef.current) return
-      setPendingTodoIds((current) => {
-        const next = new Set(current)
-        next.delete(item.id)
-        return next
-      })
-    })
+      const message = error?.message ?? zh.errorGeneric
+      if (mountedRef.current) {
+        setBoardLoading(false)
+        setBoard((current) => restoreBoardTodoState(current, item.id, previous))
+        setNotice('')
+        setBoardError(message)
+      }
+      return { ok: false, error: message }
+    } finally {
+      if (mountedRef.current) {
+        setPendingTodoIds((current) => {
+          const next = new Set(current)
+          next.delete(item.id)
+          return next
+        })
+      }
+    }
   }
 
   async function loadDetail(id) {
@@ -6256,6 +6830,7 @@ function AutomationPage(props) {
   function selectTask(id, nextTab = 'overview') {
     selectedIdRef.current = id
     detailSequenceRef.current += 1
+    setDetailFocusRunId(null)
     setDetailTab(nextTab)
     setDetail(null)
     setSelectedId(id)
@@ -6280,6 +6855,7 @@ function AutomationPage(props) {
       setDetail(null)
       setSelectedId(null)
     }
+    if (nextTab === 'runs') setRunsTaskFilter('all')
     setTab(nextTab)
     scrollToTop()
   }
@@ -6369,28 +6945,42 @@ function AutomationPage(props) {
     if (tasksRef.current.some((task) => task.id === taskId)) selectTask(taskId)
   }
 
-  async function openTaskFromNotification(taskId) {
-    setInbox(false)
-    await openTaskById(taskId)
-  }
-
-  async function openTodoFromNotification(item) {
-    setInbox(false)
+  async function markNotificationRead(item) {
+    if (item?.id === undefined) return
     const wasUnread = item.readAt === undefined
-    setNotifications((current) => current.map((entry) => entry.id === item.id && entry.readAt === undefined
-      ? { ...entry, readAt: new Date().toISOString() }
-      : entry))
-    if (wasUnread) setUnread((current) => Math.max(0, current - 1))
+    if (wasUnread) {
+      setNotifications((current) => current.map((entry) => entry.id === item.id && entry.readAt === undefined
+        ? { ...entry, readAt: new Date().toISOString() }
+        : entry))
+      setUnread((current) => Math.max(0, current - 1))
+    }
     try {
       await api.markRead({ ids: [item.id] })
     } catch {
       // Navigation still works when the read receipt fails; the next poll reconciles the badge.
     }
+  }
+
+  async function openTaskFromNotification(item) {
+    const taskId = typeof item === 'string' ? item : item?.taskId
+    const runId = typeof item === 'object' ? item?.runId : undefined
+    setInbox(false)
+    if (typeof item === 'object') await markNotificationRead(item)
+    if (typeof taskId !== 'string') return
+    await openTaskById(taskId)
+    if (typeof runId === 'string') {
+      setDetailFocusRunId(runId)
+      setDetailTab('runs')
+    }
+  }
+
+  async function openTodoFromNotification(item) {
+    setInbox(false)
+    await markNotificationRead(item)
     switchTab('board')
-    void loadBoard(boardRange, boardCategory)
-    requestAnimationFrame(() => {
-      document.getElementById('capital-automation-todo')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
-    })
+    setBoardCategory('all')
+    await loadBoard(boardRange, 'all')
+    setTodoFocus({ id: item.todoId, nonce: Date.now() })
   }
 
   useEffect(() => {
@@ -6423,6 +7013,10 @@ function AutomationPage(props) {
     }
     return undefined
   }, [tab])
+
+  useEffect(() => {
+    if (tab === 'board' && board?.empty === true && !tasksReady) void loadTasks()
+  }, [tab, board?.empty, tasksReady])
 
   useEffect(() => {
     if (inbox) void loadNotifications()
@@ -6508,7 +7102,13 @@ function AutomationPage(props) {
       unread,
       onOpenInbox: () => setInbox(true),
     }),
-    h(PageBanners, { meta, loadError, onRetry: () => { void refresh() } }),
+    h(PageBanners, {
+      meta,
+      loadError,
+      onRetry: () => { void refresh() },
+      // On a populated board the calendar/scheduler notices live in the toolbar ticker.
+      includeStatus: tab !== 'board' || board === null || board.empty !== false,
+    }),
     h('div', { className: 'capital-automation-scroll', ref: scrollRef },
       h('div', { className: 'capital-automation-container' },
         tab === 'board'
@@ -6526,15 +7126,19 @@ function AutomationPage(props) {
             onOpenSession: openSession,
             onRetryBrief: (runId) => { void retryBrief(runId) },
             retryingRunId: retryingBriefId,
-            onDecideTodo: (item, action) => { decideTodo(item, action) },
+            onDecideTodo: (item, action, fact) => decideTodo(item, action, fact),
             pendingTodoIds,
             onLoadMore: () => { void loadMoreBoard() },
             loadingMore: boardLoadingMore,
             onGoTasks: () => switchTab('tasks'),
             onNewTask: () => setWizard(true),
             onGoRuns: () => switchTab('runs'),
-            hasActiveTasks: tasks.some((task) => task.state === 'active'),
+            hasActiveTasks: tasks.some((task) => task.state === 'active' && task.sourceBuiltinId !== 'todo-verifier-close'),
             storageReady,
+            todoFocus,
+            onTodoFocusHandled: () => setTodoFocus(null),
+            watchlistEmpty: meta?.watchlist?.state === 'empty',
+            statusNotices: pageStatusNotices(meta),
           })
           : tab === 'tasks'
             ? selectedId !== null
@@ -6553,6 +7157,11 @@ function AutomationPage(props) {
                   onRequestCancelRun: (run) => requestConfirm('cancel-run', selectedTask ?? { id: run.taskId, title: run.taskTitle }, run),
                   schedulerActive,
                   storageReady,
+                  focusRunId: detailFocusRunId,
+                  onOpenAllRuns: (taskId) => {
+                    switchTab('runs')
+                    setRunsTaskFilter(taskId)
+                  },
                   onChanged: async (taskId) => {
                     await refresh()
                     const id = taskId ?? selectedIdRef.current
@@ -6575,6 +7184,7 @@ function AutomationPage(props) {
                 schedulerActive,
                 storageReady,
                 busyTaskId,
+                watchlistEmpty: meta?.watchlist?.state === 'empty',
               })
           : runsPending
             ? h(RunsSkeleton)
@@ -6588,6 +7198,11 @@ function AutomationPage(props) {
               onGoTasks: () => switchTab('tasks'),
               onNewTask: () => setWizard(true),
               busy: confirmBusy,
+              taskFilter: runsTaskFilter,
+              onTaskFilter: setRunsTaskFilter,
+              hasMoreRuns: runsNextBefore !== null,
+              onLoadMoreRuns: () => { void loadMoreRuns() },
+              loadingMoreRuns: runsLoadingMore,
             }), detailOpen || tab === 'board' ? null : h(SystemStatus, { meta }))),
     h(NewTaskModal, {
       open: wizard,
@@ -6606,7 +7221,7 @@ function AutomationPage(props) {
       onClose: () => setInbox(false),
       notifications,
       onMarkAllRead: () => { void markAllRead() },
-      onOpenTask: (taskId) => { void openTaskFromNotification(taskId) },
+      onOpenTask: (item) => { void openTaskFromNotification(item) },
       onOpenTodo: (item) => { void openTodoFromNotification(item) },
       busy: inboxBusy,
     }),

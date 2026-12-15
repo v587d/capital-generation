@@ -142,6 +142,9 @@ test('上一运行仍在 running 时，新 occurrence 记为 skipped_overlap', a
   assert.equal(dispatches.length, 0)
   const runs = (await store.listRunsPage({ limit: 10 })).runs
   assert.equal(runs[0].status, 'skipped_overlap')
+  const [note] = await store.listNotifications({ taskId: task.id })
+  assert.equal(note?.kind, 'skipped', '重叠跳过必须产生任务通知')
+  assert.equal(note?.runId, runs[0].id)
 })
 
 test('超过 catch-up 窗口的历史 occurrence 记为 missed，不补跑', async () => {
@@ -152,6 +155,10 @@ test('超过 catch-up 窗口的历史 occurrence 记为 missed，不补跑', asy
   assert.equal(dispatches.length, 0)
   const runs = (await store.listRunsPage({ limit: 10 })).runs
   assert.ok(runs.some((run) => run.status === 'missed'))
+  const missed = runs.find((run) => run.status === 'missed')
+  const [note] = await store.listNotifications()
+  assert.equal(note?.kind, 'skipped', '错过运行必须产生任务通知')
+  assert.equal(note?.runId, missed.id)
 })
 
 test('交易日历窗口外 fail-closed：skipped_calendar_unavailable，不按工作日猜', async () => {

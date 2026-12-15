@@ -908,7 +908,7 @@ export function createAutomationStore(options) {
     for (const entry of records.slice(MAX_TODO_ACKS_PER_PROFILE)) await tables.todoAcks.delete(entry.key)
   }
 
-  async function decideTodo(todoId, decision = 'confirmed') {
+  async function decideTodo(todoId, decision = 'confirmed', fact) {
     const tables = await ensure()
     const record = parseStrict(TodoAckSchema, {
       schemaVersion: 1,
@@ -916,14 +916,15 @@ export function createAutomationStore(options) {
       todoId,
       confirmedAt: iso(now()),
       ...(decision === 'confirmed' ? {} : { decision }),
+      ...(decision === 'confirmed' && typeof fact === 'string' ? { fact } : {}),
     }, 'todo decision')
     await tables.todoAcks.put(todoAckRecordId(profileKey, todoId), record)
     await retainTodoAcks(tables)
     return record
   }
 
-  async function confirmTodo(todoId) {
-    return decideTodo(todoId, 'confirmed')
+  async function confirmTodo(todoId, fact) {
+    return decideTodo(todoId, 'confirmed', fact)
   }
 
   /** Changing a confirmed/deferred item back to automatic verification drops the old decision. */

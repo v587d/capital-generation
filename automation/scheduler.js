@@ -176,6 +176,17 @@ export function createScheduler(options) {
         taskId: task.id,
       }).catch(() => {})
     }
+    if ((status === 'missed' || status === 'skipped_overlap') && settings().inAppNotifications === true
+      && task.notifications.inApp === true && task.notifications.onFailure === true) {
+      const message = error?.message ?? '本次计划已跳过。'
+      await store.addNotification({
+        kind: 'skipped',
+        title: `${status === 'missed' ? '任务错过' : '任务跳过'}：${task.title}`.slice(0, 120),
+        message: sanitizeMessage(message).slice(0, 500),
+        runId: run.id,
+        taskId: task.id,
+      }).catch(() => {})
+    }
     return run
   }
 
@@ -219,7 +230,13 @@ export function createScheduler(options) {
       return
     }
     if (await store.activeRunForTask(task.id) !== undefined) {
-      await createSkipped(task, key, 'skipped_overlap', latest.scheduledFor)
+      await createSkipped(task, key, 'skipped_overlap', latest.scheduledFor, {
+        at: iso(now()),
+        phase: 'schedule',
+        severity: 'warning',
+        code: 'overlap_skipped',
+        message: '上一次运行尚未结束，本次计划已跳过；等待当前运行结束，或需要时在页面手动运行。',
+      })
       return
     }
     if (typeof shouldRun === 'function') {

@@ -102,6 +102,7 @@ export function createAutomationRuntime(options) {
     },
     buildPromptContext: (payload) => watches?.promptContextFor(payload.task),
     loadHoldings: watchlistRows,
+    loadKnownFacts: () => boardService?.confirmedFacts({ now: now() }) ?? [],
     now,
     logger,
   })
@@ -161,6 +162,7 @@ export function createAutomationRuntime(options) {
     asks,
     boardService,
     storage,
+    loadWatchlist: watchlistRows,
     now,
   })
   runner.installListeners()

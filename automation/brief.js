@@ -21,7 +21,7 @@ import {
 import { sanitizeMessage } from './redact.js'
 import { asksMatch } from './todo-identity.js'
 
-export const BRIEF_PROMPT_VERSION = 13
+export const BRIEF_PROMPT_VERSION = 14
 export const BRIEF_PENDING_STALE_MS = 10 * 60_000
 export const BRIEF_MAX_ATTEMPTS = 5
 // Reasoning runs a long time before the first JSON token; the cap must outlast it.
@@ -67,6 +67,7 @@ sourceBlocks 可能同时包含上一轮完整答复和最后一轮短确认。�
       "trigger": "verify 的触发条件，可省略",
       "dueAt": "YYYY-MM-DD，能确定才填",
       "dueLabel": "只填 今天 或 尽快；其他相对时点不要填，有明确日期就填 dueAt",
+      "confirmOptions": ["备选答案1", "备选答案2"],
       "sourceId": 12
     }
   ],
@@ -93,6 +94,7 @@ sourceId 必须是 sourceBlocks 中某个 block 的 id（从 1 开始），且�
 
 items 只提取 sourceBlocks 明确要求用户确认、验证、跟踪或执行的事项（含「开盘前要做的动作」「次日必须处理」），不设条数上限：原文明确提到几件事就写几件；
 同一件事的多种说法只写一条（标题保留最具体的标的、阈值与日期），不同的事不要合并、不要省略，也不要为了凑数把普通陈述或纯行情读数改写成待办。
+每条 item 尽量给 confirmOptions：2–4 个用户点「已确认」时可选的候选事实答案（每条 ≤24 字，如「站上 1.4 万亿」「未站上 1.4 万亿」），必须紧扣该条的条件或问题，是备选答案而不是新增断言；没有自然选项的开放式条目可以省略。
 分级词（如开盘前必看/只需知晓、次日必须处理/只需知晓、需优先复核/继续跟踪）只用来决定 items 的取舍与排序，不要写进 title；属于只需知晓/继续跟踪但没有动作的，不要硬塞进 items。
 dueAt 只填 sourceBlocks 能确定的日期；dueLabel 只写今天或尽快，不要写明天、本周或以后。
 stocks 只列明确出现的个股（A/H/美股），不要把指数、板块、ETF 当个股；最多 8 个，roles 取 1-3 个。
@@ -267,12 +269,13 @@ function briefItemScore(item) {
     + (typeof item?.trigger === 'string' ? 4 : 0)
     + (typeof item?.dueAt === 'string' ? 4 : 0)
     + (typeof item?.dueLabel === 'string' ? 2 : 0)
+    + (Array.isArray(item?.confirmOptions) ? 4 : 0)
     + Math.min(detail, 120) / 120
 }
 
 function mergeMissingFields(base, other) {
   const merged = { ...base }
-  for (const field of ['detail', 'symbol', 'trigger', 'dueAt', 'dueLabel']) {
+  for (const field of ['detail', 'symbol', 'trigger', 'dueAt', 'dueLabel', 'confirmOptions']) {
     if (merged[field] === undefined && other[field] !== undefined) merged[field] = other[field]
   }
   return merged
@@ -524,6 +527,9 @@ function sanitizeItem(raw, source, blocks) {
     const base = symbol.split('.')[0]
     if (!String(source).includes(symbol) && !String(source).includes(base)) return undefined
   }
+  const confirmOptions = Array.isArray(raw.confirmOptions)
+    ? [...new Set(raw.confirmOptions.map((option) => optionalString(option, 24)).filter((option) => option !== undefined))].slice(0, 4)
+    : []
   const item = {
     kind: raw.kind,
     title,
@@ -532,6 +538,7 @@ function sanitizeItem(raw, source, blocks) {
     ...(optionalString(raw.trigger, 80) === undefined ? {} : { trigger: optionalString(raw.trigger, 80) }),
     ...(optionalDate(raw.dueAt) === undefined ? {} : { dueAt: optionalDate(raw.dueAt) }),
     ...(optionalString(raw.dueLabel, 20) === undefined ? {} : { dueLabel: optionalString(raw.dueLabel, 20) }),
+    ...(confirmOptions.length === 0 ? {} : { confirmOptions }),
     sourceQuote,
   }
   const parsed = BriefItemSchema.safeParse(item)

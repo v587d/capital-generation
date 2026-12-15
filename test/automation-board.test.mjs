@@ -606,7 +606,7 @@ test('TODO 确认：按 profile 落库；同类说法在窗口内沿用决定，
   assert.equal(before.todos.length, 1)
   assert.equal(before.stocks[0].todoCount, 1)
 
-  const ack = await service.confirmTodo(before.todos[0].id)
+  const ack = await service.confirmTodo(before.todos[0].id, '站回 44.01')
   assert.equal(ack.id, before.todos[0].id)
   const stored = [...fake.tables.get('todo_acks').values()]
   assert.equal(stored.length, 1)
@@ -621,7 +621,7 @@ test('TODO 确认：按 profile 落库；同类说法在窗口内沿用决定，
   assert.equal(after.stocks[0].items.length, 0, '确认后展开列表也必须为空')
   assert.equal(after.gaps.length, 0)
 
-  await service.confirmTodo(before.todos[0].id)
+  await service.confirmTodo(before.todos[0].id, '站回 44.01')
   assert.equal(fake.tables.get('todo_acks').size, 1, '重复确认同一项只保留一条记录')
 
   await addBrief(store, task, {
@@ -744,6 +744,29 @@ test('按分类/游标分页，TODO 与统计仍覆盖整个筛选范围', async
   await assert.rejects(() => service.board({ days: '3', tz: TZ }), (error) => error instanceof BoardError && error.code === 'invalid_query')
 })
 
+test('运行健康与今天运行异常跟随分类筛选，不能一部分筛选一部分全局', async () => {
+  const { store } = await makeStore()
+  const news = await makeTask(store, { title: '早间资讯', category: 'news' })
+  const market = await makeTask(store, { title: '午间快照', category: 'market' })
+  for (const [task, key] of [[news, 'news-fail'], [market, 'market-fail']]) {
+    const run = await store.createRun({
+      taskId: task.id,
+      taskTitle: task.title,
+      trigger: 'manual',
+      occurrenceKey: key,
+      status: 'failed',
+    })
+    await store.updateRun(run.id, { finishedAt: '2026-11-04T00:30:00.000Z' })
+  }
+  const service = boardService(store)
+  const all = await service.board({ days: '14', tz: TZ })
+  assert.equal(all.health.runs.failed, 2)
+  assert.equal(all.stats.issuesToday, 2)
+  const filtered = await service.board({ days: '14', tz: TZ, category: 'news' })
+  assert.equal(filtered.health.runs.failed, 1, '运行健康只看当前分类')
+  assert.equal(filtered.stats.issuesToday, 1, '今天运行异常也只看当前分类')
+})
+
 test('运行健康：7 天失败、简报状态与已补跑', async () => {
   const { store } = await makeStore()
   const task = await makeTask(store)
@@ -767,14 +790,34 @@ test('运行健康：7 天失败、简报状态与已补跑', async () => {
     }],
   })
   await addBrief(store, task, { key: 'recovery', finishedAt: '2026-11-03T01:00:00.000Z' })
+  const overlap = await store.createRun({
+    taskId: task.id,
+    taskTitle: task.title,
+    trigger: 'scheduled',
+    occurrenceKey: 'overlap-one',
+    status: 'skipped_overlap',
+  })
+  await store.updateRun(overlap.id, { finishedAt: '2026-11-03T00:10:00.000Z', durationMs: 0 })
+  const calendarSkipped = await store.createRun({
+    taskId: task.id,
+    taskTitle: task.title,
+    trigger: 'scheduled',
+    occurrenceKey: 'calendar-one',
+    status: 'skipped_calendar_unavailable',
+  })
+  await store.updateRun(calendarSkipped.id, { finishedAt: '2026-11-03T00:20:00.000Z', durationMs: 0 })
   const board = await boardService(store).board({ days: '14', tz: TZ })
   assert.equal(board.health.runs.failed, 1)
+  assert.equal(board.health.runs.skippedOverlap, 1)
+  assert.equal(board.health.runs.calendarSkipped, 1)
   assert.equal(board.health.briefs.ready, 2)
-  assert.equal(board.health.issueCount, 1)
-  assert.equal(board.health.recentIssues.length, 1)
-  assert.equal(board.health.recentIssues[0].status, 'failed')
-  assert.equal(board.health.recentIssues[0].recoveredByRunId !== undefined, true)
-  assert.equal(board.stats.issues7d, 1)
+  assert.equal(board.health.issueCount, 3, '跳过也是异常，不能从 issueCount 消失')
+  assert.equal(board.health.recentIssues.length, 3)
+  assert.ok(board.health.recentIssues.some((issue) => issue.status === 'skipped_overlap'))
+  assert.ok(board.health.recentIssues.some((issue) => issue.status === 'skipped_calendar_unavailable'))
+  const failedIssue = board.health.recentIssues.find((issue) => issue.status === 'failed')
+  assert.equal(failedIssue.recoveredByRunId !== undefined, true)
+  assert.equal(board.stats.issues7d, 3)
   assert.equal(board.stats.issuesToday, 0, '昨天的异常不计入今天运行异常')
 })
 
@@ -843,6 +886,56 @@ async function putTestWatch(store, item, overrides = {}) {
   })
 }
 
+test('已确认必须写清事实；事实随看板返回并只在 24 小时内作为已知条件', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  const item = {
+    kind: 'verify',
+    title: '午后成交能否站上 1.4 万亿',
+    symbol: '000001.SH',
+    trigger: '午后成交额站上 1.4 万亿',
+    confirmOptions: ['站上 1.4 万亿', '未站上 1.4 万亿'],
+    sourceQuote: '午后成交额要上 1.4 万亿才算放量',
+  }
+  await addBrief(store, task, { key: 'fact-ack', items: [item] })
+  const service = boardService(store)
+  const before = await service.board({ days: '14', tz: TZ })
+  assert.deepEqual(before.todos[0].confirmOptions, ['站上 1.4 万亿', '未站上 1.4 万亿'], '备选答案随 TODO 返回')
+  await assert.rejects(() => service.confirmTodo(before.todos[0].id), (error) => error.code === 'fact_required')
+  await assert.rejects(() => service.confirmTodo(before.todos[0].id, '   '), (error) => error.code === 'fact_required')
+
+  const ack = await service.confirmTodo(before.todos[0].id, '站上 1.4 万亿')
+  assert.equal(ack.fact, '站上 1.4 万亿')
+  const after = await service.board({ days: '14', tz: TZ })
+  assert.equal(after.todos[0].fact, '站上 1.4 万亿', '已确认行要能看见确认了什么')
+
+  const facts = await service.confirmedFacts({ now: NOW + 60 * 60_000 })
+  assert.equal(facts.length, 1)
+  assert.equal(facts[0].title, '午后成交能否站上 1.4 万亿')
+  assert.equal(facts[0].fact, '站上 1.4 万亿')
+  assert.equal((await service.confirmedFacts({ now: NOW + 24 * 60 * 60_000 + 1 })).length, 0, '超过 24 小时不再注入')
+  await service.decideTodo(before.todos[0].id, 'defer')
+  assert.equal((await service.confirmedFacts({ now: NOW + 60 * 60_000 })).length, 0, '改判忽略后事实不再注入')
+})
+
+test('AI 跟踪条目统一七天：期间留在今天，七天后归档', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, {
+    key: 'track-seven-days',
+    items: [{ kind: 'track', title: '持续跟踪政策进展', sourceQuote: '后续继续跟踪政策进展' }],
+  })
+  const nowService = boardService(store, undefined, { now: () => NOW + 2 * 86_400_000 })
+  const active = await nowService.board({ days: '14', tz: TZ })
+  assert.equal(active.stats.todos, 1, '七天内仍计入今日 TODO')
+  assert.equal(active.todos[0].watch.status, 'tracking')
+  assert.ok(active.todos[0].watch.trackedUntil)
+  const expiredService = boardService(store, undefined, { now: () => NOW + 8 * 86_400_000 })
+  const expired = await expiredService.board({ days: '14', tz: TZ })
+  assert.equal(expired.todos[0].watch.status, 'expired', '七天后状态转过期，页面不再把它当作今天的待办')
+  assert.equal(expired.todos[0].watch.expiredReason, 'tracked_end')
+})
+
 test('TODO 合并：同一件事的不同说法只占一行，标的写法漂移也能对上', async () => {
   const { store } = await makeStore()
   const task = await makeTask(store)
@@ -891,7 +984,7 @@ test('TODO 决定跨版本：确认一个说法后，另一个说法在窗口内
   })
   const service = boardService(store)
   const before = await service.board({ days: '14', tz: TZ })
-  await service.confirmTodo(before.todos[0].id)
+  await service.confirmTodo(before.todos[0].id, '站回 44.01')
 
   await addBrief(store, task, {
     key: 'subject-2',
@@ -916,7 +1009,7 @@ test('TODO 决定窗口：到期后同一件事重新出现，用户仍能再处
   })
   const service = boardService(store)
   const before = await service.board({ days: '14', tz: TZ })
-  await service.confirmTodo(before.todos[0].id)
+  await service.confirmTodo(before.todos[0].id, '站回 44.01')
 
   const later = NOW + (TODO_DECISION_CONFIRMED_DAYS + 1) * 86_400_000
   const laterBoard = boardService(store, undefined, { now: () => later })
@@ -948,7 +1041,7 @@ test('TODO 决策记忆：把决定 join 回当天的说法，过期记录不喂
   const before = await service.board({ days: '14', tz: TZ })
   const confirmRow = before.todos.find((row) => row.kind === 'confirm')
   const verifyRow = before.todos.find((row) => row.kind === 'verify')
-  await service.confirmTodo(confirmRow.id)
+  await service.confirmTodo(confirmRow.id, '持仓标记仍有效')
   await service.decideTodo(verifyRow.id, 'defer')
 
   const memory = await service.decisionMemory({ now: NOW })
@@ -981,7 +1074,7 @@ test('TODO 撤回决定：恢复待处理，并让跟踪态回到人工处理', 
   const before = await service.board({ days: '14', tz: TZ })
   const row = before.todos[0]
   await putTestWatch(store, row, { status: 'watching' })
-  await service.confirmTodo(row.id)
+  await service.confirmTodo(row.id, '条件成立')
   assert.equal((await store.listTodoWatches())[0].status, 'resolved')
 
   const result = await service.decideTodo(row.id, 'reopen')
@@ -1032,7 +1125,7 @@ test('TODO 撤回决定：换过说法的同一件事也一起放开', async () 
   })
   const service = boardService(store)
   const first = await service.board({ days: '14', tz: TZ })
-  await service.confirmTodo(first.todos[0].id)
+  await service.confirmTodo(first.todos[0].id, '站回 44.01')
 
   await addBrief(store, task, {
     key: 'reopen-cross-2',
@@ -1060,13 +1153,17 @@ test('标的切片：同一套聚合只取一只票，已决与过期待办不�
     items: [
       { kind: 'verify', title: '指南针全天成交额能否补到13.61亿元', symbol: '300803.SZ', dueAt: '2026-11-05', sourceQuote: '量能 0.87' },
       { kind: 'track', title: '指南针若仍无公告则降为可移出候选', symbol: '300803', dueAt: '2026-11-06', sourceQuote: '10-22 至 11-21 只有一条三季报' },
-      { kind: 'track', title: '过期条件不该出现在切片里', symbol: '300803.SZ', dueAt: '2026-10-01', sourceQuote: '旧条件' },
       { kind: 'track', title: '茅台的独立跟踪', symbol: '600519.SH', sourceQuote: '茅台批价' },
     ],
     stocks: [
       { symbol: '300803.SZ', name: '指南针', roles: ['holding'], note: '放量滞涨' },
       { symbol: '600519.SH', name: '贵州茅台', roles: ['watch'], note: '批价回升' },
     ],
+  })
+  await addBrief(store, task, {
+    key: 'symbol-old-track',
+    finishedAt: '2026-10-20T00:40:32.876Z',
+    items: [{ kind: 'track', title: '超过七天不再显示的跟踪', symbol: '300803.SZ', sourceQuote: '旧条件' }],
   })
   const second = await makeTask(store, { title: '每日复盘' })
   await addBrief(store, second, {
@@ -1091,7 +1188,7 @@ test('标的切片：同一套聚合只取一只票，已决与过期待办不�
   assert.equal(view.sources[0].sessionId, 'session-symbol-2')
   assert.equal(view.sources[1].taskTitle, '午间快照')
 
-  await service.confirmTodo(view.todos.find((item) => item.title.includes('全天成交额')).id)
+  await service.confirmTodo(view.todos.find((item) => item.title.includes('全天成交额')).id, '成交额补到 13.61 亿元')
   const after = await service.symbolView({ symbol: '300803.SZ', tz: TZ })
   assert.equal(after.todoCount, 2, '已确认的待办不再占切片')
 })

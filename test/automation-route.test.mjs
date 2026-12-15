@@ -36,6 +36,7 @@ function harness(options = {}) {
     asks: options.asks,
     boardService: options.boardService,
     storage: options.storage,
+    loadWatchlist: options.loadWatchlist,
     now: () => NOW,
   })
   const handler = createAutomationRouteHandler(service, { authorize: options.authorize ?? (() => undefined) })
@@ -373,13 +374,14 @@ test('meta 暴露当前 profile、scheduler、工作区列表与 execution polic
     list: async () => [{ id: 'ws_1', title: '研究项目', default: true }],
     validate: async () => {},
   }
-  const { handler, store } = harness({ workspaces })
+  const { handler, store } = harness({ workspaces, loadWatchlist: async () => ({ ok: true, items: [] }) })
   await store.addNotification({ kind: 'run_failed', title: '失败', message: 'x' })
   await store.addNotification({ kind: 'scheduler_standby', title: '待命', message: 'y' })
   const res = await call(handler, { method: 'GET', url: '/capital-automation/meta' })
   const meta = res.json()
   assert.equal(meta.profile.name, 'web')
   assert.deepEqual(meta.notifications, { unread: 1 }, '未读徽标随页面壳返回，且只算任务通知')
+  assert.deepEqual(meta.watchlist, { state: 'empty', count: 0 }, '页面壳带自选股空态供首次引导使用')
   assert.deepEqual(meta.workspaces, [{ id: 'ws_1', title: '研究项目', default: true }])
   assert.equal(meta.defaultWorkspaceId, 'ws_1')
   assert.equal(meta.execution.preset, 'capital-generation')
@@ -501,12 +503,12 @@ test('标的切片 GET 只接受 symbol 与 tz，未知参数仍被白名单拒�
   assert.equal(rejected.json().code, 'invalid_query')
 })
 
-test('TODO 确认：POST /board/todos/confirm 只接受字符串 id', async () => {
+test('TODO 确认：POST /board/todos/confirm 必须带确认事实', async () => {
   let seen
   const boardService = {
-    async confirmTodo(id) {
-      seen = id
-      return { id, confirmedAt: '2026-11-07T00:00:00.000Z' }
+    async confirmTodo(id, fact) {
+      seen = { id, fact }
+      return { id, fact, confirmedAt: '2026-11-07T00:00:00.000Z' }
     },
   }
   const { handler } = harness({ boardService })
@@ -514,14 +516,15 @@ test('TODO 确认：POST /board/todos/confirm 只接受字符串 id', async () =
   const confirmed = await call(handler, {
     method: 'POST',
     url: '/capital-automation/board/todos/confirm',
-    body: { id },
+    body: { id, fact: '站回 44.01' },
   })
   assert.equal(confirmed.statusCode, 200)
   assert.equal(confirmed.json().id, id)
+  assert.equal(confirmed.json().fact, '站回 44.01')
   assert.equal(confirmed.json().confirmedAt, '2026-11-07T00:00:00.000Z')
-  assert.equal(seen, id)
+  assert.deepEqual(seen, { id, fact: '站回 44.01' })
 
-  for (const body of [{ id: '' }, { id: 5 }, { id: 'x', extra: true }, {}]) {
+  for (const body of [{ id: '' }, { id: 5 }, { id }, { id: 'x', fact: '' }, { id: 'x', extra: true }, {}]) {
     const rejected = await call(handler, {
       method: 'POST',
       url: '/capital-automation/board/todos/confirm',
@@ -533,37 +536,42 @@ test('TODO 确认：POST /board/todos/confirm 只接受字符串 id', async () =
 })
 
 
-test('TODO 决定：POST /board/todos/decision 只接受三分支与字符串 id', async () => {
+test('TODO 决定：POST /board/todos/decision 支持确认/忽略/跟踪/自动/撤回并校验事实', async () => {
   let seen
   const boardService = {
-    async decideTodo(id, action) {
-      seen = { id, action }
+    async decideTodo(id, action, fact) {
+      seen = { id, action, fact }
       return {
         id,
         action,
-        decision: action === 'defer' ? 'deferred' : 'confirmed',
+        decision: action === 'defer' ? 'deferred' : action === 'confirm' ? 'confirmed' : undefined,
         decidedAt: '2026-11-07T00:00:00.000Z',
+        ...(fact === undefined ? {} : { fact }),
       }
     },
   }
   const { handler } = harness({ boardService })
   const id = 'confirm|300803.SZ'
-  for (const action of ['confirm', 'defer', 'auto']) {
+  for (const action of ['confirm', 'defer', 'auto', 'track', 'reopen']) {
+    const body = action === 'confirm' ? { id, action, fact: '持仓仍有效' } : { id, action }
     const response = await call(handler, {
       method: 'POST',
       url: '/capital-automation/board/todos/decision',
-      body: { id, action },
+      body,
     })
     assert.equal(response.statusCode, 200)
     assert.equal(response.json().id, id)
     assert.equal(seen.action, action)
+    if (action === 'confirm') assert.equal(seen.fact, '持仓仍有效')
   }
 
   for (const body of [
-    { id: '', action: 'confirm' },
+    { id: '', action: 'confirm', fact: 'x' },
     { id, action: 'unknown' },
-    { id, action: 'confirm', extra: true },
-    { id: 5, action: 'confirm' },
+    { id, action: 'confirm' },
+    { id, action: 'defer', fact: 'x' },
+    { id, action: 'confirm', fact: 'x', extra: true },
+    { id: 5, action: 'confirm', fact: 'x' },
     {},
   ]) {
     const rejected = await call(handler, {

@@ -488,7 +488,7 @@ test('TODO 跟踪：用户确认后 watch 收口为 resolved', async () => {
   assert.equal(before.status, 'needs_human')
 
   const board = boardService(store)
-  await board.confirmTodo(before.todoId)
+  await board.confirmTodo(before.todoId, '测试确认事实')
   await watches.sync()
   const after = (await store.listTodoWatches())[0]
   assert.equal(after.status, 'resolved')
@@ -511,11 +511,78 @@ test('TODO 跟踪：已触发的条目确认后收口为 resolved，并记住触
     updatedAt: new Date(NOW).toISOString(),
   })
   const board = boardService(store)
-  await board.confirmTodo(before.todoId)
+  await board.confirmTodo(before.todoId, '测试确认事实')
   await watches.sync()
   const after = (await store.listTodoWatches())[0]
   assert.equal(after.status, 'resolved')
   assert.equal(after.resolvedFrom, 'triggered')
+})
+
+test('TODO 跟踪：转跟踪后七天留在今天、不进入核验候选、新提及不重置，到期归档', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, [VERIFY_ITEM], { key: 'track-action' })
+  const watches = watchService(store)
+  await watches.sync()
+  const before = (await store.listTodoWatches())[0]
+  assert.equal(before.status, 'watching')
+
+  const board = boardService(store)
+  const result = await board.decideTodo(before.todoId, 'track')
+  assert.equal(result.status, 'tracking')
+  const stored = (await store.listTodoWatches())[0]
+  assert.equal(stored.status, 'tracking')
+  assert.equal(Date.parse(stored.trackedUntil) - Date.parse(stored.trackedAt), 7 * 86_400_000, '跟踪固定七天')
+
+  const verifier = await makeVerifierTask(store)
+  const context = await watches.promptContextFor(verifier)
+  assert.equal(context.candidates.some((candidate) => candidate.id === before.todoId), false, '跟踪期间不进入收盘后核验')
+
+  const view = await board.board({ days: '14', tz: TZ })
+  const row = view.todos.find((item) => item.id === before.todoId)
+  assert.equal(row.watch.status, 'tracking')
+  assert.equal(row.watch.trackedUntil, stored.trackedUntil)
+
+  // A new mention one day later keeps the same seven-day window.
+  await addBrief(store, task, [VERIFY_ITEM], { key: 'track-action-again', finishedAt: new Date(NOW + 86_400_000).toISOString() })
+  const later = watchService(store, NOW + 86_400_000)
+  await later.sync()
+  const afterMention = (await store.listTodoWatches()).find((record) => record.todoId === before.todoId)
+  assert.equal(afterMention.status, 'tracking')
+  assert.equal(afterMention.trackedUntil, stored.trackedUntil, '新提及不重置七天')
+
+  const expiredAt = NOW + 8 * 86_400_000
+  const expiredWatches = watchService(store, expiredAt)
+  await expiredWatches.sync()
+  const expired = (await store.listTodoWatches()).find((record) => record.todoId === before.todoId)
+  assert.equal(expired.status, 'expired')
+  assert.equal(expired.expiredReason, 'tracked_end')
+  const expiredBoard = boardService(store, expiredAt)
+  const expiredView = await expiredBoard.board({ days: '14', tz: TZ })
+  assert.equal(expiredView.todos.find((item) => item.id === before.todoId).watch.status, 'expired')
+})
+
+test('TODO 跟踪：跟踪项可转回收盘后核验，原到期日已过也能重新进入候选', async () => {
+  const { store } = await makeStore()
+  const task = await makeTask(store)
+  await addBrief(store, task, [VERIFY_ITEM], { key: 'track-back-auto' })
+  const watches = watchService(store)
+  await watches.sync()
+  const before = (await store.listTodoWatches())[0]
+  await boardService(store).decideTodo(before.todoId, 'track')
+
+  const laterAt = NOW + 2 * 86_400_000
+  const laterBoard = boardService(store, laterAt)
+  const result = await laterBoard.decideTodo(before.todoId, 'auto')
+  assert.equal(result.status, 'watching')
+  const stored = (await store.listTodoWatches())[0]
+  assert.equal(stored.status, 'watching')
+  assert.ok(stored.autoRequestedAt)
+  assert.equal(stored.trackedAt, undefined)
+  assert.ok(stored.dueAt >= '2026-11-06', '原到期日已过时把核验截止移到当天')
+  const verifier = await makeVerifierTask(store)
+  const context = await watchService(store, laterAt).promptContextFor(verifier)
+  assert.ok(context.candidates.some((candidate) => candidate.id === before.todoId), '转回后重新进入核验候选')
 })
 
 test('TODO 跟踪：连续 3 天没被新运行提到就不再创建 watch', async () => {
@@ -587,7 +654,7 @@ test('TODO 决定：换个说法但数字没变，也算同一件事', async () 
   assert.equal(after.stats.todos, 0)
 })
 
-test('TODO 决定：confirm 转入自动核验后进入候选，失败退回人工', async () => {
+test('TODO 决定：confirm 不能转入收盘后核验，仍留在人工处理', async () => {
   const { store } = await makeStore()
   const task = await makeTask(store)
   await addBrief(store, task, [CONFIRM_ITEM], { key: 'auto-confirm' })
@@ -597,27 +664,17 @@ test('TODO 决定：confirm 转入自动核验后进入候选，失败退回人�
   assert.equal(before.status, 'needs_human')
 
   const board = boardService(store)
-  const promoted = await board.decideTodo(before.todoId, 'auto')
-  assert.equal(promoted.status, 'watching')
+  await assert.rejects(
+    board.decideTodo(before.todoId, 'auto'),
+    (error) => error.code === 'todo_auto_unsupported',
+  )
   const watch = (await store.listTodoWatches())[0]
-  assert.equal(watch.status, 'watching')
-  assert.equal(typeof watch.autoRequestedAt, 'string')
+  assert.equal(watch.status, 'needs_human')
+  assert.equal(watch.autoRequestedAt, undefined)
 
   const verifier = await makeVerifierTask(store)
   const context = await watches.promptContextFor(verifier)
-  assert.equal(context.candidates.some((candidate) => candidate.id === before.todoId), true, 'confirm 转入后必须进入候选')
-
-  const run = await addBrief(store, verifier, [], { key: 'auto-confirm-run' })
-  await watches.onFinalAnswer({
-    run,
-    task: verifier,
-    text: verifierAnswer(before.todoId, { verdict: 'insufficient' }),
-    toolText: TOOL_TEXT,
-  })
-  const after = (await store.listTodoWatches())[0]
-  assert.equal(after.status, 'needs_human', '核验失败退回人工')
-  assert.equal(after.autoRequestedAt, undefined, '一次请求只尝试一轮')
-  assert.match(after.handoffReason, /同口径数据|人工判断/)
+  assert.equal(context.candidates.some((candidate) => candidate.id === before.todoId), false, 'confirm 不得进入核验候选')
 })
 
 test('TODO 决定：忽略后不再进入自动核验候选', async () => {

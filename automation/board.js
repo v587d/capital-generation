@@ -6,6 +6,8 @@ import {
   TODO_DECISION_CONFIRMED_DAYS,
   TODO_DECISION_DEFERRED_DAYS,
   TODO_DECISION_MEMORY_DAYS,
+  TODO_FACT_WINDOW_MS,
+  TODO_TRACK_DAYS,
 } from './defaults.js'
 import { TaskCategorySchema, isValidTimeZone } from './schema.js'
 import { taskIconId } from './task-icons.js'
@@ -29,9 +31,12 @@ const MAX_STOCK_ITEMS = 100
 const HEALTH_DAYS = 7
 const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{1,120}$/
 const CATEGORY_VALUES = new Set(TaskCategorySchema.options)
-const FAILURE_STATUSES = new Set(['failed', 'timed_out', 'blocked_requires_user', 'unknown_after_restart', 'missed'])
+const FAILURE_STATUSES = new Set([
+  'failed', 'timed_out', 'blocked_requires_user', 'unknown_after_restart', 'missed',
+  'skipped_overlap', 'skipped_calendar_unavailable',
+])
 const KIND_RANK = { confirm: 0, verify: 1, track: 2 }
-const WATCH_RANK = { triggered: 0, needs_human: 1, watching: 2, expired: 3, resolved: 4 }
+const WATCH_RANK = { triggered: 0, needs_human: 1, watching: 2, tracking: 3, expired: 4, resolved: 5 }
 const GAP_RANK = { capability: 0, conflict: 1, quality: 2, transient: 3 }
 const ROLE_RANK = { holding: 0, risk: 1, event: 2, watch: 3, other: 4 }
 
@@ -165,6 +170,7 @@ function versionCoverage(ack, item) {
     decidedAt: ack.confirmedAt,
     scope: 'version',
     expiresAtMs: decidedMs + decisionWindowMs(decision),
+    ...(typeof ack.fact === 'string' && ack.fact.length > 0 ? { fact: ack.fact } : {}),
   }
 }
 
@@ -196,7 +202,13 @@ function subjectCoverage(settledByKind, item, nowMs) {
     const decision = entry.ack.decision ?? 'confirmed'
     const expiresAtMs = entry.decidedMs + decisionWindowMs(decision)
     if (Number.isFinite(nowMs) && nowMs > expiresAtMs) return undefined
-    return { decision, decidedAt: entry.ack.confirmedAt, scope: 'subject', expiresAtMs }
+    return {
+      decision,
+      decidedAt: entry.ack.confirmedAt,
+      scope: 'subject',
+      expiresAtMs,
+      ...(typeof entry.ack.fact === 'string' && entry.ack.fact.length > 0 ? { fact: entry.ack.fact } : {}),
+    }
   }
   return undefined
 }
@@ -288,6 +300,7 @@ export function todoSourceText(value) {
 /** Only the tracking facts belong on the wire; profileKey and storage ids stay server-side. */
 function watchSummary(watch, today) {
   if (watch === undefined) return null
+  const tracking = watch.status === 'tracking'
   const pastDue = typeof watch.dueAt === 'string' && typeof today === 'string' && watch.dueAt < today
   return {
     status: watch.status,
@@ -299,15 +312,95 @@ function watchSummary(watch, today) {
     dueAt: watch.dueAt ?? null,
     autoRequestedAt: watch.autoRequestedAt ?? null,
     expiredReason: watch.expiredReason ?? null,
+    trackedAt: watch.trackedAt ?? null,
+    trackedUntil: watch.trackedUntil ?? null,
     autoEligible: watch.status !== 'triggered'
       && watch.status !== 'expired'
-      && !pastDue
+      && (tracking || !pastDue)
       && !isUsSymbol(watch.symbol),
     autoIneligibleReason: watch.status === 'triggered'
       ? 'triggered'
-      : watch.status === 'expired' || pastDue
+      : watch.status === 'expired' || (!tracking && pastDue)
         ? 'expired'
         : isUsSymbol(watch.symbol) ? 'us_symbol' : null,
+  }
+}
+
+/** AI `track` items are passive: they live for seven days from first mention without a stored watch. */
+function derivedTrackWatch(item, nowMs) {
+  const firstMs = Date.parse(item.firstSeenAt ?? item.lastSeenAt)
+  const baseMs = Number.isFinite(firstMs) ? firstMs : nowMs
+  const trackedAt = new Date(baseMs).toISOString()
+  const trackedUntil = new Date(baseMs + TODO_TRACK_DAYS * 86_400_000).toISOString()
+  const active = nowMs < Date.parse(trackedUntil)
+  return {
+    status: active ? 'tracking' : 'expired',
+    resolvedFrom: null,
+    checkedAt: null,
+    evidence: null,
+    source: null,
+    handoffReason: null,
+    dueAt: item.dueAt ?? null,
+    autoRequestedAt: null,
+    expiredReason: active ? null : 'tracked_end',
+    trackedAt,
+    trackedUntil,
+    autoEligible: false,
+    autoIneligibleReason: null,
+  }
+}
+
+function wireWatch(item, watch, nowMs, today) {
+  if (watch !== undefined) {
+    const expiredTracking = watch.status === 'tracking'
+      && typeof watch.trackedUntil === 'string'
+      && Date.parse(watch.trackedUntil) <= nowMs
+    const effective = expiredTracking
+      ? { ...watch, status: 'expired', expiredReason: 'tracked_end' }
+      : watch
+    return watchSummary(effective, today)
+  }
+  return item.kind === 'track' ? derivedTrackWatch(item, nowMs) : null
+}
+
+/** Rebuild an active tracked row that fell outside the selected board range/category. */
+function trackedVersionFromHistory(watch, historyEntries) {
+  let latestItem
+  let latestRun
+  let latestAt = ''
+  let firstSeenAt = watch.firstSeenAt
+  const runIds = new Set()
+  const sources = []
+  for (const { run, brief } of historyEntries) {
+    if (brief.status !== 'ready') continue
+    const at = run.finishedAt ?? run.queuedAt
+    for (const item of brief.items) {
+      if (todoKey(item) !== watch.todoId) continue
+      if (typeof at === 'string' && at < firstSeenAt) firstSeenAt = at
+      if (latestItem === undefined || at >= latestAt) {
+        latestItem = item
+        latestRun = run
+        latestAt = at
+      }
+      if (!runIds.has(run.id)) {
+        runIds.add(run.id)
+        sources.push(sourceOf(run, item))
+      }
+    }
+  }
+  if (latestItem === undefined || latestRun === undefined) return undefined
+  sources.sort((left, right) => String(right.finishedAt).localeCompare(String(left.finishedAt)))
+  return {
+    id: watch.todoId,
+    ...latestItem,
+    runId: latestRun.id,
+    taskTitle: latestRun.taskTitle,
+    finishedAt: latestAt,
+    sessionId: latestRun.sessionId ?? null,
+    seenCount: runIds.size,
+    firstSeenAt,
+    lastSeenAt: latestAt,
+    sources,
   }
 }
 
@@ -333,6 +426,7 @@ function todoExpired(item, today, timeZone) {
     return latest.length > 0 && latest < today
   }
   if (item.watch?.status === 'expired') return true
+  if (item.watch?.status === 'tracking') return false
   if (typeof item.dueAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dueAt)) return item.dueAt < today
   const label = typeof item.dueLabel === 'string' ? item.dueLabel.trim() : ''
   if (label === '今天' || label === '今日') {
@@ -378,6 +472,8 @@ function aggregateTodos(entries) {
         current.trigger = item.trigger
         current.dueAt = item.dueAt
         current.dueLabel = item.dueLabel
+        if (item.confirmOptions === undefined) delete current.confirmOptions
+        else current.confirmOptions = item.confirmOptions
         current.sourceQuote = item.sourceQuote
         current.runId = run.id
         current.taskTitle = run.taskTitle
@@ -426,7 +522,7 @@ function clusterTodos(versions) {
 
 function hasLiveWatch(item) {
   const status = item.watch?.status
-  return status === 'watching' || status === 'triggered' || status === 'needs_human'
+  return status === 'watching' || status === 'triggered' || status === 'needs_human' || status === 'tracking'
 }
 
 function mergeCluster(members) {
@@ -454,7 +550,11 @@ function mergeCluster(members) {
   const dueAt = fallback('dueAt')
   const dueLabel = fallback('dueLabel')
   const detail = fallback('detail')
-  const watchHolder = rep.watch != null ? rep : sorted.find((member) => member.watch != null)
+  const confirmOptions = fallback('confirmOptions')
+  // A user-triggered tracking window outlives a later wording of the same ask; keep that watch
+  // instead of letting a freshly created `watching` watch replace the user's choice.
+  const trackingHolder = sorted.find((member) => member.watch?.status === 'tracking')
+  const watchHolder = trackingHolder ?? (rep.watch != null ? rep : sorted.find((member) => member.watch != null))
   const row = {
     ...rep,
     ...(symbol === undefined ? {} : { symbol, symbolKey: stockSymbolKey(symbol) }),
@@ -462,12 +562,13 @@ function mergeCluster(members) {
     ...(dueAt === undefined ? {} : { dueAt }),
     ...(dueLabel === undefined ? {} : { dueLabel }),
     ...(detail === undefined ? {} : { detail }),
+    ...(confirmOptions === undefined ? {} : { confirmOptions }),
     firstSeenAt,
     seenCount: Math.max(1, runIds.size),
     sources: sources.length > 0 ? sources : [{ runId: rep.runId, taskTitle: rep.taskTitle, finishedAt: rep.finishedAt, sessionId: rep.sessionId ?? null, sourceQuote: rep.sourceQuote }],
     watch: watchHolder?.watch ?? null,
   }
-  if (watchHolder !== undefined && watchHolder !== rep && rep.watch == null) row.watchSourceId = watchHolder.id
+  if (watchHolder !== undefined && watchHolder !== rep) row.watchSourceId = watchHolder.id
   if (members.length > 1) {
     row.mergedCount = members.length
     const seenTitles = new Set([rep.title])
@@ -726,6 +827,8 @@ function statusCounts(runs) {
     failed: 0,
     timedOut: 0,
     missed: 0,
+    skippedOverlap: 0,
+    calendarSkipped: 0,
     unknown: 0,
     blocked: 0,
     active: 0,
@@ -735,6 +838,8 @@ function statusCounts(runs) {
     else if (run.status === 'failed') counts.failed += 1
     else if (run.status === 'timed_out') counts.timedOut += 1
     else if (run.status === 'missed') counts.missed += 1
+    else if (run.status === 'skipped_overlap') counts.skippedOverlap += 1
+    else if (run.status === 'skipped_calendar_unavailable') counts.calendarSkipped += 1
     else if (run.status === 'unknown_after_restart') counts.unknown += 1
     else if (run.status === 'blocked_requires_user') counts.blocked += 1
     else if (['queued', 'starting', 'running'].includes(run.status)) counts.active += 1
@@ -886,7 +991,17 @@ export function createBoardService(options) {
       : latestItemsByIds(historyEntries, acks.map((ack) => ack.todoId))
     const settled = settledIndex(acks, ackItems)
     const nowMs = now()
-    const versions = aggregateTodos(entries).map((item) => {
+    const aggregated = aggregateTodos(entries)
+    const seenIds = new Set(aggregated.map((item) => item.id))
+    for (const watch of watches) {
+      if (watch.status !== 'tracking' || seenIds.has(watch.todoId)) continue
+      if (typeof watch.trackedUntil === 'string' && Date.parse(watch.trackedUntil) <= nowMs) continue
+      const tracked = trackedVersionFromHistory(watch, historyEntries)
+      if (tracked === undefined) continue
+      aggregated.push(tracked)
+      seenIds.add(tracked.id)
+    }
+    const versions = aggregated.map((item) => {
       const coverage = versionCoverage(ackById.get(item.id), item)
         ?? subjectCoverage(settled, item, nowMs)
       const decisionUntil = coverage === undefined || !Number.isFinite(coverage.expiresAtMs)
@@ -896,13 +1011,14 @@ export function createBoardService(options) {
       const silencesUntil = decisionUntil !== undefined && decisionUntil >= parsed.to ? decisionUntil : undefined
       return {
         ...item,
-        watch: watchSummary(watchById.get(item.id), parsed.to),
+        watch: wireWatch(item, watchById.get(item.id), nowMs, parsed.to),
         ...(item.symbol === undefined ? {} : { symbolKey: stockSymbolKey(item.symbol) }),
         ...(coverage === undefined ? {} : {
           decision: coverage.decision,
           ...(coverage.decision === 'confirmed' ? { ackedAt: coverage.decidedAt } : { deferredAt: coverage.decidedAt }),
           decisionCoverage: coverage.scope,
           ...(silencesUntil === undefined ? {} : { decisionUntil: silencesUntil }),
+          ...(coverage.fact === undefined ? {} : { fact: coverage.fact }),
         }),
       }
     })
@@ -932,6 +1048,7 @@ export function createBoardService(options) {
   async function board(query = {}) {
     const parsed = parseBoardQuery(query, now)
     const { page, tasks, briefs, entries, historyEntries } = await entriesFor(parsed)
+    const taskById = new Map(tasks.map((task) => [task.id, task]))
     const lifetime = await store.countBriefs()
     let start = 0
     if (parsed.before !== undefined) {
@@ -951,13 +1068,19 @@ export function createBoardService(options) {
     const firstSeen = firstSeenMaps(historyEntries)
     const stocks = aggregateStocks(entries, activeTodos, firstSeen.stocks, await watchlistRows())
     const gaps = aggregateGaps(entries, firstSeen.gaps)
+    const healthRuns = parsed.category === undefined
+      ? page.runs
+      : page.runs.filter((run) => taskById.get(run.taskId)?.category === parsed.category)
+    const healthTasks = parsed.category === undefined
+      ? tasks
+      : tasks.filter((task) => task.category === parsed.category)
     const health = healthOf({
-      runs: page.runs,
+      runs: healthRuns,
       briefs,
       timeZone: parsed.timeZone,
       now: now(),
       scheduler,
-      tasks,
+      tasks: healthTasks,
     })
     const today = parsed.to
     const isToday = (value) => dateOf(value, parsed.timeZone) === today
@@ -1052,12 +1175,17 @@ export function createBoardService(options) {
     const watches = await store.listTodoWatches()
     const watch = watches.find((entry) => entry.todoId === todoId)
     if (watch === undefined) {
-      throw new BoardError('todo_not_tracked', '这条 TODO 没有跟踪记录，暂时不能转入自动核验。', 409)
+      throw new BoardError('todo_not_tracked', '这条 TODO 没有跟踪记录，暂时不能转入收盘后核验。', 409)
     }
-    if (watch.kind !== 'confirm' && watch.kind !== 'verify') {
-      throw new BoardError('todo_auto_unsupported', '这条 TODO 暂不支持自动核验。', 409)
+    if (watch.kind === 'confirm') {
+      throw new BoardError('todo_auto_unsupported', '需要你确认的事项不能转入收盘后核验。', 409)
     }
-    if (watch.status === 'expired' || (typeof watch.dueAt === 'string' && watch.dueAt < localPartsAt(now()).date)) {
+    if (watch.kind !== 'verify') {
+      throw new BoardError('todo_auto_unsupported', '这条 TODO 暂不支持收盘后核验。', 409)
+    }
+    const today = localPartsAt(now()).date
+    const tracking = watch.status === 'tracking'
+    if (watch.status === 'expired' || (!tracking && typeof watch.dueAt === 'string' && watch.dueAt < today)) {
       throw new BoardError('todo_expired', '这条 TODO 已过期，不能再转入自动核验。', 409)
     }
     if (isUsSymbol(watch.symbol)) {
@@ -1072,8 +1200,49 @@ export function createBoardService(options) {
       status: 'watching',
       autoRequestedAt: at,
       updatedAt: at,
+      ...(tracking && (typeof watch.dueAt !== 'string' || watch.dueAt < today) ? { dueAt: today } : {}),
     }
     delete next.resolvedFrom
+    delete next.handoffReason
+    delete next.expiredReason
+    delete next.trackedAt
+    delete next.trackedUntil
+    delete next.verdict
+    delete next.evidence
+    delete next.source
+    delete next.evidenceRunId
+    delete next.evidenceSessionId
+    delete next.notifiedAt
+    delete next.notifiedStatus
+    await store.putTodoWatch(next)
+    await clearRelatedDecisions(todoId)
+    return { id: todoId, action: 'auto', status: 'watching', requestedAt: at }
+  }
+
+  async function trackTodo(todoId) {
+    const watches = await store.listTodoWatches()
+    const watch = watches.find((entry) => entry.todoId === todoId)
+    if (watch === undefined) {
+      throw new BoardError('todo_not_tracked', '这条 TODO 没有跟踪记录，暂时不能转为跟踪。', 409)
+    }
+    if (watch.status === 'expired') {
+      throw new BoardError('todo_expired', '这条 TODO 已过期，不能再转为跟踪。', 409)
+    }
+    if (watch.status === 'triggered') {
+      throw new BoardError('todo_already_triggered', '这条条件已经触发，不需要再跟踪。', 409)
+    }
+    const nowMs = now()
+    const at = iso(nowMs)
+    const trackedUntil = new Date(nowMs + TODO_TRACK_DAYS * 86_400_000).toISOString()
+    const next = {
+      ...watch,
+      status: 'tracking',
+      trackedAt: at,
+      trackedUntil,
+      updatedAt: at,
+    }
+    delete next.resolvedFrom
+    delete next.autoRequestedAt
     delete next.handoffReason
     delete next.expiredReason
     delete next.verdict
@@ -1085,7 +1254,7 @@ export function createBoardService(options) {
     delete next.notifiedStatus
     await store.putTodoWatch(next)
     await clearRelatedDecisions(todoId)
-    return { id: todoId, action: 'auto', status: 'watching', requestedAt: at }
+    return { id: todoId, action: 'track', status: 'tracking', trackedAt: at, trackedUntil }
   }
 
   /**
@@ -1176,22 +1345,65 @@ export function createBoardService(options) {
     return { id: todoId, action: 'reopen', reopened: removed }
   }
 
-  async function decideTodo(todoId, action) {
+  /** Confirmed facts are trusted prompt context for every run started in the next 24 hours. */
+  async function confirmedFacts(input = {}) {
+    const nowMs = typeof input.now === 'number' ? input.now : now()
+    const acks = await store.listTodoAcks()
+    const cutoff = nowMs - TODO_FACT_WINDOW_MS
+    const recent = acks.filter((ack) => {
+      if (ack.decision === 'deferred') return false
+      if (typeof ack.fact !== 'string' || ack.fact.length === 0) return false
+      const decidedMs = Date.parse(ack.confirmedAt)
+      return Number.isFinite(decidedMs) && decidedMs <= nowMs && decidedMs > cutoff
+    })
+    if (recent.length === 0) return []
+    const parsed = parseBoardQuery({ days: 'all' }, () => nowMs)
+    const { historyEntries } = await entriesFor(parsed)
+    const items = latestItemsByIds(historyEntries, recent.map((ack) => ack.todoId))
+    const facts = []
+    for (const ack of recent) {
+      const item = items.get(ack.todoId)
+      if (item === undefined) continue
+      facts.push({
+        title: item.title,
+        fact: ack.fact,
+        ...(item.symbol === undefined ? {} : { symbol: item.symbol }),
+        confirmedAt: ack.confirmedAt,
+      })
+    }
+    facts.sort((left, right) => String(left.confirmedAt).localeCompare(String(right.confirmedAt)))
+    return facts
+  }
+
+  async function decideTodo(todoId, action, fact) {
     if (action === 'auto') return promoteTodo(todoId)
+    if (action === 'track') return trackTodo(todoId)
     if (action === 'reopen') return reopenTodo(todoId)
     if (action !== 'confirm' && action !== 'defer') {
       throw new BoardError('invalid_action', '未知的 TODO 操作。', 400)
     }
+    let cleanFact
+    if (action === 'confirm') {
+      cleanFact = typeof fact === 'string' ? fact.trim() : ''
+      if (cleanFact.length === 0) throw new BoardError('fact_required', '请填写确认的事实。', 400)
+      if (Array.from(cleanFact).length > 200) throw new BoardError('fact_too_long', '确认事实不能超过 200 个字符。', 400)
+    }
     const decision = action === 'defer' ? 'deferred' : 'confirmed'
-    const record = await store.decideTodo(todoId, decision)
+    const record = await store.decideTodo(todoId, decision, cleanFact)
     await closeWatch(todoId, record.confirmedAt)
-    return { id: record.todoId, action, decision, decidedAt: record.confirmedAt }
+    return {
+      id: record.todoId,
+      action,
+      decision,
+      decidedAt: record.confirmedAt,
+      ...(cleanFact === undefined ? {} : { fact: cleanFact }),
+    }
   }
 
-  async function confirmTodo(todoId) {
-    const result = await decideTodo(todoId, 'confirm')
-    return { id: result.id, confirmedAt: result.decidedAt }
+  async function confirmTodo(todoId, fact) {
+    const result = await decideTodo(todoId, 'confirm', fact)
+    return { id: result.id, confirmedAt: result.decidedAt, fact: result.fact }
   }
 
-  return { board, openTodos, symbolView, confirmTodo, decideTodo, decisionMemory }
+  return { board, openTodos, symbolView, confirmTodo, decideTodo, decisionMemory, confirmedFacts }
 }

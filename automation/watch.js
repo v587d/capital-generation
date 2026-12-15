@@ -185,11 +185,13 @@ export function createTodoWatchService(options) {
   }
 
   function buildWatch(existing, item, at, today, decision) {
+    const atMs = Date.parse(at)
     const firstSeenAt = existing === undefined || Date.parse(item.lastSeenAt) < Date.parse(existing.firstSeenAt)
       ? item.lastSeenAt
       : existing.firstSeenAt
     const reopened = existing !== undefined
       && (existing.status === 'resolved' || existing.status === 'expired')
+      && existing.expiredReason !== 'tracked_end'
       && Date.parse(item.lastSeenAt) > Date.parse(existing.lastSeenAt)
     const covered = decisionCovers(decision, item.lastSeenAt)
     let status = existing?.status ?? (item.kind === 'confirm' ? 'needs_human' : 'watching')
@@ -197,16 +199,16 @@ export function createTodoWatchService(options) {
     let resolvedFrom = existing?.resolvedFrom
     let autoRequestedAt = existing?.autoRequestedAt
     let expiredReason = existing?.expiredReason
+    let trackedAt = existing?.trackedAt
+    let trackedUntil = existing?.trackedUntil
     const dueDate = dueDateOf(item)
     if (reopened) {
       status = item.kind === 'confirm' ? 'needs_human' : 'watching'
       handoffReason = undefined
       resolvedFrom = undefined
       expiredReason = undefined
-    }
-    if (autoRequestedAt !== undefined && status !== 'triggered' && status !== 'resolved') {
-      status = 'watching'
-      handoffReason = undefined
+      trackedAt = undefined
+      trackedUntil = undefined
     }
     if (covered) {
       status = 'resolved'
@@ -215,11 +217,30 @@ export function createTodoWatchService(options) {
       expiredReason = undefined
       if (existing !== undefined && existing.status !== 'resolved') resolvedFrom = existing.status
     }
+    if (existing?.status === 'tracking' && !covered && !reopened) {
+      if (typeof trackedUntil === 'string' && typeof trackedAt === 'string' && Date.parse(trackedUntil) > atMs) {
+        status = 'tracking'
+        autoRequestedAt = undefined
+        handoffReason = undefined
+        expiredReason = undefined
+      } else {
+        status = 'expired'
+        expiredReason = 'tracked_end'
+        handoffReason = undefined
+        autoRequestedAt = undefined
+      }
+    }
+    if (autoRequestedAt !== undefined && status !== 'triggered' && status !== 'resolved') {
+      status = 'watching'
+      handoffReason = undefined
+      trackedAt = undefined
+      trackedUntil = undefined
+    }
     if (item.kind === 'confirm' && (status === 'watching' || status === 'needs_human') && autoRequestedAt === undefined) {
       status = 'needs_human'
       if (handoffReason === undefined) handoffReason = CONFIRM_HANDOFF
     }
-    if (dueDate !== undefined && dueDate < today && status !== 'triggered' && status !== 'resolved') {
+    if (dueDate !== undefined && dueDate < today && status !== 'triggered' && status !== 'resolved' && status !== 'tracking' && status !== 'expired') {
       status = 'expired'
       handoffReason = undefined
       autoRequestedAt = undefined
@@ -244,6 +265,8 @@ export function createTodoWatchService(options) {
       ...(existing?.checkedAt === undefined || reopened ? {} : { checkedAt: existing.checkedAt }),
       ...(autoRequestedAt === undefined ? {} : { autoRequestedAt }),
       ...(expiredReason === undefined ? {} : { expiredReason }),
+      ...(trackedAt === undefined ? {} : { trackedAt }),
+      ...(trackedUntil === undefined ? {} : { trackedUntil }),
       ...(existing?.verdict === undefined || reopened ? {} : { verdict: existing.verdict }),
       ...(existing?.evidence === undefined || reopened ? {} : { evidence: existing.evidence }),
       ...(existing?.source === undefined || reopened ? {} : { source: existing.source }),
@@ -274,6 +297,16 @@ export function createTodoWatchService(options) {
       delete next.handoffReason
       delete next.expiredReason
       return isDeepStrictEqual(next, existing) ? undefined : next
+    }
+    // Tracking lasts its full window even without fresh mentions.
+    if (existing.status === 'tracking') {
+      if (typeof existing.trackedUntil === 'string' && Date.parse(existing.trackedUntil) <= Date.parse(at)) {
+        const next = { ...existing, status: 'expired', expiredReason: 'tracked_end', updatedAt: at }
+        delete next.autoRequestedAt
+        delete next.handoffReason
+        return isDeepStrictEqual(next, existing) ? undefined : next
+      }
+      return undefined
     }
     // A triggered condition stays visible until the user acknowledges it.
     if (existing.status === 'triggered') return undefined
@@ -367,7 +400,7 @@ export function createTodoWatchService(options) {
     return watches
       .filter((watch) => {
         if (decisionCovers(decisionById.get(watch.todoId), watch.lastSeenAt)) return false
-        if (watch.kind !== 'verify' && watch.autoRequestedAt === undefined) return false
+        if (watch.kind !== 'verify') return false
         if (watch.status !== 'watching' && watch.status !== 'needs_human') return false
         // Expired conditions are settled, not re-checked with post-deadline data.
         if (typeof watch.dueAt === 'string' && watch.dueAt < today) return false

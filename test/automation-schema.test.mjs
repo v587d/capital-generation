@@ -492,7 +492,7 @@ test('任务简报 schema：ready 必须有 headline/plain，failed 必须有 er
   assert.throws(() => TaskBriefSchema.parse({ ...base, unknown: true }), '未知字段必须被拒')
 })
 
-test('TODO 确认 schema：记录严格且只收 id，不写 brief', () => {
+test('TODO 确认 schema：记录严格且必须写清确认事实，不写 brief', () => {
   const ack = {
     schemaVersion: 1,
     profileKey: 'p_x',
@@ -500,15 +500,22 @@ test('TODO 确认 schema：记录严格且只收 id，不写 brief', () => {
     confirmedAt: '2026-11-07T00:00:00.000Z',
   }
   assert.equal(TodoAckSchema.parse(ack).todoId, ack.todoId)
+  assert.equal(TodoAckSchema.parse({ ...ack, fact: '站回 44.01' }).fact, '站回 44.01')
   assert.equal(TodoAckSchema.parse({ ...ack, decision: 'deferred' }).decision, 'deferred')
+  assert.throws(() => TodoAckSchema.parse({ ...ack, decision: 'deferred', fact: 'x' }), '忽略不能带事实')
   assert.throws(() => TodoAckSchema.parse({ ...ack, decision: 'auto' }), '用户决定只能是确认或忽略')
   assert.throws(() => TodoAckSchema.parse({ ...ack, unknown: true }), '未知字段必须被拒')
   assert.throws(() => TodoAckSchema.parse({ ...ack, confirmedAt: '2026-11-07T00:00:00Z' }), '确认时间必须是规范 UTC')
   assert.throws(() => TodoAckSchema.parse({ ...ack, todoId: 'x'.repeat(201) }), 'TODO id 超长必须被拒')
-  assert.equal(TodoConfirmSchema.parse({ id: ack.todoId }).id, ack.todoId)
+  assert.equal(TodoConfirmSchema.parse({ id: ack.todoId, fact: '站回 44.01' }).id, ack.todoId)
+  assert.throws(() => TodoConfirmSchema.parse({ id: ack.todoId }), '确认必须带事实')
   assert.throws(() => TodoConfirmSchema.parse({}), '缺少 id 必须被拒')
-  assert.throws(() => TodoConfirmSchema.parse({ id: 'x', extra: true }), '未知字段必须被拒')
+  assert.throws(() => TodoConfirmSchema.parse({ id: 'x', fact: 'y', extra: true }), '未知字段必须被拒')
   assert.equal(TodoDecisionSchema.parse({ id: ack.todoId, action: 'auto' }).action, 'auto')
+  assert.equal(TodoDecisionSchema.parse({ id: ack.todoId, action: 'track' }).action, 'track')
+  assert.equal(TodoDecisionSchema.parse({ id: ack.todoId, action: 'confirm', fact: '站回 44.01' }).fact, '站回 44.01')
+  assert.throws(() => TodoDecisionSchema.parse({ id: ack.todoId, action: 'confirm' }), '确认必须带事实')
+  assert.throws(() => TodoDecisionSchema.parse({ id: ack.todoId, action: 'defer', fact: 'x' }), '非确认不能带事实')
   assert.throws(() => TodoDecisionSchema.parse({ id: ack.todoId, action: 'unknown' }), '未知决定必须被拒')
   assert.throws(() => TodoDecisionSchema.parse({ id: ack.todoId, action: 'auto', extra: true }), '未知字段必须被拒')
 })
@@ -559,6 +566,18 @@ test('TODO 跟踪 schema：状态、触发证据与人工交接必填，未知�
     status: 'expired',
     expiredReason: 'no_data',
   }).expiredReason, 'no_data')
+  assert.equal(TodoWatchSchema.parse({
+    ...base,
+    status: 'tracking',
+    trackedAt: '2026-11-04T02:00:00.000Z',
+    trackedUntil: '2026-11-11T02:00:00.000Z',
+  }).status, 'tracking')
+  assert.throws(() => TodoWatchSchema.parse({ ...base, status: 'tracking' }), '跟踪态必须带起止时间')
+  assert.equal(TodoWatchSchema.parse({
+    ...base,
+    status: 'expired',
+    expiredReason: 'tracked_end',
+  }).expiredReason, 'tracked_end')
   assert.throws(() => TodoWatchSchema.parse({ ...base, status: 'expired', expiredReason: 'unknown' }), '过期原因必须是闭集')
   assert.throws(() => TodoWatchSchema.parse({ ...base, status: 'watching', expiredReason: 'no_data' }), '过期原因只能出现在 expired 状态')
   assert.throws(() => TodoWatchSchema.parse({ ...base, status: 'resolved', resolvedFrom: 'resolved' }), 'resolvedFrom 不接受自身')
