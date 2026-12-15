@@ -9,7 +9,7 @@ const { createSnapshotStore } = require('@deepseek-ai/dsh-client-store')
 // Official pieces only; the set has no wallet/pie/coin glyph, so stepper keys use text −/+.
 const { IconDatabaseOutlineRegular, IconEllipsisOutlineRegular, IconInfoOutlineRegular, IconPinOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular, Menu, MenuItemButton, Modal, Switch } = require('@deepseek-ai/dsh-client-ui-primitives')
 // Holdability and ceiling come from the same module the host gate uses.
-const { isHoldable, weightCeiling } = require('./holding-rules.js')
+const { isHoldable, weightCeiling, MAX_TOTAL_WEIGHT_PCT } = require('./holding-rules.js')
 
 const ENTRY_NAME = 'capital-watchlist'
 const NS = 'capital.watchlist'
@@ -45,7 +45,7 @@ const zh = {
   /** `{max}` comes from the host's `limit`; fall back to the no-number sentence. */
   'error.list_full': '自选股最多 {max} 条，先删一条再加',
   'error.list_full_noMax': '自选股已达上限，先删一条再加',
-  'error.credential_missing': '未配置 Fuyao 密钥：在「插件」页的 自动模式卡片里填 API Key（只影响 A 股那一路，港美股照常用）',
+  'error.credential_missing': '未配置 Fuyao 密钥：在「插件」页的「数据源」卡片里填 API Key（只影响 A 股那一路，港美股照常用）',
   'error.rate_limited': '行情服务限流，请稍后再试',
   'error.fuyao_unavailable': 'A 股行情暂时取不到，请稍后再试',
   'error.tencent_unavailable': '港美股行情暂时取不到，请稍后再试',
@@ -71,6 +71,9 @@ const zh = {
   holdingStepper: '持仓比例（每档 10 个百分点）',
   holdingStepUp: '增加持仓比例',
   holdingStepDown: '减少持仓比例',
+  holdingInputLabel: '直接输入持仓比例（0–100）',
+  holdingInputInvalid: '请输入 0–100 之间的数字',
+  holdingInputCeiling: '其余持仓已占额度，这一格最多 {max}%',
   /** Shared by row tag, switch aria-label and menu row label. */
   holdingName: '持仓',
   /* 行情工作台（左侧栏入口 + 主面板）；只读现有报价，不新增数据源。 */
@@ -87,11 +90,24 @@ const zh = {
   'desk.notRefreshed': '未刷新',
   'desk.more': '更多操作',
   'desk.pin': '置顶',
+  'desk.unpin': '取消置顶',
+  'desk.pinned': '已置顶',
   'desk.remove': '移除',
+  'desk.undo': '撤销',
+  'desk.removed': '已移除',
+  'desk.actionFailed': '操作失败',
+  'desk.action.remove': '移除',
+  'desk.action.pin': '置顶',
+  'desk.action.unpin': '取消置顶',
+  'desk.action.holding': '更新持仓',
+  'desk.action.restore': '撤销移除',
+  'desk.adding': '添加中…',
+  'desk.portfolioSummary': '组合持仓 {count} 只 · 合计 {total}% / {max}%',
+  'desk.portfolioUnset': ' · {count} 只未填比例',
   'desk.empty': '还没有自选股',
   'desk.emptyHint': '点「添加自选股」搜索代码或名称，加入后会在这里显示。',
   'desk.selectHint': '选择一只标的查看详情',
-  'desk.selectHintBody': '左侧列表按名称或代码筛选；选中后这里显示报价、持仓、分时与成交量。',
+  'desk.selectHintBody': '选中左侧任一标的，这里显示报价、持仓、分时与日K。',
   'desk.intraday': '分时',
   'desk.trendLoading': '正在读取分时…',
   'desk.trendUnavailable': '该市场暂时没有分时数据',
@@ -165,7 +181,7 @@ const en = {
   'error.ambiguous': 'Multiple hits — pick one candidate',
   'error.list_full': 'Watchlist holds at most {max} symbols — remove one first',
   'error.list_full_noMax': 'Watchlist is full — remove one first',
-  'error.credential_missing': 'No Fuyao API key: set it on the Capital card in the Plugins page (A-share quotes only — HK and US keep working)',
+  'error.credential_missing': 'No Fuyao API key: set it on the Data sources card in the Plugins page (A-share quotes only — HK and US keep working)',
   'error.rate_limited': 'Quote service is rate limited — try again later',
   'error.fuyao_unavailable': 'A-share quotes unavailable — try again later',
   'error.tencent_unavailable': 'HK / US quotes unavailable — try again later',
@@ -188,6 +204,9 @@ const en = {
   holdingStepper: 'Holding weight, in steps of 10 percentage points',
   holdingStepUp: 'Increase holding weight',
   holdingStepDown: 'Decrease holding weight',
+  holdingInputLabel: 'Enter holding weight directly (0–100)',
+  holdingInputInvalid: 'Enter a number from 0 to 100',
+  holdingInputCeiling: 'Other holdings use the remaining budget; this row can be at most {max}%',
   holdingName: 'Holding',
   /* Market desk (sidebar entry + main panel); reads the existing quotes, no new data source. */
   'desk.panel': 'Watchlist',
@@ -203,11 +222,24 @@ const en = {
   'desk.notRefreshed': 'Not refreshed',
   'desk.more': 'More actions',
   'desk.pin': 'Pin',
+  'desk.unpin': 'Unpin',
+  'desk.pinned': 'Pinned',
   'desk.remove': 'Remove',
+  'desk.undo': 'Undo',
+  'desk.removed': 'Removed',
+  'desk.actionFailed': 'Action failed',
+  'desk.action.remove': 'Remove',
+  'desk.action.pin': 'Pin',
+  'desk.action.unpin': 'Unpin',
+  'desk.action.holding': 'Update holding',
+  'desk.action.restore': 'Undo removal',
+  'desk.adding': 'Adding…',
+  'desk.portfolioSummary': 'Holdings {count} · total {total}% / {max}%',
+  'desk.portfolioUnset': ' · {count} without weight',
   'desk.empty': 'No symbols yet',
   'desk.emptyHint': 'Use Add symbol to search a code or name; it appears here once added.',
   'desk.selectHint': 'Select a symbol',
-  'desk.selectHintBody': 'The left list filters by name or code; the quote, holding, intraday and volume panels follow the selection.',
+  'desk.selectHintBody': 'Select a symbol on the left to see its quote, holding, intraday and daily charts.',
   'desk.intraday': 'Intraday',
   'desk.trendLoading': 'Loading intraday…',
   'desk.trendUnavailable': 'No intraday series for this market',
@@ -467,6 +499,18 @@ const CSS = `
 .cwd-emptytitle { font-size: 14px; line-height: 20px; font-weight: 600; }
 .cwd-emptyhint { margin: 6px 0 0; font-size: 12.5px; line-height: 19px; color: var(--dsw-alias-label-tertiary); }
 .cwd-error { flex: none; padding: 8px 14px; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
+.cwd-notice { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 14px; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 12px; line-height: 18px; }
+.cwd-notice-error { color: var(--dsw-alias-state-error-primary); }
+.cwd-notice-info { color: var(--dsw-alias-label-secondary); }
+.cwd-notice-text { flex: 1 1 auto; min-width: 0; word-break: break-word; }
+.cwd-notice-actions { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.cwd-textbtn { padding: 0; border: none; background: none; color: var(--dsw-alias-state-business-primary); font-family: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }
+.cwd-textbtn:hover { text-decoration: underline; }
+.cwd-textbtn:focus-visible { border-radius: 4px; outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.cwd-portfolio { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.cwd-pinmark { flex: none; display: inline-flex; align-items: center; color: var(--dsw-alias-label-tertiary); }
+.cwd-chartstatus { position: absolute; top: 8px; left: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1)) 88%, transparent); border: .5px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 10.5px; line-height: 15px; pointer-events: none; }
+.cwd-chartstatus-stale { color: var(--dsw-alias-state-warn-label); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, transparent); }
 .cwd-menulist { width: 256px; }
 .cwd-menulist button { box-sizing: border-box; }
 .cwd-field:focus-within { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
@@ -488,9 +532,14 @@ const CSS = `
 .cwd-checkrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
 .cwd-checkrow-icon { flex: none; display: inline-flex; color: var(--dsw-alias-label-tertiary); }
 .cwd-checkrow-label { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--dsw-alias-label-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.cwd-stepper { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 10px 8px; }
+.cwd-stepper { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 10px 8px; }
 .cwd-stepper-label { flex: none; font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
 .cwd-stepper-line { display: inline-flex; align-items: center; gap: 4px; }
+.cwd-stepper-edit { display: flex; align-items: center; gap: 6px; flex: 1 0 100%; }
+.cwd-stepper-input { flex: 1 1 auto; min-width: 0; height: 24px; padding: 0 6px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.cwd-stepper-input::placeholder { color: var(--dsw-alias-label-tertiary); }
+.cwd-stepper-input:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
+.cwd-stepper-error { flex: 1 0 100%; font-size: 11px; line-height: 15px; color: var(--dsw-alias-state-error-primary); }
 .cwd-stepper-btn { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
 .cwd-stepper-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-accent); }
 .cwd-stepper-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -515,6 +564,7 @@ div.cwd-addmodal { width: min(440px, 92vw); height: min(480px, calc(100dvh - 48p
 .cwd-addempty { flex: 1; display: flex; align-items: center; justify-content: center; padding: 18px 10px; font-size: 12.5px; line-height: 18px; color: var(--dsw-alias-label-tertiary); text-align: center; }
 .cwd-addoption { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: none; border-radius: var(--dsw-radius-sm); background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
 .cwd-addoption:hover:not([aria-disabled="true"]) { background: var(--dsw-alias-interactive-bg-hover); }
+.cwd-addoption-active { background: var(--dsw-alias-interactive-bg-hover); }
 .cwd-addoption[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .cwd-addoption-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .cwd-addoption-text { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -594,6 +644,10 @@ const blank = () => ({
   addError: null,
   /** A 503 must not render as an empty list. */
   loadError: null,
+  /** Most recent failed write action (remove / pin / holding / restore), shown until dismissed or superseded. */
+  actionError: null,
+  /** Last successful remove kept for one-click undo while the host still holds its tombstone. */
+  undoRemoval: null,
   failures: {},
   /** Composition must be visible to render; `isComposing` is the reset path (some IMEs drop `compositionend`). */
   composing: false,
@@ -643,9 +697,26 @@ class WatchlistModel {
       this.holdingOps.clear()
       this.patch({ items: cleanRows(payload.items) ?? [], seeded_at: payload.seeded_at, loading: false, loadError: null })
     } catch (error) {
-      this.patch({ loading: false, loadError: { code: error.code ?? 'fuyao_unavailable' } })
+      this.patch({
+        loading: false,
+        loadError: {
+          code: error.code ?? 'fuyao_unavailable',
+          message: typeof error.detail === 'string' && error.detail.length > 0 ? error.detail : null,
+        },
+      })
       // `start()` uses the rejection to skip the refresh when the list never loaded.
       throw error
+    }
+  }
+
+  /** Retry after a failed first list read: reload, then quote once (same sequence as start). */
+  async retryLoad() {
+    this.patch({ loading: true, loadError: null })
+    try {
+      await this.load()
+      await this.refresh()
+    } catch {
+      // load() already recorded loadError; refreshing is intentionally skipped.
     }
   }
 
@@ -661,6 +732,7 @@ class WatchlistModel {
         const items = landed ?? this.snapshot.items
         // A landed list invalidates in-flight holding replies; no items leaves the screen alone.
         if (landed !== null) this.holdingOps.clear()
+        const scope = typeof payload.error?.scope === 'string' ? payload.error.scope : null
         this.patch({
           items,
           // `null` = nothing landed; the footer keeps the last real success time.
@@ -668,7 +740,12 @@ class WatchlistModel {
           failures,
           // "Other symbols still show a snapshot" only when some row is actually unaffected.
           error: payload.error
-            ? { code: payload.error.code, partial: items.length > 0 && items.some((row) => failures[row.thscode] === undefined) }
+            ? {
+              code: payload.error.code,
+              message: typeof payload.error.message === 'string' && payload.error.message.length > 0 ? payload.error.message : null,
+              scope,
+              partial: scope !== 'all' && items.length > 0 && items.some((row) => failures[row.thscode] === undefined),
+            }
             : null,
         })
       })
@@ -677,6 +754,8 @@ class WatchlistModel {
         this.patch({
           error: {
             code: error.code ?? 'fuyao_unavailable',
+            message: typeof error.detail === 'string' && error.detail.length > 0 ? error.detail : null,
+            scope: null,
             partial: this.snapshot.items.some((row) => row.quote !== null),
           },
         })
@@ -813,38 +892,95 @@ class WatchlistModel {
 
   async remove(thscode) {
     const before = this.snapshot.items
-    this.patch({ items: before.filter((row) => row.thscode !== thscode) })
+    const index = before.findIndex((row) => row.thscode === thscode)
+    if (index < 0) return false
+    const target = before[index]
+    this.patch({ items: before.filter((row) => row.thscode !== thscode), actionError: null })
     // A late `/holding` reply for a removed row has nowhere to land.
     this.holdingOps.delete(thscode)
     try {
-      await call('/remove', { body: { thscode } })
+      const payload = await call('/remove', { body: { thscode } })
+      if (payload.removed === false) throw Object.assign(new Error('not_found'), { code: 'not_found', detail: null })
       // A successful removal frees a slot, so a stale `list_full` no longer applies.
-      if (this.snapshot.addError?.code === 'list_full') this.patch({ addError: null })
+      this.patch({ addError: this.snapshot.addError?.code === 'list_full' ? null : this.snapshot.addError, undoRemoval: { item: target, index } })
       return true
-    } catch {
-      this.patch({ items: before })
+    } catch (error) {
+      // Restore only the removed row if it is still absent; other rows keep their newer state.
+      const current = this.snapshot.items
+      if (!current.some((row) => row.thscode === thscode)) {
+        const restored = [...current]
+        restored.splice(Math.min(index, restored.length), 0, target)
+        this.patch({ items: restored })
+      }
+      this.patch({ actionError: { action: 'remove', thscode, code: error.code ?? 'fuyao_unavailable', message: error.detail ?? null } })
       return false
     }
   }
 
+  /** Put the last removed row back through the host's in-memory tombstone. */
+  async undoRemoved() {
+    const undo = this.snapshot.undoRemoval
+    if (undo === null || undo === undefined) return false
+    try {
+      const payload = await call('/restore', { body: { thscode: undo.item.thscode } })
+      const items = Array.isArray(payload.items) ? cleanRows(payload.items) : [...this.snapshot.items, undo.item]
+      this.patch({ items, undoRemoval: null, actionError: null })
+      return true
+    } catch (error) {
+      this.patch({ actionError: { action: 'restore', thscode: undo.item.thscode, code: error.code ?? 'fuyao_unavailable', message: error.detail ?? null } })
+      return false
+    }
+  }
+
+  dismissActionError() {
+    this.patch({ actionError: null })
+  }
+
+  dismissUndo() {
+    this.patch({ undoRemoval: null })
+  }
+
   /**
-   * Pin optimistically, then let the host write `pinned_at`; failure restores only
-   * the order, never row contents changed by other actions meanwhile.
+   * Pin / unpin optimistically, then let the host write `pinned_at`; failure restores
+   * only the order and pin flag, never row contents changed by other actions meanwhile.
    */
-  async pin(thscode) {
+  async pin(thscode, pinned = true) {
     const before = this.snapshot.items
     const target = before.find((row) => row.thscode === thscode)
-    if (target === undefined) return
-    this.patch({ items: [target, ...before.filter((row) => row.thscode !== thscode)] })
+    if (target === undefined) return false
+    const nextPinned = pinned !== false
+    const optimistic = nextPinned
+      ? [{ ...target, pinned_at: Date.now() }, ...before.filter((row) => row.thscode !== thscode)]
+      : before.map((row) => {
+        if (row.thscode !== thscode) return row
+        const next = { ...row }
+        delete next.pinned_at
+        return next
+      })
+    this.patch({ items: optimistic, actionError: null })
     try {
-      const payload = await call('/pin', { body: { thscode } })
+      const payload = await call('/pin', { body: { thscode, pinned: nextPinned } })
       if (Array.isArray(payload.items)) this.patch({ items: cleanRows(payload.items) })
-    } catch {
-      // Restore order only; other rows may have landed changes. Keep new rows at the end.
+      return true
+    } catch (error) {
+      // Restore order and the previous pin flag only; other rows may have landed changes.
       const current = this.snapshot.items
-      const ordered = before.map((row) => current.find((entry) => entry.thscode === row.thscode)).filter(Boolean)
+      const latestTarget = current.find((entry) => entry.thscode === thscode)
+      const restoredTarget = latestTarget === undefined ? undefined : { ...latestTarget }
+      if (restoredTarget !== undefined) {
+        if (target.pinned_at === undefined) delete restoredTarget.pinned_at
+        else restoredTarget.pinned_at = target.pinned_at
+      }
+      const ordered = before.map((row) => {
+        if (row.thscode === thscode) return restoredTarget
+        return current.find((entry) => entry.thscode === row.thscode)
+      }).filter(Boolean)
       const known = new Set(ordered.map((row) => row.thscode))
-      this.patch({ items: [...ordered, ...current.filter((row) => !known.has(row.thscode))] })
+      this.patch({
+        items: [...ordered, ...current.filter((row) => !known.has(row.thscode))],
+        actionError: { action: nextPinned ? 'pin' : 'unpin', thscode, code: error.code ?? 'fuyao_unavailable', message: error.detail ?? null },
+      })
+      return false
     }
   }
 
@@ -854,7 +990,7 @@ class WatchlistModel {
    */
   async writeHolding(thscode, body, nextRow) {
     const target = this.snapshot.items.find((row) => row.thscode === thscode)
-    if (target === undefined) return
+    if (target === undefined) return false
     const op = this.holdingOps.get(thscode) ?? { seq: 0, baseline: target }
     this.holdingOps.set(thscode, op)
     const seq = ++op.seq
@@ -862,14 +998,18 @@ class WatchlistModel {
     const stale = () => this.holdingOps.get(thscode) !== op || op.seq !== seq
     try {
       const payload = await call('/holding', { body })
-      if (stale()) return
+      if (stale()) return false
       this.replaceRow(payload.item)
       op.baseline = payload.item ?? nextRow(target)
       this.holdingOps.delete(thscode)
-    } catch {
-      if (stale()) return
+      if (this.snapshot.actionError?.action === 'holding' && this.snapshot.actionError.thscode === thscode) this.patch({ actionError: null })
+      return true
+    } catch (error) {
+      if (stale()) return false
       this.replaceRow(op.baseline)
       this.holdingOps.delete(thscode)
+      this.patch({ actionError: { action: 'holding', thscode, code: error.code ?? 'fuyao_unavailable', message: error.detail ?? null } })
+      return false
     }
   }
 
@@ -885,6 +1025,26 @@ class WatchlistModel {
       delete next.holding
       return next
     })
+  }
+
+  /** Direct input write: blank = held without weight; decimals are preserved, host checks ceiling. */
+  setHoldingWeight(thscode, raw) {
+    const text = raw === null || raw === undefined ? '' : String(raw).trim()
+    const rows = this.snapshot.items
+    const current = rows.find((entry) => entry.thscode === thscode)?.holding?.weight_pct
+    if (text === '') return current === null ? Promise.resolve(true) : this.markHolding(thscode, null)
+    const value = Number(text)
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      this.patch({ actionError: { action: 'holding', thscode, code: 'invalid_weight', message: null } })
+      return Promise.resolve(false)
+    }
+    if (current === value) return Promise.resolve(true)
+    const ceiling = weightCeiling(rows, thscode)
+    if (value > ceiling) {
+      this.patch({ actionError: { action: 'holding', thscode, code: 'holding_ceiling', max: ceiling, message: null } })
+      return Promise.resolve(false)
+    }
+    return this.markHolding(thscode, value)
   }
 
   /**
@@ -908,6 +1068,27 @@ function formatTime(value) {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** Quote timestamp beats the local fetch clock: raw exchange wall time first, then upstream epoch. */
+function deskQuoteTimeText(item, t) {
+  const quote = item?.quote
+  if (quote === null || quote === undefined) return ''
+  if (typeof quote.source_time === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/u.exec(quote.source_time)
+    if (match !== null) {
+      const zone = item.asset_type === 'hk-stock' || item.asset_type === 'hk-index'
+        ? ` ${t('desk.trendZoneHk')}`
+        : item.asset_type === 'us-stock' || item.asset_type === 'us-index' ? ` ${t('desk.trendZoneUs')}` : ''
+      return `${match[2]}-${match[3]} ${match[4]}:${match[5]}${zone}`
+    }
+  }
+  // Real Fuyao timestamps are epoch ms; tiny fixture values fall back instead of showing 1970.
+  if (typeof quote.source_ts === 'number' && Number.isFinite(quote.source_ts) && quote.source_ts > 946684800000) {
+    const text = formatTime(quote.source_ts)
+    if (text !== '') return text
+  }
+  return formatTime(quote.captured_at)
+}
+
 function TypeTag({ assetType, t }) {
   return h('span', { className: `cwd-tag ${TYPE_TONES[assetType] ?? 'cwd-tag-cn'}` }, typeLabel(assetType, t))
 }
@@ -918,6 +1099,14 @@ function addErrorText(t, addError) {
   const limit = addError.limit
   if (typeof limit !== 'number' || !Number.isFinite(limit)) return t('error.list_full_noMax')
   return t('error.list_full').replace('{max}', String(limit))
+}
+
+function actionErrorText(t, error) {
+  if (error === null || error === undefined) return ''
+  if (typeof error.message === 'string' && error.message.length > 0) return error.message
+  if (error.code === 'holding_ceiling') return t('holdingInputCeiling').replace('{max}', String(error.max ?? ''))
+  if (error.code === 'invalid_weight') return t('holdingInputInvalid')
+  return t(`error.${error.code}`)
 }
 
 /**
@@ -973,11 +1162,12 @@ function deskAmplitudeOf(data) {
 const deskAmplitudeText = (value) => (typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(2)}%` : '—')
 /** Indices are unitless, so a missing code prints as a dash instead of a guessed currency. */
 const deskCurrencyText = (value) => (typeof value === 'string' && value.length > 0 ? value : '—')
-function deskChangeText(value) {
+function deskChangeText(value, precision = { min: 2, max: 2 }) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
-  // `-0.001` must read 0.00, not -0.00.
-  const rounded = Number(value.toFixed(2))
-  return rounded > 0 ? `+${rounded.toFixed(2)}` : rounded.toFixed(2)
+  const digits = precision.max
+  // `-0.0001` must read 0.00, not -0.00.
+  const rounded = Number(value.toFixed(digits))
+  return rounded > 0 ? `+${rounded.toFixed(digits)}` : rounded.toFixed(digits)
 }
 /**
  * One open TODO's tracking state as a short label + tone. `track` has no live watch, so it is
@@ -1006,10 +1196,30 @@ function deskTimeZone() {
   }
 }
 /** Comma grouping is the market convention here, so it does not follow the UI locale. */
-const deskPriceFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const deskPriceText = (quote) => (quote !== null && quote !== undefined && typeof quote.price === 'number' && Number.isFinite(quote.price) ? deskPriceFormat.format(quote.price) : '—')
-/** Any number → grouped text; every price on the desk keeps two decimals, indices included. */
-const deskNumberText = (value) => (typeof value === 'number' && Number.isFinite(value) ? deskPriceFormat.format(value) : '—')
+const DEFAULT_PRICE_PRECISION = { min: 2, max: 2 }
+const ASSET_PRICE_PRECISION = {
+  // Exchange-traded funds quote three decimals on the A-share market (510300 at 4.042).
+  'fund-etf': { min: 3, max: 3 },
+  'hk-stock': { min: 2, max: 3 },
+  'us-stock': { min: 2, max: 4 },
+}
+const pricePrecisionOf = (assetType) => ASSET_PRICE_PRECISION[assetType] ?? DEFAULT_PRICE_PRECISION
+const priceFormatCache = new Map()
+function deskNumberText(value, precision = DEFAULT_PRICE_PRECISION) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  const key = `${precision.min}-${precision.max}`
+  let formatter = priceFormatCache.get(key)
+  if (formatter === undefined) {
+    formatter = new Intl.NumberFormat('en-US', { minimumFractionDigits: precision.min, maximumFractionDigits: precision.max })
+    priceFormatCache.set(key, formatter)
+  }
+  return formatter.format(value)
+}
+const deskPriceText = (quote, precision = DEFAULT_PRICE_PRECISION) => (
+  quote !== null && quote !== undefined && typeof quote.price === 'number' && Number.isFinite(quote.price)
+    ? deskNumberText(quote.price, precision)
+    : '—'
+)
 
 /** 万 / 亿 scaling for totals; the suffix stays Chinese in both locales, like the market comma. */
 function deskScaledText(value, digits = 2) {
@@ -1084,10 +1294,11 @@ function deskTicksOf(session) {
  * volume histogram and a pointer crosshair. Geometry is computed in pixels (the box is measured),
  * so labels and dashes stay crisp at any width; nothing here fetches or invents a point.
  */
-function IntradayChart({ data, t }) {
+function IntradayChart({ data, t, precision = DEFAULT_PRICE_PRECISION, statusText = '', stale = false }) {
   const [box, setBox] = useState({ width: 720, height: 300 })
   const [cursor, setCursor] = useState(null)
   const host = useRef(null)
+  const numberText = (value) => deskNumberText(value, precision)
 
   useEffect(() => {
     const element = host.current
@@ -1163,7 +1374,7 @@ function IntradayChart({ data, t }) {
   const focusX = focus === null ? 0 : scaleX(slots[cursor])
   const focusY = focus === null ? 0 : scaleY(focus[1])
   const tipLeft = Math.min(width - 172, Math.max(8, focusX + 12))
-  const summary = `${data.thscode} ${data.session_date ?? ''} ${t('desk.intraday')} · ${t('desk.trendOpen')} ${deskNumberText(data.open)} · ${t('desk.trendHigh')} ${deskNumberText(data.high)} · ${t('desk.trendLow')} ${deskNumberText(data.low)} · ${t('desk.trendAvg')} ${deskNumberText(data.avg)}`
+  const summary = `${data.thscode} ${data.session_date ?? ''} ${t('desk.intraday')}${statusText === '' ? '' : ` · ${statusText}`} · ${t('desk.colPrice')} ${numberText(data.last)} · ${t('desk.trendOpen')} ${numberText(data.open)} · ${t('desk.trendHigh')} ${numberText(data.high)} · ${t('desk.trendLow')} ${numberText(data.low)} · ${t('desk.trendAvg')} ${numberText(data.avg)}`
 
   const onMove = (event) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -1183,6 +1394,7 @@ function IntradayChart({ data, t }) {
       role: 'img',
       'aria-label': summary,
       onPointerMove: onMove,
+      onPointerDown: onMove,
       onPointerLeave: () => setCursor(null),
     },
       h('defs', null,
@@ -1191,7 +1403,7 @@ function IntradayChart({ data, t }) {
           h('stop', { offset: '100%', style: { stopColor: stroke, stopOpacity: 0 } }))),
       gridLines.map((line) => h('g', { key: `grid-${line.value.toFixed(4)}` },
         h('line', { className: 'cwd-chartgrid', x1: left, x2: left + plotWidth, y1: line.y, y2: line.y }),
-        h('text', { className: 'cwd-chartaxis', x: left - 8, y: line.y + 3.5, textAnchor: 'end' }, deskNumberText(line.value)),
+        h('text', { className: 'cwd-chartaxis', x: left - 8, y: line.y + 3.5, textAnchor: 'end' }, numberText(line.value)),
         h('text', { className: 'cwd-chartaxis', x: left + plotWidth + 8, y: line.y + 3.5 }, `${line.pct > 0 ? '+' : ''}${line.pct.toFixed(2)}%`))),
       ticks.map((tick) => h('line', {
         key: `grid-${tick.time}`,
@@ -1226,7 +1438,7 @@ function IntradayChart({ data, t }) {
       h('path', { className: 'cwd-chartline', d: pricePath, style: { stroke } }),
       averagePath === '' ? null : h('path', { className: 'cwd-chartavg', d: averagePath }),
       h('line', { className: 'cwd-chartbase', x1: left, x2: left + plotWidth, y1: baseY, y2: baseY, strokeDasharray: '4 3' }),
-      h('text', { className: 'cwd-chartaxis cwd-chartbaselabel', x: left - 8, y: baseY + 3.5, textAnchor: 'end' }, deskNumberText(prevClose)),
+      h('text', { className: 'cwd-chartaxis cwd-chartbaselabel', x: left - 8, y: baseY + 3.5, textAnchor: 'end' }, numberText(prevClose)),
       ticks.map((tick) => h('text', {
         key: `tick-${tick.time}`,
         className: 'cwd-chartaxis',
@@ -1242,9 +1454,10 @@ function IntradayChart({ data, t }) {
     focus === null ? null : h('div', { className: 'cwd-charttip', style: { left: `${tipLeft}px` } },
       h('div', { className: 'cwd-charttiptime' }, focus[0]),
       h('div', { className: `cwd-charttipprice ${tone === 'up' ? 'cwd-up' : 'cwd-down'}` },
-        `${deskNumberText(focus[1])} ${deskPctText(((focus[1] - prevClose) / prevClose) * 100)}`),
-      focus[2] === null ? null : h('div', { className: 'cwd-charttiprow' }, h('span', null, t('desk.trendAvg')), h('span', null, deskNumberText(focus[2]))),
-      focus[3] === null ? null : h('div', { className: 'cwd-charttiprow' }, h('span', null, t('desk.trendVolume')), h('span', null, deskVolumeText(focus[3], data.volume_unit, t)))))
+        `${numberText(focus[1])} ${deskPctText(((focus[1] - prevClose) / prevClose) * 100)}`),
+      focus[2] === null ? null : h('div', { className: 'cwd-charttiprow' }, h('span', null, t('desk.trendAvg')), h('span', null, numberText(focus[2]))),
+      focus[3] === null ? null : h('div', { className: 'cwd-charttiprow' }, h('span', null, t('desk.trendVolume')), h('span', null, deskVolumeText(focus[3], data.volume_unit, t)))),
+    statusText === '' ? null : h('div', { className: stale ? 'cwd-chartstatus cwd-chartstatus-stale' : 'cwd-chartstatus', role: 'status' }, statusText))
 }
 
 /** Moving averages over a close series; the leading `window-1` slots stay null so a line never starts at the first bar. */
@@ -1267,10 +1480,11 @@ const MA_WINDOWS = [5, 10, 20, 60]
  * (absolute SVG, 2px deadband, no intrinsic sizing), so the two charts stay aligned and neither can
  * push its container. Candles are red on up and green on down, the A-share convention used above.
  */
-function DailyChart({ data, t }) {
+function DailyChart({ data, t, precision = DEFAULT_PRICE_PRECISION }) {
   const [box, setBox] = useState({ width: 720, height: 300 })
   const [cursor, setCursor] = useState(null)
   const host = useRef(null)
+  const numberText = (value) => deskNumberText(value, precision)
 
   useEffect(() => {
     const element = host.current
@@ -1343,7 +1557,7 @@ function DailyChart({ data, t }) {
   const focusPrev = cursor === null || cursor <= 0 ? null : bars[cursor - 1].close
   const focusPct = focus === null || focusPrev === null || focusPrev <= 0 ? null : ((focus.close - focusPrev) / focusPrev) * 100
   const tipLeft = Math.min(width - 186, Math.max(8, focusX + 12))
-  const summary = `${data.thscode} ${t('desk.daily')} · ${bars.length} · ${deskNumberText(bars[bars.length - 1].close)}`
+  const summary = `${data.thscode} ${t('desk.daily')} · ${bars.length} · ${t('desk.kClose')} ${numberText(bars[bars.length - 1].close)}`
 
   const onMove = (event) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -1359,11 +1573,12 @@ function DailyChart({ data, t }) {
       role: 'img',
       'aria-label': summary,
       onPointerMove: onMove,
+      onPointerDown: onMove,
       onPointerLeave: () => setCursor(null),
     },
       gridLines.map((line) => h('g', { key: `grid-${line.value.toFixed(4)}` },
         h('line', { className: 'cwd-chartgrid', x1: left, x2: left + plotWidth, y1: line.y, y2: line.y }),
-        h('text', { className: 'cwd-chartaxis', x: left - 8, y: line.y + 3.5, textAnchor: 'end' }, deskNumberText(line.value)))),
+        h('text', { className: 'cwd-chartaxis', x: left - 8, y: line.y + 3.5, textAnchor: 'end' }, numberText(line.value)))),
       ticks.map((tick) => h('g', { key: `tick-${tick.index}` },
         h('line', { className: 'cwd-chartgrid', x1: scaleX(tick.index), x2: scaleX(tick.index), y1: top, y2: volumeTop + volumeHeight }),
         h('text', {
@@ -1415,13 +1630,13 @@ function DailyChart({ data, t }) {
     focus === null ? null : h('div', { className: 'cwd-charttip', style: { left: `${tipLeft}px` } },
       h('div', { className: 'cwd-charttiptime' }, focus.date),
       h('div', { className: `cwd-charttipprice ${deskToneOf(focusPct)}` },
-        `${deskNumberText(focus.close)} ${deskPctText(focusPct)}`),
+        `${numberText(focus.close)} ${deskPctText(focusPct)}`),
       h('div', { className: 'cwd-charttiprow' },
-        h('span', null, t('desk.kOpen')), h('span', null, deskNumberText(focus.open)),
-        h('span', null, t('desk.kHigh')), h('span', null, deskNumberText(focus.high))),
+        h('span', null, t('desk.kOpen')), h('span', null, numberText(focus.open)),
+        h('span', null, t('desk.kHigh')), h('span', null, numberText(focus.high))),
       h('div', { className: 'cwd-charttiprow' },
-        h('span', null, t('desk.kLow')), h('span', null, deskNumberText(focus.low)),
-        h('span', null, t('desk.kClose')), h('span', null, deskNumberText(focus.close))),
+        h('span', null, t('desk.kLow')), h('span', null, numberText(focus.low)),
+        h('span', null, t('desk.kClose')), h('span', null, numberText(focus.close))),
       h('div', { className: 'cwd-charttiprow' },
         h('span', null, t('desk.trendVolume')), h('span', null, deskVolumeText(focus.volume, data.volume_unit, t)))))
 }
@@ -1450,12 +1665,16 @@ function WatchlistDeskIcon({ size = 18 }) {
  * one search vocabulary with the host route; the toolbar filter stays separate and
  * network-free so typing can never mean two different things.
  */
-function WatchlistAddModal({ open, t, state, model, addingThscode, onClose, onAdd }) {
+const addOptionId = (thscode) => `cwd-add-option-${String(thscode).replace(/[^A-Za-z0-9_-]/gu, '-')}`
+
+function WatchlistAddModal({ open, t, state, model, addingThscode, activeCode, onActiveChange, onClose, onAdd }) {
   if (open !== true) return null
   const candidates = state.candidates
   const visibleCandidates = state.marketFilter === 'all'
     ? candidates
     : candidates.filter((candidate) => marketIdOf(candidate) === state.marketFilter)
+  const adding = addingThscode !== null && addingThscode !== undefined
+  const selectable = visibleCandidates.filter((candidate) => candidate.in_list !== true && !adding)
   const filterCounts = { all: candidates.length, cn: 0, hk: 0, us: 0 }
   for (const candidate of candidates) filterCounts[marketIdOf(candidate)] += 1
   const filterBar = candidates.length === 0
@@ -1466,10 +1685,37 @@ function WatchlistAddModal({ open, t, state, model, addingThscode, onClose, onAd
         type: 'button',
         className: 'cwd-addfilter',
         'aria-pressed': state.marketFilter === entry.id,
-        onClick: () => model.setMarketFilter(entry.id),
+        onClick: () => {
+          onActiveChange(null)
+          model.setMarketFilter(entry.id)
+        },
       },
         h('span', null, entry.id === 'all' ? t('filterAll') : entry.label),
         h('span', { className: 'cwd-addfilter-count' }, String(filterCounts[entry.id])))))
+
+  const moveActive = (step) => {
+    if (selectable.length === 0) return
+    const current = selectable.findIndex((candidate) => candidate.thscode === activeCode)
+    const next = current < 0
+      ? (step > 0 ? 0 : selectable.length - 1)
+      : (current + step + selectable.length) % selectable.length
+    onActiveChange(selectable[next].thscode)
+  }
+  const onInputKeyDown = (event) => {
+    if (event.isComposing === true || event.keyCode === 229) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      moveActive(event.key === 'ArrowDown' ? 1 : -1)
+      return
+    }
+    if (event.key === 'Enter' && activeCode !== null && activeCode !== undefined) {
+      const candidate = selectable.find((entry) => entry.thscode === activeCode)
+      if (candidate !== undefined) {
+        event.preventDefault()
+        onAdd(candidate)
+      }
+    }
+  }
 
   const hint = state.composing === true
     ? h('div', { className: 'cwd-addhint' }, t('composingHint'))
@@ -1499,13 +1745,25 @@ function WatchlistAddModal({ open, t, state, model, addingThscode, onClose, onAd
       h(IconSearchOutlineRegular, { size: 15 }),
       h('input', {
         type: 'text',
+        role: 'combobox',
         value: state.query,
         placeholder: t('searchPlaceholder'),
         'aria-label': t('searchLabel'),
+        'aria-expanded': true,
+        'aria-controls': 'cwd-add-listbox',
+        'aria-autocomplete': 'list',
+        'aria-activedescendant': activeCode === null || activeCode === undefined ? undefined : addOptionId(activeCode),
         'data-modal-autofocus': true,
-        onChange: (event) => model.onQueryChange(event.target.value, event.isComposing),
+        onChange: (event) => {
+          onActiveChange(null)
+          model.onQueryChange(event.target.value, event.isComposing)
+        },
+        onKeyDown: onInputKeyDown,
         onCompositionStart: () => model.beginComposition(),
-        onCompositionEnd: (event) => model.endComposition(event.target.value),
+        onCompositionEnd: (event) => {
+          onActiveChange(null)
+          model.endComposition(event.target.value)
+        },
       }),
       // Clear key only with text; keep focus so typing can continue.
       state.query.length > 0
@@ -1515,37 +1773,49 @@ function WatchlistAddModal({ open, t, state, model, addingThscode, onClose, onAd
           title: t('clearInput'),
           'aria-label': t('clearInput'),
           onMouseDown: (event) => event.preventDefault(),
-          onClick: () => model.onQueryChange('', false),
+          onClick: () => {
+            onActiveChange(null)
+            model.onQueryChange('', false)
+          },
         }, '×')
         : null),
     filterBar,
-    h('div', { className: 'cwd-addlist', role: 'listbox', 'aria-label': t('desk.addTitle') },
+    h('div', { className: 'cwd-addlist', id: 'cwd-add-listbox', role: 'listbox', 'aria-label': t('desk.addTitle'), 'aria-busy': adding ? true : undefined },
       visibleCandidates.length === 0 && state.query.trim().length === 0 && state.searching !== true && state.pendingSearch !== true
         ? h('div', { className: 'cwd-addempty', role: 'presentation' }, t('addEmptyHint'))
         : null,
-      visibleCandidates.map((candidate) => h('button', {
-        key: candidate.thscode,
-        type: 'button',
-        role: 'option',
-        className: 'cwd-addoption',
-        // Native tooltip exposes the full name; CSS truncates long US names.
-        title: candidate.name,
-        // aria-disabled, not disabled: a real disabled option drops focus to body.
-        'aria-disabled': candidate.in_list === true || addingThscode === candidate.thscode,
-        onClick: () => {
-          if (candidate.in_list === true || addingThscode === candidate.thscode) return
-          onAdd(candidate)
+      visibleCandidates.map((candidate) => {
+        const busy = candidate.in_list === true || adding
+        const active = activeCode === candidate.thscode && !busy
+        const addingThis = addingThscode === candidate.thscode
+        return h('button', {
+          key: candidate.thscode,
+          id: addOptionId(candidate.thscode),
+          type: 'button',
+          role: 'option',
+          className: active ? 'cwd-addoption cwd-addoption-active' : 'cwd-addoption',
+          // Native tooltip exposes the full name; CSS truncates long US names.
+          title: candidate.name,
+          // aria-disabled, not disabled: a real disabled option drops focus to body.
+          'aria-disabled': busy,
+          'aria-selected': active,
+          onClick: () => {
+            if (busy) return
+            onAdd(candidate)
+          },
         },
-      },
-        h('span', { className: 'cwd-addoption-main' },
-          h('span', { className: 'cwd-addoption-text' }, candidate.name),
-          // Second line shows the full canonical code; a bare `00700` collides with `000700.SZ`.
-          h('span', { className: 'cwd-addoption-line' },
-            h('span', { className: 'cwd-addoption-code' }, candidate.thscode),
-            h(TypeTag, { assetType: candidate.asset_type, t }))),
-        // The label is this button's visible verb, not a nested button; state lives on `data-state`.
-        h('span', { className: 'cwd-addbtn', 'data-state': candidate.in_list === true ? 'added' : 'idle' },
-          candidate.in_list === true ? t('added') : t('add')))),
+          h('span', { className: 'cwd-addoption-main' },
+            h('span', { className: 'cwd-addoption-text' }, candidate.name),
+            // Second line shows the full canonical code; a bare `00700` collides with `000700.SZ`.
+            h('span', { className: 'cwd-addoption-line' },
+              h('span', { className: 'cwd-addoption-code' }, candidate.thscode),
+              h(TypeTag, { assetType: candidate.asset_type, t }))),
+          // The label is this button's visible verb, not a nested button; state lives on `data-state`.
+          h('span', {
+            className: 'cwd-addbtn',
+            'data-state': candidate.in_list === true ? 'added' : addingThis ? 'adding' : 'idle',
+          }, candidate.in_list === true ? t('added') : addingThis ? t('desk.adding') : t('add')))
+      }),
       // "No more" scrolls at the end of the list; only shown when this filter has rows.
       state.truncated === true && visibleCandidates.length > 0
         ? h('div', { className: 'cwd-addhint cwd-addend' }, t('truncated'))
@@ -1574,6 +1844,8 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   const failures = state.failures ?? {}
   const loadError = state.loadError ?? null
   const error = state.error ?? null
+  const actionError = state.actionError ?? null
+  const undoRemoval = state.undoRemoval ?? null
   const [selected, setSelected] = useState(null)
   const [rowMenu, setRowMenu] = useState(null)
   const [addOpen, setAddOpen] = useState(false)
@@ -1586,6 +1858,9 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   const [related, setRelated] = useState({ status: 'idle', data: null })
   const [todoPinned, setTodoPinned] = useState(false)
   const [dynamicPinned, setDynamicPinned] = useState(false)
+  // New hooks stay after the seeded ones: the test harness addresses state by index.
+  const [holdingDraft, setHoldingDraft] = useState(null)
+  const [addActiveCode, setAddActiveCode] = useState(null)
   const alive = useRef(true)
 
   useEffect(() => {
@@ -1700,7 +1975,8 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   }
 
   const removeRow = async (thscode) => {
-    if (selected === thscode) {
+    const wasSelected = selected === thscode
+    if (wasSelected) {
       setSelected(null)
       setTrend({ status: 'idle', data: null, code: null, detail: null })
       setKline({ status: 'idle', data: null, code: null, detail: null })
@@ -1708,12 +1984,30 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
       setTodoPinned(false)
       setDynamicPinned(false)
     }
-    await model.remove(thscode)
+    const ok = await model.remove(thscode)
+    if (!ok && wasSelected && alive.current) {
+      setSelected(thscode)
+      void loadTrend(thscode)
+      void loadKline(thscode)
+      void loadRelated(thscode)
+    }
   }
 
-  const pinRow = async (thscode) => {
+  const undoRemovedRow = async () => {
+    const pending = undoRemoval
+    if (pending === null || pending === undefined) return
+    const ok = await model.undoRemoved()
+    if (ok && alive.current) {
+      setSelected(pending.item.thscode)
+      void loadTrend(pending.item.thscode)
+      void loadKline(pending.item.thscode)
+      void loadRelated(pending.item.thscode)
+    }
+  }
+
+  const pinRow = async (thscode, nextPinned) => {
     setRowMenu(null)
-    await model.pin(thscode)
+    await model.pin(thscode, nextPinned)
   }
 
   const toggleHolding = (item, next) => {
@@ -1724,13 +2018,20 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     void model.stepHolding(item.thscode, delta)
   }
 
+  const commitHoldingWeight = (item, value) => {
+    setHoldingDraft(null)
+    void model.setHoldingWeight(item.thscode, value)
+  }
+
   const openAdd = () => {
+    setAddActiveCode(null)
     model.resetSearch()
     setAddOpen(true)
   }
 
   const closeAdd = () => {
     setAddOpen(false)
+    setAddActiveCode(null)
     model.resetSearch()
   }
 
@@ -1745,10 +2046,12 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
       setSelected(candidate.thscode)
       void loadTrend(candidate.thscode)
       void loadKline(candidate.thscode)
+      void loadRelated(candidate.thscode)
     }
   }
 
   const current = selected === null ? null : (items.find((item) => item.thscode === selected) ?? null)
+  const detailPrecision = pricePrecisionOf(current?.asset_type)
 
   // The row you are looking at is the freshest thing in the panel: once its intraday payload lands,
   // the list shows that price too, so one instrument never carries two numbers on the same screen.
@@ -1760,6 +2063,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
 
   const rows = items.map((item, index) => {
     const quote = liveQuote(item)
+    const precision = pricePrecisionOf(item.asset_type)
     const pct = deskPctOf(quote)
     const failure = failures[item.thscode]
     const isSelected = selected === item.thscode
@@ -1767,12 +2071,19 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     const menuOpen = rowMenu === item.thscode
     const held = item.holding !== null && item.holding !== undefined
     const weight = item.holding?.weight_pct
+    const pinned = typeof item.pinned_at === 'number'
     // `|| held` keeps legacy index holdings removable; host gate shares `isHoldable`.
     const markable = isHoldable(item) || held
     // Same ceiling rule as the host; unset weight has no numeric floor.
     const ceiling = weightCeiling(items, item.thscode)
     const atFloor = !held || weight === null || weight === undefined || weight <= 0
     const atCeil = (typeof weight === 'number' ? weight : 0) + HOLDING_STEP > ceiling
+    const holdingError = actionError !== null && actionError.action === 'holding' && actionError.thscode === item.thscode
+      ? actionErrorText(t, actionError)
+      : null
+    const draftValue = holdingDraft !== null && holdingDraft.thscode === item.thscode
+      ? holdingDraft.value
+      : (typeof weight === 'number' ? String(weight) : '')
     return h('div', {
       key: item.thscode,
       className: 'cwd-row',
@@ -1787,6 +2098,12 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
         onClick: () => selectRow(item.thscode),
       },
         h('span', { className: 'cwd-nameline' },
+          pinned ? h('span', {
+            className: 'cwd-pinmark',
+            title: t('desk.pinned'),
+            role: 'img',
+            'aria-label': t('desk.pinned'),
+          }, h(IconPinOutlineRegular, { size: 12, 'aria-hidden': 'true' })) : null,
           h('span', {
             className: held ? 'cwd-nametext cwd-nametext-held' : 'cwd-nametext',
             title: nameTitle(item, t),
@@ -1794,7 +2111,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
           h(TypeTag, { assetType: item.asset_type, t }),
           held ? h('span', { className: 'cwd-holdingtag' }, holdingLabel(item.holding, t)) : null),
         h('span', { className: 'cwd-codeline' }, h('span', { className: 'cwd-code' }, item.thscode))),
-      h('div', { className: `${failure === undefined ? 'cwd-price' : 'cwd-price cwd-stale'} ${deskToneOf(pct)}`, title: quoteTitle }, deskPriceText(quote)),
+      h('div', { className: `${failure === undefined ? 'cwd-price' : 'cwd-price cwd-stale'} ${deskToneOf(pct)}`, title: quoteTitle }, deskPriceText(quote, precision)),
       h('div', { className: `cwd-pct ${deskToneOf(pct)}`, title: quoteTitle }, deskPctText(pct)),
       // One trigger per row: pin, holding switch/stepper and remove live in the official Menu.
       h('div', { className: 'cwd-rowactions' },
@@ -1809,7 +2126,12 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
             'aria-expanded': menuOpen,
             onClick: () => { setRowMenu(menuOpen ? null : item.thscode) },
           }, h(IconEllipsisOutlineRegular, { size: 16 })),
-          items: [{ id: 'pin', label: t('desk.pin'), icon: h(IconPinOutlineRegular, { size: 14 }), disabled: index === 0 }],
+          items: [{
+            id: 'pin',
+            label: pinned ? t('desk.unpin') : t('desk.pin'),
+            icon: h(IconPinOutlineRegular, { size: 14 }),
+            disabled: !pinned && index === 0,
+          }],
           children: [
             // Holding row: official Switch only; role=group keeps it from posing as a menuitem.
             ...(markable ? [h('div', {
@@ -1853,7 +2175,30 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
                   title: `0~${ceiling}`,
                   disabled: atCeil,
                   onClick: () => stepHolding(item, HOLDING_STEP),
-                }, '+')))] : []),
+                }, '+')),
+              h('div', { className: 'cwd-stepper-edit' },
+                h('input', {
+                  type: 'text',
+                  inputMode: 'decimal',
+                  className: 'cwd-stepper-input',
+                  value: draftValue,
+                  placeholder: `0~${ceiling}`,
+                  'aria-label': t('holdingInputLabel'),
+                  onChange: (event) => setHoldingDraft({ thscode: item.thscode, value: event.target.value }),
+                  onBlur: () => {
+                    if (holdingDraft !== null && holdingDraft.thscode === item.thscode) commitHoldingWeight(item, holdingDraft.value)
+                  },
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      commitHoldingWeight(item, draftValue)
+                    } else if (event.key === 'Escape') {
+                      setHoldingDraft(null)
+                    }
+                  },
+                })),
+              holdingError === null ? null : h('div', { className: 'cwd-stepper-error', role: 'alert' }, holdingError))] : []),
             h(MenuItemButton, {
               key: 'remove',
               danger: true,
@@ -1865,7 +2210,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
           onSelect: (id) => {
             if (id !== 'pin') return
             setRowMenu(null)
-            void pinRow(item.thscode)
+            void pinRow(item.thscode, !pinned)
           },
           onClose: () => setRowMenu(null),
           align: 'end',
@@ -1877,14 +2222,31 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
 
   const listBody = loading
     ? h('div', { className: 'cwd-empty' }, h('div', { className: 'cwd-emptytitle' }, t('desk.loading')))
-    : items.length === 0
-      ? h('div', { className: 'cwd-empty' },
-        h('div', { className: 'cwd-emptytitle' }, t('desk.empty')),
-        h('p', { className: 'cwd-emptyhint' }, t('desk.emptyHint')),
-        h('button', { type: 'button', className: 'cwd-primary cwd-emptyadd', onClick: openAdd },
-          h(IconPlusOutlineRegular, { size: 14, 'aria-hidden': 'true' }),
-          h('span', null, t('desk.add'))))
-      : h('div', { className: 'cwd-tablebody', role: 'list', 'aria-label': t('desk.title') }, rows)
+    : loadError !== null && items.length === 0
+      ? h('div', { className: 'cwd-empty', role: 'alert' },
+        h('div', { className: 'cwd-emptytitle' }, t('desk.loadFailed')),
+        h('p', { className: 'cwd-emptyhint' }, loadError.message ?? t(`error.${loadError.code}`)),
+        h('button', { type: 'button', className: 'cwd-retry', onClick: () => { void model.retryLoad() } },
+          h(IconRefreshOutlineRegular, { size: 14 }),
+          h('span', null, t('desk.retry'))))
+      : items.length === 0
+        ? h('div', { className: 'cwd-empty' },
+          h('div', { className: 'cwd-emptytitle' }, t('desk.empty')),
+          h('p', { className: 'cwd-emptyhint' }, t('desk.emptyHint')),
+          h('button', { type: 'button', className: 'cwd-primary cwd-emptyadd', onClick: openAdd },
+            h(IconPlusOutlineRegular, { size: 14, 'aria-hidden': 'true' }),
+            h('span', null, t('desk.add'))))
+        : h('div', { className: 'cwd-tablebody', role: 'list', 'aria-label': t('desk.title') }, rows)
+
+  const heldRows = items.filter((item) => item.holding !== null && item.holding !== undefined)
+  const heldTotal = Math.round(heldRows.reduce((sum, item) => sum + (typeof item.holding.weight_pct === 'number' ? item.holding.weight_pct : 0), 0) * 100) / 100
+  const heldUnset = heldRows.filter((item) => typeof item.holding.weight_pct !== 'number').length
+  const portfolioText = heldRows.length === 0
+    ? null
+    : `${t('desk.portfolioSummary')
+      .replace('{count}', String(heldRows.length))
+      .replace('{total}', String(heldTotal))
+      .replace('{max}', String(MAX_TOTAL_WEIGHT_PCT))}${heldUnset === 0 ? '' : t('desk.portfolioUnset').replace('{count}', String(heldUnset))}`
 
 
   // The block note states the session fact (live / closed / previous) and the clock the axis uses.
@@ -1902,7 +2264,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   const printZone = trendOwns && trendData.market === 'us' ? ` ${t('desk.trendZoneUs')}` : ''
   const detailAt = trendOwns
     ? `${String(trendData.session_date ?? '').slice(5)} ${detailPrint}${printZone}`.trim()
-    : current === null || current.quote === null || current.quote === undefined ? t('desk.notRefreshed') : (formatTime(current.quote.captured_at) || t('desk.notRefreshed'))
+    : current === null || current.quote === null || current.quote === undefined ? t('desk.notRefreshed') : (deskQuoteTimeText(current, t) || t('desk.notRefreshed'))
   const trendZone = trendData === null || trendData.market === 'a-share' ? '' : ` ${t(trendData.market === 'us' ? 'desk.trendZoneUs' : 'desk.trendZoneHk')}`
   const trendNote = trendData === null
     ? (trend.status === 'loading' ? t('desk.trendLoading') : trend.status === 'error' ? t('desk.trendError') : '')
@@ -1916,12 +2278,12 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   // button on the title row (hover / focus / tap) instead of eating the width the title and the
   // session state need. The button carries them as its accessible name, so nothing is lost.
   const trendFacts = trendData === null ? [] : [
-    [t('desk.trendPrevClose'), deskNumberText(trendData.prev_close)],
-    [t('desk.trendOpen'), deskNumberText(trendData.open)],
-    [t('desk.trendHigh'), deskNumberText(trendData.high)],
-    [t('desk.trendLow'), deskNumberText(trendData.low)],
+    [t('desk.trendPrevClose'), deskNumberText(trendData.prev_close, detailPrecision)],
+    [t('desk.trendOpen'), deskNumberText(trendData.open, detailPrecision)],
+    [t('desk.trendHigh'), deskNumberText(trendData.high, detailPrecision)],
+    [t('desk.trendLow'), deskNumberText(trendData.low, detailPrecision)],
     // 均价 is the day VWAP already (same `avg` field); do not print a second VWAP row.
-    [t('desk.trendAvg'), deskNumberText(trendData.avg)],
+    [t('desk.trendAvg'), deskNumberText(trendData.avg, detailPrecision)],
     [t('desk.trendAmplitude'), deskAmplitudeText(deskAmplitudeOf(trendData))],
     [t('desk.trendVolume'), deskVolumeText(trendData.volume, trendData.volume_unit, t)],
     [t('desk.trendAmount'), deskAmountText(trendData.amount)],
@@ -1934,7 +2296,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     h('button', {
       type: 'button',
       className: 'cwd-statsinfo',
-      'aria-label': `${t('desk.stats')}：${trendFacts.map(([label, value]) => `${label} ${value}`).join('，')}`,
+      'aria-label': `${t('desk.stats')}：${trendNote === '' ? '' : `${trendNote}，`}${trendFacts.map(([label, value]) => `${label} ${value}`).join('，')}`,
       'aria-expanded': statsPinned ? 'true' : 'false',
       onClick: () => setStatsPinned(!statsPinned),
       onKeyDown: (event) => { if (event.key === 'Escape') setStatsPinned(false) },
@@ -1968,7 +2330,14 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   }
 
   const trendBody = trendData !== null
-    ? h(IntradayChart, { key: trendData.thscode, data: trendData, t })
+    ? h(IntradayChart, {
+      key: trendData.thscode,
+      data: trendData,
+      t,
+      precision: detailPrecision,
+      statusText: trendNote,
+      stale: trendData.session_status === 'live' && trendData.stale === true,
+    })
     : chartFallback(trend, {
       error: t('desk.trendError'),
       loading: t('desk.trendLoading'),
@@ -1984,10 +2353,10 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     ...MA_WINDOWS.map((window) => {
       const values = movingAverage(klineData.bars, window)
       const last = values[values.length - 1]
-      return h('span', { key: window, className: `cwd-malegenditem cwd-ma${window}` }, `MA${window} ${last === null || last === undefined ? '—' : deskNumberText(last)}`)
+      return h('span', { key: window, className: `cwd-malegenditem cwd-ma${window}` }, `MA${window} ${last === null || last === undefined ? '—' : deskNumberText(last, detailPrecision)}`)
     }))
   const klineBody = klineData !== null
-    ? h(DailyChart, { key: klineData.thscode, data: klineData, t })
+    ? h(DailyChart, { key: klineData.thscode, data: klineData, t, precision: detailPrecision })
     : chartFallback(kline, {
       error: t('desk.klineError'),
       loading: t('desk.klineLoading'),
@@ -2071,10 +2440,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
           'aria-haspopup': 'true',
           'aria-expanded': dynamicPinned ? 'true' : 'false',
           'aria-label': `${t('desk.researchDynamic')} 1`,
-          onClick: () => {
-            if (researchNavigable && researchSession !== null) openSession(researchSession)
-            else setDynamicPinned(!dynamicPinned)
-          },
+          onClick: () => setDynamicPinned(!dynamicPinned),
           onKeyDown: (event) => { if (event.key === 'Escape') setDynamicPinned(false) },
         },
           h('span', { className: 'cwd-researchchip-label' }, t('desk.researchDynamic')),
@@ -2115,13 +2481,13 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
       // which is what buys both panes their height back.
       h('div', { className: 'cwd-quoterow' },
         h('div', { className: 'cwd-bigquote' },
-          h('span', { className: 'cwd-bigprice' }, deskPriceText(detailQuote)),
+          h('span', { className: 'cwd-bigprice' }, deskPriceText(detailQuote, detailPrecision)),
           h('span', { className: `cwd-bigpct ${deskToneOf(detailPct)}` }, deskPctText(detailPct)),
           h('span', {
             className: `cwd-bigchange ${deskToneOf(detailChange)}`,
             title: t('desk.changeValue'),
-            'aria-label': `${t('desk.changeValue')} ${deskChangeText(detailChange)}`,
-          }, deskChangeText(detailChange))),
+            'aria-label': `${t('desk.changeValue')} ${deskChangeText(detailChange, detailPrecision)}`,
+          }, deskChangeText(detailChange, detailPrecision))),
         h('div', { className: 'cwd-meta' },
           h('div', { className: 'cwd-metaitem' }, h('div', { className: 'cwd-metalabel' }, t('desk.capturedAt')), h('div', { className: 'cwd-metavalue' }, detailAt)),
           // Holding is user-reported: show the entered weight, never a computed value.
@@ -2136,6 +2502,11 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
           trendStats),
         trendBody),
       klineBlock))
+
+  const refreshBanner = error !== null ? error : (loadError !== null && items.length > 0 ? loadError : null)
+  const refreshBannerText = refreshBanner === null
+    ? ''
+    : (refreshBanner.message ?? (refreshBanner === loadError ? t(`error.${loadError.code}`) : t(`error.${refreshBanner.code}`)))
 
   return h('div', { className: 'cwd-page' },
     h('div', { className: 'cwd-inner' },
@@ -2152,13 +2523,23 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
             refreshing ? t('desk.refreshing') : t('desk.refresh')))),
       h('div', { className: 'cwd-body' },
         h('section', { className: 'cwd-card' },
-          loadError === null && error === null ? null : h('div', { className: 'cwd-error', role: 'alert' },
-            loadError !== null ? t('desk.loadFailed') : `${t(`error.${error.code}`)}${error.partial === true ? t('errorSuffix') : ''}`),
+          // The empty load-failure state owns its own message; a banner only adds to a non-empty list.
+          refreshBanner === null ? null : h('div', { className: 'cwd-error', role: 'alert' },
+            `${refreshBannerText}${error !== null && error.partial === true ? t('errorSuffix') : ''}`),
+          actionError === null ? null : h('div', { className: 'cwd-notice cwd-notice-error', role: 'alert' },
+            h('span', { className: 'cwd-notice-text' }, `${t('desk.actionFailed')} · ${t(`desk.action.${actionError.action}`)}：${actionErrorText(t, actionError)}`),
+            h('button', { type: 'button', className: 'cwd-textbtn', 'aria-label': t('close'), onClick: () => model.dismissActionError() }, '×')),
+          undoRemoval === null || undoRemoval === undefined ? null : h('div', { className: 'cwd-notice cwd-notice-info', role: 'status' },
+            h('span', { className: 'cwd-notice-text' }, `${t('desk.removed')} ${scrubInvisible(undoRemoval.item.name)} (${undoRemoval.item.thscode})`),
+            h('span', { className: 'cwd-notice-actions' },
+              h('button', { type: 'button', className: 'cwd-textbtn', onClick: () => { void undoRemovedRow() } }, t('desk.undo')),
+              h('button', { type: 'button', className: 'cwd-textbtn', 'aria-label': t('close'), onClick: () => model.dismissUndo() }, '×'))),
           h('div', { className: 'cwd-thead', role: 'row' },
             h('span', null, t('desk.colName')),
             h('span', { className: 'cwd-right' }, t('desk.colPrice')),
             h('span', { className: 'cwd-right' }, t('desk.colChange')),
             h('span', { className: 'cwd-right' }, t('desk.colAction'))),
+          portfolioText === null ? null : h('div', { className: 'cwd-portfolio' }, portfolioText),
           listBody),
         h('aside', null, detail)),
       h(WatchlistAddModal, {
@@ -2166,6 +2547,8 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
         state,
         model,
         addingThscode,
+        activeCode: addActiveCode,
+        onActiveChange: setAddActiveCode,
         onClose: closeAdd,
         onAdd: (candidate) => { void submitAdd(candidate) },
         t,

@@ -306,7 +306,7 @@ GET /capital-watchlist/trend?thscode=<canonical>&refresh=0
 
 - 颜色只走 token（新增的颜色只有两个沿用中的 `--capital-watchlist-up/down`，不引入新 hex）。
 - 没有下拉、没有日期控件；图表块内唯一的控件是「重试」按钮（34px 高、10px 圆角、带焦点环）。
-- 图不是可聚焦控件：`role="img"` + `aria-label` 概述（"贵州茅台 2026-11-17 分时：开 1458.88，高 1461.60，低 1437.71，收 1457.70，涨 0.26%"），十字光标只跟指针，不抢键盘焦点。
+- 图不是可聚焦控件：`role="img"` + `aria-label` 概述（"贵州茅台 2026-11-17 分时：开 1458.88，高 1461.60，低 1437.71，收 1457.70，涨 0.26%"），十字光标只跟指针，不抢键盘焦点。2026-12-15 补充：触屏 `pointerdown` 也可读数，状态徽标与摘要见 §11.9。
 
 ---
 
@@ -648,3 +648,13 @@ Tencent 收盘后会补一根"重述"行（300803.SZ 2026-11-18：15:29 那行�
 `.cwd-statspanel` 的默认态必须是 `visibility: hidden`，且 `:hover` / `:focus-within` /
 `cwd-statsbox-pinned` 三条揭示规则都要在 bundle 的 CSS 里逐字出现；按钮 `aria-label` 必须含六个
 字段名；meta 区必须只剩「行情时间」。
+
+### 11.9 2026-12-15：状态徽标、触屏读数与精度
+
+- **状态可见**：`trendNote`（含「数据滞后」）在分时图上以可见 `.cwd-chartstatus` 徽标显示，滞后时走
+  warn 色；同时写入统计按钮的 `aria-label`。信息卡仍保留 `aria-hidden="true"`，不再承担唯一状态出口。
+- **摘要与触屏**：分时/日K 的 `pointerdown` 也更新十字线读数；`aria-label` 摘要补充最新价（分时）或
+  收盘（日K）及会话状态。图表仍不是可聚焦控件（不抢键盘焦点），数据也仍只在节点上随指针读取。
+- **价格精度**：图表轴、tooltip、统计与详情使用同一资产精度（ETF 3 位、港股个股 2–3 位、美股个股
+  2–4 位、A 股与指数 2 位），不再统一 `toFixed(2)`。
+- **行情时间**：详情无分时结果时优先用 `quote.source_time` / `source_ts`，最后退回 `captured_at`。

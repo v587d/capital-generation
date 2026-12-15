@@ -322,6 +322,68 @@ test('置顶：pinned_at 把该条排到最前，后置顶的在前，未置顶�
   }
 })
 
+test('取消置顶：删掉 pinned_at 并回到插入顺序，重复取消幂等', async () => {
+  const stub = stubFuyao()
+  const { instance, fake } = service()
+  try {
+    await instance.list()
+    await instance.pin({ thscode: 'INX.US' })
+    await instance.pin({ thscode: 'IXIC.US' })
+    const unpinned = await instance.pin({ thscode: 'IXIC.US', pinned: false })
+    assert.equal(unpinned.ok, true)
+    assert.equal(unpinned.pinned, false)
+    assert.equal('pinned_at' in fake.records.get('IXIC.US'), false, '取消置顶后记录里不留空戳')
+    assert.deepEqual(unpinned.items.map((item) => item.thscode), ['INX.US', '000001.SH', 'HSI.HK', 'IXIC.US'],
+      '取消置顶后回到插入顺序，其他置顶行仍在前面')
+    const again = await instance.pin({ thscode: 'IXIC.US', pinned: false })
+    assert.equal(again.ok, true, '重复取消置顶幂等')
+    assert.deepEqual(again.items.map((item) => item.thscode), ['INX.US', '000001.SH', 'HSI.HK', 'IXIC.US'])
+  } finally {
+    stub.restore()
+  }
+})
+
+test('移除可撤销：/restore 原样恢复整行（含持仓与置顶），第二次撤销 not_found，零出网', async () => {
+  const stub = stubFuyao()
+  const { instance, fake } = service()
+  try {
+    await withHoldable(instance, fake)
+    await instance.markHolding({ thscode: '300750.SZ', weight_pct: 35 })
+    await instance.pin({ thscode: '300750.SZ' })
+    const before = { ...fake.records.get('300750.SZ') }
+    const removed = await instance.remove({ thscode: '300750.SZ' })
+    assert.equal(removed.removed, true)
+    assert.equal(fake.records.has('300750.SZ'), false)
+    const restored = await instance.restore({ thscode: '300750.SZ' })
+    assert.equal(restored.ok, true)
+    assert.deepEqual(fake.records.get('300750.SZ'), before, '撤销恢复完整记录：持仓、置顶戳与报价都不丢')
+    assert.equal(restored.items[0].thscode, '300750.SZ', '恢复的置顶行仍在最前')
+    const second = await instance.restore({ thscode: '300750.SZ' })
+    assert.equal(second.ok, false)
+    assert.equal(second.code, 'not_found')
+    assert.equal((await instance.restore({ thscode: '300750' })).code, 'invalid_query')
+    assert.equal((await instance.restore({ thscode: '600000.SH' })).code, 'not_found')
+    assert.equal(stub.calls.length, 0, '撤销移除是纯本地动作')
+  } finally {
+    stub.restore()
+  }
+})
+
+test('移除后重新添加同一只：旧撤销墓碑作废，避免覆盖新记录', async () => {
+  const stub = stubFuyao()
+  const { instance, fake } = service()
+  try {
+    await instance.list()
+    await instance.remove({ thscode: 'HSI.HK' })
+    await instance.add({ thscode: 'HSI.HK' })
+    const stale = await instance.restore({ thscode: 'HSI.HK' })
+    assert.equal(stale.code, 'not_found')
+    assert.equal(fake.records.has('HSI.HK'), true)
+  } finally {
+    stub.restore()
+  }
+})
+
 test('刷新写回报价不动置顶：pinned_at 随整条记录 spread 保住，顺序也保住', async () => {
   const stub = stubFuyao()
   const { instance, fake } = service()

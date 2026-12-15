@@ -33,11 +33,11 @@ Built-in task templates cover news, quotes, reviews, research, portfolios and mo
 
 See [README CapGen automation](https://github.com/v587d/capital-generation#capgen-automation) for templates, budgets and notifications.
 
-## National-team flows
+## Broad-base ETF flows
 
-The sidebar entry **National Team** reads the official daily ETF share disclosures from the Shanghai and Shenzhen exchanges (T+1) to show where broad-base ETF money went: 20 representative ETFs across 7 broad indices, daily net subscription amounts, four readings (direction, strength, breadth, persistence) and a divergence check between index moves and fund flows. The page leads with the conclusion: today's direction and amount sit on top with the share date named, and partial coverage says how many ETFs actually reported; clicking an index row in the by-index table filters the ETF details, the net / share-change / flow-rate columns sort, and each ETF row shows its same-day percentile; gaps distinguish missing SSE and SZSE disclosures and a queue lists new ETFs awaiting review. The net-flow chart switches between the last 3 / 6 months and the last year; hovering, tapping or using the arrow keys shows that day's net amount plus the running total in a fixed readout row. The header's "Update data manually" button shows the last update time and reminds you to update when the data falls behind the latest completed session; the page refreshes itself when a background sync finishes. Metric cards and the relevant column headers carry a "?" that opens on click, and "Basis & disclaimer" beside the page title opens the full note. Amounts are estimates covering all investors, not any specific institution's trades.
+The sidebar entry **Broad-base ETF flows** reads the official daily ETF share disclosures from the Shanghai and Shenzhen exchanges (T+1) to show where broad-base ETF money went: 20 representative ETFs across 7 broad indices, daily net subscription amounts, four readings (direction, strength, breadth, persistence) and a divergence check between index moves and fund flows. The page leads with the conclusion: today's direction and amount sit on top with the share date named, and partial coverage says how many ETFs actually reported; clicking an index row in the by-index table filters the ETF details, the net / share-change / flow-rate columns sort, and each ETF row shows its same-day percentile; gaps distinguish missing SSE and SZSE disclosures and a queue lists new ETFs awaiting review. The net-flow chart switches between the last 3 / 6 months and the last year; hovering, tapping or using the arrow keys shows that day's net amount plus the running total in a fixed readout row. The header's "Update data manually" button shows the last update time and reminds you to update when the data falls behind the latest completed session; the page refreshes itself when a background sync finishes. Metric cards and the relevant column headers carry a "?" that opens on click, and "Basis & disclaimer" beside the page title opens the full note. Amounts are estimates covering all investors, not any specific institution's trades.
 
-See [README National Team](https://github.com/v587d/capital-generation#national-team) for definitions.
+See [README Broad-base ETF flows](https://github.com/v587d/capital-generation#national-team) for definitions.
 
 ## Versions and rollback
 
@@ -52,6 +52,7 @@ See [README National Team](https://github.com/v587d/capital-generation#national-
 - [Web retrieval capabilities](https://github.com/v587d/capital-generation/blob/main/docs/web-retriever-capabilities.md)
 - [Senior analyst](https://github.com/v587d/capital-generation#senior-analyst)
 - [Research automation](https://github.com/v587d/capital-generation#capgen-automation)
-- [National Team](https://github.com/v587d/capital-generation#national-team)
+- [Broad-base ETF flows](https://github.com/v587d/capital-generation#national-team)
+- [Watchlist](https://github.com/v587d/capital-generation#watchlist)
 - [FAQ](https://github.com/v587d/capital-generation#常见问题)
 - [Changelog](https://github.com/v587d/capital-generation/blob/main/CHANGELOG.md)

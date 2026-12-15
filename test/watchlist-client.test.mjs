@@ -1483,3 +1483,351 @@ test('⛔ 选中行即按那只票取分时；晚到的旧回包不许盖住新�
   assert.ok(urls.some((url) => url.includes('thscode=600519.SH')), '第二行立刻发请求')
   assert.match(String(classNodes(tree, 'cwd-chartsvg')[0].props['aria-label']), /600519\.SH/, '留下的必须是后点那行')
 })
+
+// Credibility fixes: failures are visible, data is fresh, precision is preserved.
+
+test('⛔ 首次读取失败：不冒充空清单，指出原因并给出重试键', async () => {
+  let listCalls = 0
+  const row = deskRow()
+  const harness = deskHarness({
+    rows: [row],
+    respond: (path) => {
+      if (path !== '/list') return undefined
+      listCalls += 1
+      if (listCalls === 1) {
+        return { __status: 503, __body: { ok: false, code: 'store_unavailable', message: '自选股存储不可用' } }
+      }
+      return { ok: true, items: [row], seeded_at: 1, limit: 30 }
+    },
+  })
+  await harness.model.start()
+  let tree = harness.render()
+  const text = textOf(tree)
+  assert.match(text, /自选股服务暂不可用/u)
+  assert.match(text, /自选股存储不可用/u)
+  assert.equal(text.includes('还没有自选股'), false, '读取失败不许同时显示空清单')
+  const retry = classNodes(tree, 'cwd-retry')[0]
+  assert.ok(retry, '失败态要给可点的重试键')
+  retry.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(listCalls, 2, '重试必须重新读 /list')
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-row').length, 1, '重试成功后恢复清单')
+  assert.equal(textOf(tree).includes('自选股服务暂不可用'), false)
+})
+
+test('⛔ 移除 / 置顶失败不静默：行回滚并展示宿主原因', async () => {
+  const rows = [
+    deskRow(),
+    deskRow({ thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH' }),
+  ]
+  const harness = deskHarness({
+    rows,
+    respond: (path) => {
+      if (path === '/remove') return { __status: 503, __body: { ok: false, code: 'store_unavailable', message: '自选股存储不可用' } }
+      if (path === '/pin') return { __status: 404, __body: { ok: false, code: 'not_found', message: '该标的不在自选清单里' } }
+      if (path === '/trend') return TREND
+      if (path === '/kline') return KLINE
+      return undefined
+    },
+  })
+  seedDesk(harness.model, { items: rows, selected: rows[0].thscode })
+  let tree = openRowMenu(harness)
+  const remove = rowMenuChildren(tree).find((node) => node.type === 'MenuItemButton' && textOf(node).trim() === '移除')
+  remove.props.onSelect()
+  await harness.settle()
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-row').length, 2, '移除失败后那一行要回来')
+  assert.match(textOf(tree), /自选股存储不可用/u)
+  assert.match(textOf(tree), /操作失败/u)
+  assert.match(textOf(classNodes(tree, 'cwd-notice-error')[0]), /移除/u)
+
+  // Dismiss and then fail a pin on the second row: order restores and the reason is visible.
+  classNodes(tree, 'cwd-textbtn').find((node) => node.props['aria-label'] === '关闭').props.onClick()
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-notice-error').length, 0)
+  tree = openRowMenu(harness, 1)
+  rowMenuAt(tree, 1).props.onSelect('pin')
+  await harness.settle()
+  tree = harness.render()
+  assert.equal(harness.model.snapshot.items.map((row) => row.thscode).join(','), rows.map((row) => row.thscode).join(','), '置顶失败恢复原顺序')
+  assert.match(textOf(tree), /该标的不在自选清单里/u)
+  assert.match(textOf(classNodes(tree, 'cwd-notice-error')[0]), /置顶/u)
+})
+
+test('⛔ 持仓写入失败也显示宿主原因，不只悄悄回滚', async () => {
+  const row = deskRow({ holding: { weight_pct: 10, marked_at: 1 } })
+  const harness = deskHarness({
+    rows: [row],
+    respond: (path) => (path === '/holding'
+      ? { __status: 400, __body: { ok: false, code: 'invalid_query', message: '这一格不行' } }
+      : undefined),
+  })
+  seedDesk(harness.model, { items: [row], selected: row.thscode })
+  await harness.model.stepHolding(row.thscode, 10)
+  await harness.settle()
+  const tree = harness.render()
+  assert.equal(harness.model.snapshot.items[0].holding.weight_pct, 10, '失败仍回到宿主确认值')
+  assert.match(textOf(tree), /这一格不行/u)
+  assert.match(textOf(classNodes(tree, 'cwd-notice-error')[0]), /更新持仓/u)
+})
+
+test('刷新半边失败：错误条用宿主 message，并保留 scope 与 partial 判据', async () => {
+  const rows = [
+    deskRow({ quote: { price: 10, change_pct: 1, captured_at: 1 } }),
+    deskRow({ thscode: '00700.HK', ticker: '00700', name: '腾讯控股', exchange: 'HK', asset_type: 'hk-stock' }),
+  ]
+  const harness = deskHarness({
+    rows,
+    respond: (path) => (path === '/refresh'
+      ? {
+        ok: true,
+        items: rows,
+        refreshed_at: 1,
+        failures: [{ thscode: '00700.HK', code: 'tencent_unavailable' }],
+        error: { code: 'tencent_unavailable', message: '港股行情暂时取不到，请稍后再试', scope: 'hk' },
+      }
+      : undefined),
+  })
+  seedDesk(harness.model, { items: rows })
+  await harness.model.refresh()
+  const tree = harness.render()
+  assert.match(textOf(classNodes(tree, 'cwd-error')[0]), /港股行情暂时取不到，请稍后再试/u)
+  assert.match(textOf(classNodes(tree, 'cwd-error')[0]), /其他标的仍是上一次成功快照/u)
+  assert.equal(harness.model.snapshot.error.scope, 'hk')
+})
+
+test('价格精度：ETF 三位小数不被舍进位', () => {
+  const row = deskRow({
+    thscode: '510300.SH', ticker: '510300', name: '沪深300ETF', exchange: 'SH', asset_type: 'fund-etf',
+    quote: { price: 4.042, change_pct: -0.2961, captured_at: 1 },
+  })
+  const harness = deskHarness({ rows: [row] })
+  seedDesk(harness.model, { items: [row], selected: row.thscode })
+  const tree = harness.render()
+  assert.equal(textOf(classNodes(tree, 'cwd-price')[0]).trim(), '4.042')
+  assert.equal(textOf(classNodes(tree, 'cwd-bigprice')[0]).trim(), '4.042')
+  assert.equal(textOf(childrenOf(classNodes(tree, 'cwd-bigchange')[0])).trim(), '-0.012', '涨跌值用同一精度，而不是两位小数')
+})
+
+test('⛔ 分时数据滞后可见：状态徽标不在 aria-hidden 里，信息键也读出状态', () => {
+  const staleTrend = { ...TREND, session_status: 'live', stale: true }
+  const harness = deskHarness()
+  seedDesk(harness.model, {
+    items: [{ ...QUOTED }],
+    selected: QUOTED.thscode,
+    trend: { status: 'ready', data: staleTrend, code: null },
+    kline: { status: 'ready', data: KLINE, code: null },
+  })
+  const tree = harness.render()
+  const badge = classNodes(tree, 'cwd-chartstatus')[0]
+  assert.ok(badge, '图上要有可见的状态徽标')
+  assert.match(textOf(badge), /数据滞后/u)
+  assert.equal(badge.props['aria-hidden'], undefined)
+  assert.match(String(classNodes(tree, 'cwd-statsinfo')[0].props['aria-label']), /数据滞后/u, '统计键的无障碍名也要带会话状态')
+})
+
+test('行情时间优先用上游时刻，而不是本地抓取时刻', () => {
+  const row = deskRow({
+    thscode: '00700.HK', ticker: '00700', name: '腾讯控股', exchange: 'HK', asset_type: 'hk-stock',
+    quote: {
+      price: 421, change_pct: 1.2, captured_at: Date.parse('2026-10-07T14:07:00+08:00'),
+      source_ts: null, source_time: '2026-10-07 14:06:13',
+    },
+  })
+  const harness = deskHarness({ rows: [row] })
+  seedDesk(harness.model, { items: [row], selected: row.thscode })
+  const tree = harness.render()
+  assert.equal(metaFields(tree)['行情时间'], '10-07 14:06 香港')
+})
+
+// Core usability fixes: keyboard add, direct weight input, overview, pin/unpin, undo.
+
+test('添加面板：方向键选中候选、Enter 添加；添加中其他候选也明确禁用', async () => {
+  const candidates = [
+    { thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH', asset_type: 'a-share', quote: null, in_list: false },
+    { thscode: '000001.SZ', ticker: '000001', name: '平安银行', exchange: 'SZ', asset_type: 'a-share', quote: null, in_list: false },
+  ]
+  const harness = deskHarness({
+    rows: [],
+    respond: (path) => {
+      if (path === '/search') return { ok: true, items: candidates, truncated: false }
+      if (path === '/add') return { __delay: 20, __body: { ok: true, item: candidates[0] } }
+      return undefined
+    },
+  })
+  seedDesk(harness.model, { items: [], loading: false })
+  openAddModal(harness)
+  typeSearch(harness, '茅台')
+  await new Promise((resolve) => setTimeout(resolve, SEARCH_WAIT_MS))
+  let tree = harness.render()
+  const input = inputNodes(tree).at(-1)
+  assert.equal(input.props.role, 'combobox')
+  input.props.onKeyDown({ key: 'ArrowDown', isComposing: false, preventDefault() {} })
+  tree = harness.render()
+  let options = classNodes(tree, 'cwd-addoption')
+  assert.equal(options[0].props['aria-selected'], true, '方向键把第一项标为当前项')
+  assert.equal(options[0].props.className.split(' ').includes('cwd-addoption-active'), true)
+  inputNodes(tree).at(-1).props.onKeyDown({ key: 'Enter', isComposing: false, preventDefault() {} })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.posts.filter((entry) => entry.path === '/add').length, 1, 'Enter 添加当前候选')
+  tree = harness.render()
+  options = classNodes(tree, 'cwd-addoption')
+  assert.equal(options.length, 2)
+  for (const option of options) assert.equal(option.props['aria-disabled'], true, '添加中所有候选都显示为不可点')
+  assert.equal(textOf(options[0]).includes('添加中'), true)
+  await new Promise((resolve) => setTimeout(resolve, 40))
+})
+
+test('添加成功后同时加载投研切片', async () => {
+  const row = deskRow({ thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH' })
+  const candidate = { thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH', asset_type: 'a-share', quote: null, in_list: false }
+  const harness = deskHarness({
+    rows: [row],
+    respond: (path) => {
+      if (path === '/search') return { ok: true, items: [candidate], truncated: false }
+      if (path === '/add') return { ok: true, item: row }
+      if (path === '/related') return { ...RELATED, thscode: row.thscode, symbol: row.thscode }
+      return undefined
+    },
+  })
+  seedDesk(harness.model, { items: [], loading: false })
+  openAddModal(harness)
+  typeSearch(harness, '茅台')
+  await new Promise((resolve) => setTimeout(resolve, SEARCH_WAIT_MS))
+  classNodes(harness.render(), 'cwd-addoption')[0].props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.ok(harness.posts.some((entry) => entry.path === '/related' && String(entry.query).includes('thscode=600519.SH')), '添加成功要取新行的投研切片')
+})
+
+test('个股动态胶囊点击展开浮层而不是直接跳走，session 仍由显式按钮打开', async () => {
+  const opened = []
+  const row = deskRow({ thscode: '300803.SZ', ticker: '300803', name: '指南针' })
+  const harness = deskHarness({
+    rows: [row],
+    services: { uiWorkspace: { openSession: (sessionId) => opened.push(sessionId) } },
+    respond: (path) => (path === '/related'
+      ? { ...RELATED, thscode: row.thscode, symbol: row.thscode }
+      : path === '/trend' ? { ...TREND, thscode: row.thscode } : path === '/kline' ? { ...KLINE, thscode: row.thscode } : undefined),
+  })
+  freshHooks()
+  harness.model.patch({ items: [row], loading: false })
+  classNodes(harness.render(), 'cwd-cellname')[0].props.onClick()
+  await settle()
+  let tree = harness.render()
+  const chips = classNodes(tree, 'cwd-researchchip')
+  assert.equal(chips.length, 2)
+  chips[1].props.onClick()
+  assert.deepEqual(opened, [], '点击胶囊只展开浮层，不直接导航')
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-researchchip')[1].props['aria-expanded'], 'true')
+  assert.match(String(classNodes(tree, 'cwd-researchchip-wrap')[1].props.className), /cwd-researchchip-wrap-pinned/u)
+  classNodes(tree, 'cwd-researchsession')[0].props.onClick()
+  assert.deepEqual(opened, ['session-a'])
+})
+
+test('置顶可识别也可取消：行上有标记，菜单发送 pinned:false', async () => {
+  const row = deskRow({ pinned_at: 99 })
+  const moved = deskRow()
+  const harness = deskHarness({
+    rows: [row],
+    respond: (path) => (path === '/pin' ? { ok: true, pinned: false, items: [moved] } : undefined),
+  })
+  seedDesk(harness.model, { items: [row], selected: row.thscode })
+  let tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-pinmark').length, 1, '置顶行要有标记')
+  tree = openRowMenu(harness)
+  const pinItem = rowMenuAt(tree).props.items[0]
+  assert.equal(pinItem.label, '取消置顶')
+  assert.equal(pinItem.disabled, false, '置顶行必须能取消置顶')
+  rowMenuAt(tree).props.onSelect('pin')
+  await harness.settle()
+  assert.deepEqual(harness.posts.filter((entry) => entry.path === '/pin').map((entry) => entry.body), [{ thscode: row.thscode, pinned: false }])
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-pinmark').length, 0)
+})
+
+test('移除后提供撤销：撤销走 /restore 并恢复原行', async () => {
+  const rows = [deskRow(), deskRow({ thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH' })]
+  const harness = deskHarness({
+    rows,
+    respond: (path) => (path === '/trend' ? TREND : path === '/kline' ? KLINE : path === '/related' ? { ok: false, code: 'related_unavailable' } : undefined),
+  })
+  seedDesk(harness.model, { items: rows, selected: '300750.SZ' })
+  let tree = openRowMenu(harness)
+  const remove = rowMenuChildren(tree).find((node) => node.type === 'MenuItemButton' && textOf(node).trim() === '移除')
+  remove.props.onSelect()
+  await harness.settle()
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-row').length, 1)
+  assert.match(textOf(tree), /已移除/u)
+  const undo = classNodes(tree, 'cwd-textbtn').find((node) => textOf(node).trim() === '撤销')
+  assert.ok(undo, '移除成功要给撤销键')
+  undo.props.onClick()
+  await harness.settle()
+  assert.deepEqual(harness.posts.filter((entry) => entry.path === '/restore').map((entry) => entry.body), [{ thscode: '300750.SZ' }])
+  tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-row').length, 2, '撤销后原行回来')
+  assert.equal(textOf(tree).includes('已移除'), false)
+})
+
+test('持仓可直接输入小数；超过剩余额度时本地拦住并说明上限', async () => {
+  const row = deskRow({ holding: { weight_pct: 10, marked_at: 1 } })
+  const other = deskRow({ thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH', holding: { weight_pct: 110, marked_at: 1 } })
+  const harness = deskHarness({
+    rows: [row, other],
+    respond: (path, posts) => (path === '/holding'
+      ? { ok: true, item: { ...row, holding: { weight_pct: posts.at(-1).body.weight_pct, marked_at: 2 } } }
+      : undefined),
+  })
+  seedDesk(harness.model, { items: [row, other], selected: row.thscode })
+  let tree = openRowMenu(harness)
+  let input = classNodes(rowMenuChildren(tree, 0), 'cwd-stepper-input')[0]
+  assert.ok(input, '比例步进行要有直接输入框')
+  input.props.onChange({ target: { value: '20' } })
+  tree = harness.render()
+  input = classNodes(rowMenuChildren(tree, 0), 'cwd-stepper-input')[0]
+  input.props.onKeyDown({ key: 'Enter', preventDefault() {}, stopPropagation() {} })
+  await harness.settle()
+  assert.equal(harness.posts.filter((entry) => entry.path === '/holding').length, 0, '超过 10% 剩余额度时不发请求')
+  assert.equal(harness.model.snapshot.actionError.code, 'holding_ceiling')
+  assert.equal(harness.model.snapshot.actionError.max, 10)
+  tree = harness.render()
+  assert.match(textOf(classNodes(rowMenuChildren(tree, 0), 'cwd-stepper-error')[0]), /最多 10%/u)
+
+  // Over-120% guard aside, a decimal value within the ceiling goes straight to the host.
+  seedDesk(harness.model, { items: [row], selected: row.thscode })
+  tree = openRowMenu(harness)
+  input = classNodes(rowMenuChildren(tree, 0), 'cwd-stepper-input')[0]
+  input.props.onChange({ target: { value: '37.5' } })
+  tree = harness.render()
+  input = classNodes(rowMenuChildren(tree, 0), 'cwd-stepper-input')[0]
+  input.props.onKeyDown({ key: 'Enter', preventDefault() {}, stopPropagation() {} })
+  await harness.settle()
+  assert.deepEqual(harness.posts.filter((entry) => entry.path === '/holding').at(-1).body, { thscode: row.thscode, weight_pct: 37.5 })
+  assert.equal(harness.model.snapshot.items[0].holding.weight_pct, 37.5)
+})
+
+test('组合总览：显示持仓只数、合计比例、上限与未填数量', () => {
+  const rows = [
+    deskRow({ holding: { weight_pct: 20, marked_at: 1 } }),
+    deskRow({ thscode: '600519.SH', ticker: '600519', name: '贵州茅台', exchange: 'SH', holding: { weight_pct: 30, marked_at: 1 } }),
+    deskRow({ thscode: '00700.HK', ticker: '00700', name: '腾讯控股', exchange: 'HK', asset_type: 'hk-stock', holding: { weight_pct: null, marked_at: 1 } }),
+  ]
+  const harness = deskHarness({ rows })
+  seedDesk(harness.model, { items: rows })
+  const text = textOf(classNodes(harness.render(), 'cwd-portfolio')[0])
+  assert.match(text, /组合持仓 3 只/u)
+  assert.match(text, /50% \/ 120%/u)
+  assert.match(text, /1 只未填比例/u)
+})
+
+test('过期文案已收口：配置指向「数据源」卡片，未选中说明不再提筛选与成交量', () => {
+  const { ctx } = mount()
+  const { zh, en } = ctx.dictionaries['capital.watchlist']
+  assert.match(zh['error.credential_missing'], /「数据源」卡片/u)
+  assert.equal(zh['error.credential_missing'].includes('自动模式卡片'), false)
+  assert.match(en['error.credential_missing'], /Data sources card/u)
+  assert.equal(zh['desk.selectHintBody'].includes('筛选'), false)
+  assert.equal(zh['desk.selectHintBody'].includes('成交量'), false)
+})

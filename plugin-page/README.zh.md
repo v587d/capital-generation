@@ -52,5 +52,6 @@ Capital Generation 是运行在 [DeepSeek Harness](https://github.com/deepseek-a
 - [高级分析师](https://github.com/v587d/capital-generation#senior-analyst)
 - [投研自动化](https://github.com/v587d/capital-generation#capgen-automation)
 - [宽基ETF动向](https://github.com/v587d/capital-generation#national-team)
+- [自选股](https://github.com/v587d/capital-generation#watchlist)
 - [常见问题](https://github.com/v587d/capital-generation#常见问题)
 - [更新日志](https://github.com/v587d/capital-generation/blob/main/CHANGELOG.md)

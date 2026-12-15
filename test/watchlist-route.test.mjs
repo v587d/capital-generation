@@ -177,6 +177,36 @@ test('POST /pin：置顶那条排到最前；不在清单 404、裸代码 400，
     assert.equal(bare.statusCode, 400)
     assert.equal(bare.json().code, 'invalid_query')
     assert.equal(stub.calls.length, 0, '置顶是纯本地动作：一次出网都不许有')
+
+    const unpinned = await call(handler, { method: 'POST', url: '/capital-watchlist/pin', body: { thscode: 'INX.US', pinned: false } })
+    assert.equal(unpinned.statusCode, 200)
+    assert.equal(unpinned.json().pinned, false)
+    assert.equal('pinned_at' in unpinned.json().items.find((item) => item.thscode === 'INX.US'), false)
+    assert.equal(unpinned.json().items[0].thscode, '000001.SH', '取消置顶按插入顺序排回')
+  } finally {
+    stub.restore()
+  }
+})
+
+test('POST /restore：撤销刚移除的行；没有墓碑 404、裸代码 400，且零出网', async () => {
+  const stub = stubFuyao()
+  const { service, fake, handler } = harness()
+  try {
+    await service.list()
+    await service.pin({ thscode: 'INX.US' })
+    const removed = await call(handler, { method: 'POST', url: '/capital-watchlist/remove', body: { thscode: 'INX.US' } })
+    assert.equal(removed.json().removed, true)
+    const restored = await call(handler, { method: 'POST', url: '/capital-watchlist/restore', body: { thscode: 'INX.US' } })
+    assert.equal(restored.statusCode, 200)
+    assert.equal(restored.json().item.thscode, 'INX.US')
+    assert.equal(typeof restored.json().item.pinned_at, 'number', '撤销恢复原记录而不是新建一条')
+    assert.equal(restored.json().items[0].thscode, 'INX.US')
+    const again = await call(handler, { method: 'POST', url: '/capital-watchlist/restore', body: { thscode: 'INX.US' } })
+    assert.equal(again.statusCode, 404)
+    assert.equal(again.json().code, 'not_found')
+    const bare = await call(handler, { method: 'POST', url: '/capital-watchlist/restore', body: { thscode: 'INX' } })
+    assert.equal(bare.statusCode, 400)
+    assert.equal(stub.calls.length, 0, '撤销移除是纯本地动作')
   } finally {
     stub.restore()
   }
@@ -276,6 +306,7 @@ test('域打不开时所有路径改口 store_unavailable，不返回空清单�
       { method: 'GET', url: '/capital-watchlist/search?q=%E5%AE%81%E5%BE%B7%E6%97%B6%E4%BB%A3' },
       { method: 'POST', url: '/capital-watchlist/add', body: { thscode: '300750.SZ' } },
       { method: 'POST', url: '/capital-watchlist/pin', body: { thscode: '000300.SH' } },
+      { method: 'POST', url: '/capital-watchlist/restore', body: { thscode: '000300.SH' } },
       { method: 'POST', url: '/capital-watchlist/holding', body: { thscode: '000300.SH', weight_pct: 10 } },
       { method: 'POST', url: '/capital-watchlist/holding', body: { thscode: '000300.SH', clear: true } },
       { method: 'POST', url: '/capital-watchlist/refresh', body: {} },

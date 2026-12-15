@@ -75,6 +75,8 @@ const MAX_QUERY_LENGTH = 64
 /** Same entry id as the `capital-config` card (settings namespace = entry id). */
 const CAPITAL_CONFIG_ENTRY_ID = 'capital-config'
 const DEFAULT_CREDENTIAL_REF = 'FUYAO_API_KEY'
+/** In-process undo window for the last removed rows; persistence only changes on undo. */
+const REMOVED_TOMBSTONE_MAX = 20
 
 const ENDPOINTS = {
   search: '/api/meta/tickers/search',
@@ -398,6 +400,8 @@ export function createWatchlistService(options = {}) {
   const trendInflight = new Map()
   const klineCache = new Map()
   const klineInflight = new Map()
+  /** Removed rows kept in memory for one-click undo; never written as tombstones to storage. */
+  const removedTombstones = new Map()
 
   /**
    * Never memoize a failed open: `storageDomain` may not be provided yet during
@@ -593,6 +597,7 @@ export function createWatchlistService(options = {}) {
   async function write(candidate, items) {
     const existing = items.get(candidate.thscode)
     if (existing !== undefined) return { ok: true, item: existing, idempotent: true }
+    removedTombstones.delete(candidate.thscode)
     const item = {
       thscode: candidate.thscode,
       ticker: candidate.ticker,
@@ -612,23 +617,60 @@ export function createWatchlistService(options = {}) {
     const items = await table()
     const thscode = normalizeThscode(input?.thscode)
     if (thscode === undefined) return { ok: false, code: 'invalid_query', message: '代码格式不符' }
-    return serialize(async () => ({ ok: true, removed: await items.delete(thscode) }))
+    return serialize(async () => {
+      // Read inside the lock so the undo snapshot is the row that was actually removed.
+      const existing = items.get(thscode)
+      if (existing === undefined) return { ok: true, removed: false }
+      const removed = await items.delete(thscode)
+      if (removed) {
+        removedTombstones.delete(thscode)
+        removedTombstones.set(thscode, existing)
+        if (removedTombstones.size > REMOVED_TOMBSTONE_MAX) removedTombstones.delete(removedTombstones.keys().next().value)
+      }
+      return { ok: true, removed }
+    })
+  }
+
+  /** Undo the latest remove for one symbol: put the saved row back without outbound calls. */
+  async function restore(input) {
+    await ensureSeeded()
+    const items = await table()
+    const thscode = normalizeThscode(input?.thscode)
+    if (thscode === undefined) return { ok: false, code: 'invalid_query', message: '代码格式不符' }
+    return serialize(async () => {
+      const saved = removedTombstones.get(thscode)
+      if (saved === undefined) return { ok: false, code: 'not_found', message: '没有可撤销的移除' }
+      if (items.get(thscode) !== undefined) {
+        removedTombstones.delete(thscode)
+        return { ok: false, code: 'not_found', message: '该标的已在自选清单里' }
+      }
+      await items.put(thscode, saved)
+      removedTombstones.delete(thscode)
+      return { ok: true, item: items.get(thscode), items: rowsOf(items) }
+    })
   }
 
   /**
-   * Pin = timestamp; ordering belongs to `rowsOf` (no key moves, no table rewrite).
+   * Pin / unpin = timestamp; ordering belongs to `rowsOf` (no key moves, no table rewrite).
    */
   async function pin(input) {
     await ensureSeeded()
     const items = await table()
     const thscode = normalizeThscode(input?.thscode)
     if (thscode === undefined) return { ok: false, code: 'invalid_query', message: '代码格式不符' }
+    const nextPinned = input?.pinned !== false
     // Read-modify-write inside the lock, or a concurrent delete gets resurrected.
     return serialize(async () => {
       const existing = items.get(thscode)
       if (existing === undefined) return { ok: false, code: 'not_found', message: '该标的不在自选清单里' }
-      await items.put(thscode, { ...existing, pinned_at: now() })
-      return { ok: true, items: rowsOf(items) }
+      if (nextPinned) {
+        await items.put(thscode, { ...existing, pinned_at: now() })
+      } else {
+        const next = { ...existing }
+        delete next.pinned_at
+        await items.put(thscode, next)
+      }
+      return { ok: true, pinned: nextPinned, items: rowsOf(items) }
     })
   }
 
@@ -957,6 +999,7 @@ export function createWatchlistService(options = {}) {
     search,
     add,
     remove,
+    restore,
     pin,
     markHolding,
     clearHolding,
@@ -1016,10 +1059,18 @@ function worstProblem(problems) {
 
 /** Error code → user copy; `scope` only decides whether to name the failing branch. */
 function messageFor(code, scope) {
-  if (code === 'credential_missing') return '未配置 Fuyao 密钥：在「插件」页的 自动模式卡片里填 API Key（只影响 A 股那一路，港美股照常用）'
+  if (code === 'credential_missing') return '未配置 Fuyao 密钥：在「插件」页的「数据源」卡片里填 API Key（只影响 A 股那一路，港美股照常用）'
   if (code === 'rate_limited') return '行情服务限流，请稍后再试'
   if (code === 'invalid_query') return '输入不被接受'
-  if (code === 'tencent_unavailable') return scope === 'a-share' ? '行情服务暂时不可用，请稍后再试' : '港美股行情暂时取不到，请稍后再试'
+  if (code === 'tencent_unavailable') {
+    if (scope === 'a-share') return '行情服务暂时不可用，请稍后再试'
+    if (scope === 'hk') return '港股行情暂时取不到，请稍后再试'
+    if (scope === 'us') return '美股行情暂时取不到，请稍后再试'
+    return '港美股行情暂时取不到，请稍后再试'
+  }
+  if (code === 'fuyao_unavailable' && scope === 'a-share') return 'A 股行情暂时取不到，请稍后再试'
+  if (code === 'fuyao_unavailable' && scope === 'hk') return '港股行情暂时取不到，请稍后再试'
+  if (code === 'fuyao_unavailable' && scope === 'us') return '美股行情暂时取不到，请稍后再试'
   return '行情服务暂时不可用，请稍后再试'
 }
 
@@ -1129,6 +1180,7 @@ export function createRouteHandler(service, options = {}) {
     try {
       if (method === 'POST' && pathname === '/add') return sendBusiness(res, await service.add(input))
       if (method === 'POST' && pathname === '/remove') return sendBusiness(res, await service.remove(input))
+      if (method === 'POST' && pathname === '/restore') return sendBusiness(res, await service.restore(input))
       if (method === 'POST' && pathname === '/pin') return sendBusiness(res, await service.pin(input))
       if (method === 'POST' && pathname === '/holding') {
         // One route for mark and clear: the panel has one concept, split only by `clear`.
