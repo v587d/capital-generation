@@ -1,0 +1,20 @@
+{
+  "status": "partial",
+  "metrics": {
+    "price": 100,
+    "eps_current": 2,
+    "eps_next": null,
+    "pe_ttm": null,
+    "pb": null,
+    "target_pe": 30,
+    "pe_forward": 50,
+    "eps_growth_pct": null,
+    "peg": null,
+    "digest_years": null,
+    "analyst_count": null,
+    "eps_current_positive": true
+  },
+  "data_gaps": [
+    "field_missing: eps_next 缺失：EPS 增速、PEG 无法计算；PE 消化年数仅在 PE 已不高于 target_pe 时为 0，否则写 null（不猜预测）"
+  ]
+}

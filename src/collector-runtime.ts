@@ -126,7 +126,7 @@ function registerSources(ctx: Context, hub: CollectorRuntime['hub'], config: Col
   ctx.effect(() => {
     const sources = createOfficialSources()
     const disposers = sources.map((dataSource) => hub.registerSource(dataSource))
-    ctx.logger.info(`capital-generation: 已注册 ${disposers.length} 个交易所/货币网官方数据源（official_*：ETF 份额 + 回购定盘）`)
+    ctx.logger.info(`capital-generation: 已注册 ${disposers.length} 个交易所/货币网/统计局官方数据源（official_*：ETF 份额 + 回购定盘 + 人民币中间价 + 统计局宏观）`)
     return () => { for (const dispose of disposers) dispose() }
   }, 'capital-generation.official-sources()')
 

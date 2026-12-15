@@ -64,7 +64,8 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 - **按输入形状挑模块**：三表 → `financial_quality` / `statement_integrity`；两期利润表 →
   `earnings_bridge`；日线价格 → `returns_risk` / `kline_quality` / `technical_indicators` /
   `simple_backtest`；公告/事件证据 + 标的价格 + 基准 → `event_study`；peers 横截面 → `comps_valuation`；
-  多持仓+窗口 → `portfolio_stress`；参数型（不读 Dataset）→ `scenario_sensitivity` / `valuation_sensitivity`；
+  多持仓+窗口 → `portfolio_stress`；参数型（不读 Dataset）→ `scenario_sensitivity` / `valuation_sensitivity` /
+  `full_valuation`（现价 + 当年/下一年一致预期 EPS → 前向 PE/PEG/PE 消化年数；亏损或不增长写 null）；
   `hello` 只做环境自检。
   先 `describe_analysis_module` 看 `input_schema`，不要凭记忆填参数。
 - `params` 不合契约会在启动 Python **之前**被拒（`analysis_input_invalid`）：按 `describe_analysis_module`

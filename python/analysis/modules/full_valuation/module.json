@@ -1,0 +1,67 @@
+{
+  "id": "full_valuation",
+  "version": "1.0.0",
+  "entrypoint": "module.py",
+  "runtime": "python",
+  "description": "单票前向估值速算：按现价与当年/下一年一致预期 EPS 算前向 PE、EPS 增速、PEG 与 PE 消化到目标 PE 的年数（默认 30x）；亏损或预测缺失/不增长时对应字段写 null，不评级、不给目标价",
+  "roles": ["senior_analyst"],
+  "capabilities": [],
+  "required_fields": [],
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "ticker": { "type": "string", "maxLength": 64, "description": "标的代码，仅写入结果作标识，不参与计算" },
+      "name": { "type": "string", "maxLength": 64, "description": "标的名称，仅写入结果作标识" },
+      "price": { "type": "number", "minimum": 0, "description": "现价（原币/股）；必须 > 0" },
+      "eps_current": { "type": "number", "description": "当年一致预期 EPS 均值（原币/股）；缺失就省略，非正表示亏损" },
+      "eps_next": { "type": "number", "description": "下一年一致预期 EPS 均值（原币/股）；缺失就省略，不猜" },
+      "pe_ttm": { "type": "number", "description": "可选的 TTM 市盈率，仅写入结果，不参与前向计算" },
+      "pb": { "type": "number", "description": "可选的市净率，仅写入结果" },
+      "target_pe": { "type": "number", "minimum": 0, "description": "PE 消化目标锚（默认 30x，即 A 股成长股合理估值重力线）；必须 > 0" },
+      "analyst_count": { "type": "integer", "minimum": 0, "description": "预测机构数（原样写入，用于披露样本厚度）" }
+    },
+    "required": ["price"],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "status": { "type": "string", "enum": ["completed", "partial", "blocked", "failed"] },
+      "summary": { "type": "string" },
+      "metrics": { "type": "object" },
+      "claims": { "type": "array" },
+      "assumptions": { "type": "array" },
+      "methodology_log": { "type": "array" },
+      "sensitivity": { "type": "object" },
+      "limitations": { "type": "array" },
+      "data_gaps": { "type": "array" },
+      "outputs": { "type": "array" }
+    },
+    "required": [
+      "status", "summary", "metrics", "claims", "assumptions", "methodology_log",
+      "sensitivity", "limitations", "data_gaps", "outputs"
+    ],
+    "additionalProperties": false
+  },
+  "assumptions": [
+    "全部输入由调用方显式给出：现价与一致预期 EPS 来自哪份 Dataset / 工具由调用方负责，模块不取数、不估计 EPS、不猜缺失预测",
+    "前向 PE = price / eps_current（用当年一致预期 EPS，不用 EPS_next）；eps_current 缺失或 <= 0 时前向 PE、EPS 增速、PEG、消化年数全部为 null，亏损扩大不会被算成正增长",
+    "EPS 增速 = eps_next / eps_current − 1（小数）；只在 eps_current > 0 且 eps_next 存在时计算，否则为 null",
+    "PEG = 前向 PE / (EPS 增速 × 100)；增速缺失或 <= 0 时无经济含义，写 null 而不是 inf 或负数",
+    "PE 消化年数：前向 PE <= target_pe 时为 0；前向 PE > target_pe 且增速 > 0 时为 ln(PE / target_pe) / ln(1 + 增速)；前向 PE > target_pe 但增速缺失或 <= 0、或当年 EPS 缺失/非正时为 null（没有有限解，不是 0 年）",
+    "target_pe 默认 30x 只是统一估值锚，不是行业结论；输出是给定输入的算术结果，不是目标价、评级或买卖建议"
+  ],
+  "applicability": [
+    "盈利为正且有当年/下一年机构一致预期 EPS 的 A 股单票速算；没有预测或亏损时仍可运行，但相关字段会写明 null 与缺口",
+    "需要现价、当年一致预期 EPS 均值、下一年一致预期 EPS 均值（缺下一年仍可算前向 PE，但 PEG 与消化年数为 null）",
+    "同一组的 EPS 与价格必须同币种、同每股口径（未复权/前复权价格须与 EPS 对应）；跨币种、跨期混用不在检查范围",
+    "不适用于没有一致预期的公司、金融/周期企业的规范化估值、多阶段 DCF、目标价推导或把 PEG 当唯一买卖依据"
+  ],
+  "limits": {
+    "timeout_ms": 30000,
+    "max_input_rows": 200000,
+    "max_output_bytes": 1048576,
+    "max_log_bytes": 65536
+  },
+  "provenance": { "source_type": "original", "license": "MIT" }
+}

@@ -1,0 +1,8 @@
+{
+  "ticker": "000001.SZ",
+  "price": 20,
+  "eps_current": -0.5,
+  "eps_next": -0.2,
+  "target_pe": 30,
+  "analyst_count": 3
+}

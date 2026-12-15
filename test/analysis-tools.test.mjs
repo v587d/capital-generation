@@ -268,7 +268,7 @@ test('全链路：建快照 → 跑模块 → 提交产物，artifact 与 run �
   assert.deepEqual(listed.modules.map((item) => item.id), ['hello', 'financial_quality', 'returns_risk', 'scenario_sensitivity',
     'statement_integrity', 'kline_quality', 'valuation_sensitivity',
     'comps_valuation', 'earnings_bridge',
-    'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study'])
+    'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study', 'full_valuation'])
   const described = await execute('describe_analysis_module', { module_id: 'financial_quality' })
   assert.equal(described.version, '1.0.0')
   assert.ok(described.input_schema.properties.period, 'describe 必须给出真实输入契约')

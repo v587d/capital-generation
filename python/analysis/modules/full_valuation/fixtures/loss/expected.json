@@ -1,0 +1,20 @@
+{
+  "status": "partial",
+  "metrics": {
+    "price": 20,
+    "eps_current": -0.5,
+    "eps_next": -0.2,
+    "pe_ttm": null,
+    "pb": null,
+    "target_pe": 30,
+    "pe_forward": null,
+    "eps_growth_pct": null,
+    "peg": null,
+    "digest_years": null,
+    "analyst_count": 3,
+    "eps_current_positive": false
+  },
+  "data_gaps": [
+    "field_missing: eps_current 非正（-0.5）：亏损公司前向 PE、EPS 增速、PEG 与消化年数无经济含义，全部写 null"
+  ]
+}

@@ -104,7 +104,7 @@ const scaleParams = { fund_code: '159919', start_date: '2026-11-20', end_date: '
 // ---- schema descriptors ----
 
 test('官方源 schema：capability 全注册，data_key / source_label / rowShape / 缓存齐备', () => {
-  assert.deepEqual(sources.map((entry) => entry.schema.capability).sort(), ['chinamoney_repo_fixing', 'sse_etf_shares', 'szse_etf_shares', 'szse_fund_scale_history'])
+  assert.deepEqual(sources.map((entry) => entry.schema.capability).sort(), ['chinamoney_repo_fixing', 'cny_central_parity', 'nbs_macro', 'sse_etf_shares', 'szse_etf_shares', 'szse_fund_scale_history'])
   for (const entry of sources) {
     const { schema } = entry
     assert.match(schema.name, /^get_[a-z0-9_]+$/)
@@ -117,8 +117,13 @@ test('官方源 schema：capability 全注册，data_key / source_label / rowSha
     assert.ok(schema.summary.length > 0 && schema.summary.length <= 50, `summary 超 50 字：${schema.summary.length}`)
     assert.ok(schema.description.includes('⛔'), 'description 要写清约束与坑')
     assert.equal(schema.input_schema.type, 'object')
-    // The only official capability with required params: the per-fund history needs the code and window.
-    const expectedRequired = schema.capability === 'szse_fund_scale_history' ? ['fund_code', 'start_date', 'end_date'] : []
+    const expectedRequired = schema.capability === 'szse_fund_scale_history'
+      ? ['fund_code', 'start_date', 'end_date']
+      : schema.capability === 'nbs_macro'
+        ? ['indicator', 'start_month']
+        : schema.capability === 'cny_central_parity'
+          ? ['start_date']
+          : []
     assert.deepEqual([...schema.input_schema.required].sort(), [...expectedRequired].sort(), `${schema.capability} 的必填参数与契约不符`)
     for (const name of schema.input_schema.required) assert.ok(Object.hasOwn(schema.input_schema.properties, name), `${schema.capability} 的必填参数 ${name} 未声明`)
     assert.equal(schema.input_schema.additionalProperties, false)

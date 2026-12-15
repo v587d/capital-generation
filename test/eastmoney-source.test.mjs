@@ -37,7 +37,7 @@ const MACRO_CAPABILITIES = [
   'eastmoney_cpi', 'eastmoney_ppi', 'eastmoney_gdp', 'eastmoney_pmi', 'eastmoney_money_supply',
   'eastmoney_rmb_loan', 'eastmoney_customs_trade', 'eastmoney_retail_sales', 'eastmoney_deposit_reserve',
 ]
-const EVENT_CAPABILITIES = ['eastmoney_institution_research', 'eastmoney_holder_change', 'eastmoney_buyback', 'eastmoney_pledge', 'eastmoney_new_stock']
+const EVENT_CAPABILITIES = ['eastmoney_institution_research', 'eastmoney_holder_change', 'eastmoney_buyback', 'eastmoney_pledge', 'eastmoney_new_stock', 'eastmoney_suspension_list']
 // Datacenter `item` shape but a single snapshot: snake_case + item row key, yet paginated=false.
 const SNAPSHOT_CAPABILITIES = ['eastmoney_security_profile', 'eastmoney_st_stock_list', 'eastmoney_limit_up_pool', 'eastmoney_limit_break_pool', 'eastmoney_limit_down_pool', 'eastmoney_yesterday_limit_up_pool', 'eastmoney_stock_hot_concepts']
 const SNAKE_CASE_CAPABILITIES = [...MACRO_CAPABILITIES, 'eastmoney_mutual_flow', 'eastmoney_mutual_quota', 'eastmoney_main_capital_snapshot', 'eastmoney_dividend_plan', 'eastmoney_holder_number_snapshot', 'eastmoney_margin_trading', 'eastmoney_margin_total', 'eastmoney_convertible_bond_list', ...EVENT_CAPABILITIES, 'eastmoney_price_anomaly_list', 'eastmoney_price_anomaly_count']
@@ -45,7 +45,7 @@ const ARRAY_CAPABILITIES = ['eastmoney_global_quote', 'eastmoney_global_kline']
 // Offshore F10 long tables: `{ item }` envelope, no upstream pagination surface (periods, not pages).
 const OFFSHORE_CAPABILITIES = ['eastmoney_offshore_statements', 'eastmoney_offshore_indicators']
 
-test('Eastmoney source：注册四十个 capability 与内部身份', () => {
+test('Eastmoney source：注册四十一个 capability 与内部身份', () => {
   const sources = createEastmoneySources()
   assert.deepEqual(sources.map((source) => source.schema.capability), [
     'eastmoney_top_buy_sell_market', 'eastmoney_top_buy_sell_ticker', 'eastmoney_lockup_expiry',
@@ -58,7 +58,7 @@ test('Eastmoney source：注册四十个 capability 与内部身份', () => {
     'eastmoney_yesterday_limit_up_pool', 'eastmoney_price_anomaly_list', 'eastmoney_price_anomaly_count',
     'eastmoney_stock_hot_concepts', ...OFFSHORE_CAPABILITIES,
   ])
-  assert.equal(new Set(sources.map((source) => source.schema.data_key)).size, 40)
+  assert.equal(new Set(sources.map((source) => source.schema.data_key)).size, 41)
   for (const source of sources) {
     assert.equal(source.schema.source_label, 'eastmoney')
     assert.match(source.schema.data_key, /^eastmoney\.http\./)
@@ -83,7 +83,7 @@ test('Eastmoney 宏观表：行键名一律 ASCII snake_case（§10.6 不许透�
   }
   for (const capability of SNAKE_CASE_CAPABILITIES) {
     const source = sourceMap()[capability]
-    assert.equal(source.schema.paginated, capability === 'eastmoney_mutual_quota' ? false : true, '额度表是当日四条快照，不分页')
+    assert.equal(source.schema.paginated, ['eastmoney_mutual_quota', 'eastmoney_suspension_list'].includes(capability) ? false : true, '额度表与停复牌名单不暴露分页参数（停复牌内部翻满），其余走分页')
     assert.deepEqual(source.schema.rowShape, { rowKey: 'item' })
   }
   for (const capability of SNAPSHOT_CAPABILITIES) {

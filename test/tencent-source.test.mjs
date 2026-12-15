@@ -493,21 +493,73 @@ test('tencent_kline rotates empty host and parses raw daily rows', async () => {
   const sources = sourceMap()
   const originalFetch = globalThis.fetch
   let calls = 0
+  const urls = []
   globalThis.fetch = async (url) => {
     calls += 1
+    urls.push(new URL(String(url)))
     if (calls === 1) return response(JSON.stringify({ code: 0, data: {} }))
     return response(JSON.stringify({
       code: 0,
-      data: { sh600519: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', '123'], ['2026-09-23', '10.5', '10.6', '10.9', '10.2', '456']] } },
+      data: { sh600519: { day: [
+        ['2026-09-22', '10', '10.5', '10.8', '9.9', '123', '', '0.61', '22509.2649'],
+        ['2026-09-23', '10.5', '10.6', '10.9', '10.2', '456', '', '0.72', '23456.78'],
+      ] } },
     }))
   }
   try {
     const result = await execute(sources.tencent_kline, { code: '600519.SH', period: 'day', adjust: 'none', count: 2 })
     assert.equal(calls, 2)
+    assert.match(urls[1].pathname, /\/appstock\/app\/newfqkline\/get$/, '必须走新接口：旧 fqkline 的后复权最新一根会错')
     assert.deepEqual(result.data.map((row) => row.date), ['2026-09-22', '2026-09-23'])
     assert.equal(result.data[0].volume, 123)
     assert.equal(result.data[0].adjust, 'none')
+    assert.equal(result.data[0].amount, 225092649.0, '上游万元 ×10000 换成元')
+    assert.equal(result.data[0].turnover_rate_pct, 0.61)
+    assert.equal(result.data[1].amount, 234567800)
     assert.equal(sources.tencent_kline.validateOutput(result.data), true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('tencent_kline 新接口只认截止日：早于 start 的行本地裁掉，晚于 end 或复权缺失却给原始价响亮失败', async () => {
+  const sources = sourceMap()
+  const originalFetch = globalThis.fetch
+  let url
+  const daily = (payload) => async (requested) => { url = new URL(String(requested)); return response(JSON.stringify(payload)) }
+  try {
+    globalThis.fetch = daily({ code: 0, data: { sh600519: { qfqday: [
+      ['2026-09-20', '9', '9.5', '9.8', '8.9', '100', '', '0.50', '10000'],
+      ['2026-09-22', '10', '10.5', '10.8', '9.9', '123', '', '0.61', '22509.2649'],
+    ] } } })
+    const result = await execute(sources.tencent_kline, { code: '600519.SH', period: 'day', adjust: 'qfq', start: '2026-09-21', end: '2026-09-23' })
+    assert.match(url.searchParams.get('param') ?? '', /^sh600519,day,2026-09-21,2026-09-23,640,qfq$/)
+    assert.deepEqual(result.data.map((row) => row.date), ['2026-09-22'])
+    assert.equal(result.data[0].amount, 225092649)
+
+    globalThis.fetch = daily({ code: 0, data: { sh600519: { qfqday: [['2026-09-24', '10', '10.5', '10.8', '9.9', '123', '', '0.61', '22509']] } } })
+    await assert.rejects(
+      () => execute(sources.tencent_kline, { code: '600519.SH', period: 'day', adjust: 'qfq', start: '2026-09-21', end: '2026-09-23' }),
+      /out-of-range date 2026-09-24/,
+    )
+
+    globalThis.fetch = daily({ code: 0, data: { sh600519: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', '123', { fh: '10派1' }, '0.61', '22509']] } } })
+    await assert.rejects(
+      () => execute(sources.tencent_kline, { code: '600519.SH', period: 'day', adjust: 'qfq', start: '2026-09-21', end: '2026-09-23' }),
+      /has a corporate action record but no qfqday series/,
+    )
+
+    // 从未除权的标的只返回 raw key：复权价与原始价相同，可以接受。
+    globalThis.fetch = daily({ code: 0, data: { sh600519: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', '123', '', '0.61', '22509']] } } })
+    const unadjustedEver = await execute(sources.tencent_kline, { code: '600519.SH', period: 'day', adjust: 'qfq', start: '2026-09-21', end: '2026-09-23' })
+    assert.equal(unadjustedEver.data[0].close, 10.5)
+
+    // 上市前周月线占位对象按 0 行处理，随后给出「区间内 0 根」而不是格式错误。
+    globalThis.fetch = daily({ code: 0, data: { sh600519: { hfqweek: { '-1': { 9: '1' } } } } })
+    await assert.rejects(
+      () => execute(sources.tencent_kline, { code: '600519.SH', period: 'week', adjust: 'hfq', start: '1990-01-01', end: '1990-12-31' }),
+      /returned no rows/,
+    )
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -518,7 +570,7 @@ test('tencent_kline 成交量单位：科创板（688/689）是股，其余是�
   const originalFetch = globalThis.fetch
   const daily = (symbol, volume) => response(JSON.stringify({
     code: 0,
-    data: { [symbol]: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', String(volume)]] } },
+    data: { [symbol]: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', String(volume), '', '0.00', '100']] } },
   }))
   const minute = (symbol, volume) => response(JSON.stringify({
     code: 0,
@@ -571,7 +623,7 @@ test('tencent_kline 取消原样抛出：不拉黑任何入口、不降级成 te
   let calls = 0
   globalThis.fetch = async () => {
     calls += 1
-    return response(JSON.stringify({ code: 0, data: { sh600519: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', '123']] } } }))
+    return response(JSON.stringify({ code: 0, data: { sh600519: { day: [['2026-09-22', '10', '10.5', '10.8', '9.9', '123', '', '0.00', '100']] } } }))
   }
   try {
     const result = await execute(sources.tencent_kline, { code: '600519.SH', period: 'day', adjust: 'none', count: 1 })

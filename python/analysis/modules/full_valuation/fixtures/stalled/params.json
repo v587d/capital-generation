@@ -1,0 +1,6 @@
+{
+  "price": 100,
+  "eps_current": 2,
+  "eps_next": 2,
+  "target_pe": 30
+}

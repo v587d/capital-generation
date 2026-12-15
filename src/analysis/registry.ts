@@ -42,6 +42,7 @@ const REGISTERED_MODULE_IDS = [
   'statement_integrity', 'kline_quality', 'valuation_sensitivity',
   'comps_valuation', 'earnings_bridge',
   'technical_indicators', 'simple_backtest', 'portfolio_stress', 'event_study',
+  'full_valuation',
 ] as const
 
 const manifestCache = new Map<string, AnalysisModuleEntry>()

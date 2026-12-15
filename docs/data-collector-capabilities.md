@@ -2,7 +2,7 @@
 
 > 本表由 `npm run docs:capabilities` 从各 source 定义生成（Fuyao、Tencent、Eastmoney、Sina、交易所/货币网官方、中证指数、私有 Python 通道、Wind、FTShare），并由 `test/data-collector-capabilities.test.mjs` 断言与实现同步：新增端点若忘了重新生成，测试会失败。
 
-当前共 **174 个 capability**：同花顺 Fuyao 64 个，腾讯公开 HTTP 10 个，东方财富 HTTP 40 个，新浪公开 HTTP 4 个，交易所与货币网官方 4 个，美国官方与监管数据 9 个，中证指数 1 个，同花顺网页直连 2 个，私有 Python 通道 3 个，Wind 金融数据服务 3 个，FTShare（非凸科技） 34 个。参数后带 **\*** 表示必填。
+当前共 **177 个 capability**：同花顺 Fuyao 64 个，腾讯公开 HTTP 10 个，东方财富 HTTP 41 个，新浪公开 HTTP 4 个，交易所与货币网官方 6 个，美国官方与监管数据 9 个，中证指数 1 个，同花顺网页直连 2 个，私有 Python 通道 3 个，Wind 金融数据服务 3 个，FTShare（非凸科技） 34 个。参数后带 **\*** 表示必填。
 
 **复核方式**：Fuyao 能力可用 `npm run smoke:fuyao` 真实复核；Tencent 能力使用最小 smoke fixture 或按需真实请求复核；Eastmoney 能力使用固定 fixture，并按需执行公开网页 JSON smoke；新浪 / 交易所与货币网官方 / 中证指数走 `npm run contract:probe` 的日档巡检（零 key）；私有 Python 通道那三条需要本机私有运行时，巡检标记为 excluded、按需手跑；Wind 能力用 `npm run smoke:wind` 真实复核（需要 `WIND_API_KEY`，**按次消耗上游积分**）；FTShare 那几条同样走 `npm run contract:probe`（需要 `FTSHARE_API_KEY`；**免费档限流 10 QPS / burst 20**，取数一律经本模块的进程级节流链）。
 
@@ -238,6 +238,7 @@ data_collector 是唯一持有结构化行情/财务数据入口的子 Agent，�
 | `eastmoney_buyback` | `events` | `/eastmoney/buyback` | `ticker` `start_date` `end_date` `progress` `page` `size` | 是 | 东财回购方案与实施进度（方案一行） |
 | `eastmoney_pledge` | `events` | `/eastmoney/pledge` | `ticker` `start_date` `end_date` `page` `size` | 是 | 东财股权质押周度统计（仅沪深） |
 | `eastmoney_new_stock` | `events` | `/eastmoney/new_stock` | `ticker` `start_date` `end_date` `page` `size` | 是 | 东财新股申购与发行日历（含未申购排期） |
+| `eastmoney_suspension_list` | `events` | `/eastmoney/suspension_list` | `date` | 否 | A 股停复牌名单（按日，含原因与预计复牌日） |
 | `eastmoney_limit_up_pool` | `flow` | `/eastmoney/limit_up_pool` | `trade_date`\* | 否 | 东财涨停池（push2ex 口径，含首末封与封板资金） |
 | `eastmoney_limit_break_pool` | `flow` | `/eastmoney/limit_break_pool` | `trade_date`\* | 否 | 东财炸板池（push2ex 口径，含涨停价与振幅） |
 | `eastmoney_limit_down_pool` | `flow` | `/eastmoney/limit_down_pool` | `trade_date`\* | 否 | 东财跌停池（push2ex 口径，含封单资金与连续跌停） |
@@ -255,7 +256,7 @@ data_collector 是唯一持有结构化行情/财务数据入口的子 Agent，�
 | `sina_etf_option_greeks` | `options` | `/sina/etf_option_greeks` | `codes`\* | 否 | 新浪 ETF 期权希腊字母与隐含波动率 |
 | `sina_a50_futures` | `futures` | `/sina/a50_futures` | 无参数 | 否 | 富时中国 A50 CFD 连续报价（新浪） |
 
-## 交易所与货币网官方（ETF 份额、回购定盘）
+## 交易所、货币网与统计局官方（ETF 份额、回购定盘、人民币中间价、国家统计局宏观）
 
 | capability | topic | 端点 | 主要参数 | 分页 | 用途 |
 |---|---|---|---|---|---|
@@ -263,6 +264,8 @@ data_collector 是唯一持有结构化行情/财务数据入口的子 Agent，�
 | `szse_etf_shares` | `flow` | `/official/szse_etf_shares` | `trade_date` | 否 | 深交所 ETF 份额（仅最新一天快照） |
 | `szse_fund_scale_history` | `flow` | `/official/szse_fund_scale_history` | `fund_code`\* `start_date`\* `end_date`\* | 否 | 深交所单只基金逐日份额历史（≤183 天/次） |
 | `chinamoney_repo_fixing` | `macro` | `/official/chinamoney_repo_fixing` | `start_date` `end_date` | 否 | 银行间回购定盘利率 FR/FDR 全历史 |
+| `nbs_macro` | `macro` | `/official/nbs_macro` | `indicator`\* `start_month`\* `end_month` | 否 | 国家统计局数据库（工业增加值/固定资产投资/失业率/房地产开发投资） |
+| `cny_central_parity` | `macro` | `/official/cny_central_parity` | `start_date`\* `end_date` `pairs` | 否 | 人民币汇率中间价（外汇交易中心官方，25 个货币对） |
 
 ## 美国官方与监管数据（Treasury 收益率、NY Fed 基准利率、FINRA 做空、SEC 披露）
 

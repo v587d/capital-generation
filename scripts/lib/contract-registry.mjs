@@ -303,6 +303,7 @@ const EM = [
   ds('eastmoney', 'eastmoney_buyback', 'daily', { page: 1, size: 3 }, { expect: { minRows: 1 }, note: '只给当前状态、没有历史轨迹；无区间时按 UPD 降序也有行' }),
   ds('eastmoney', 'eastmoney_pledge', 'weekly', {}, { expect: { minRows: 100 }, note: '中国结算按周发布；不传参数=最新统计日全市场，周档足够' }),
   ds('eastmoney', 'eastmoney_new_stock', 'daily', { page: 1, size: 3 }, { expect: { minRows: 1 } }),
+  ds('eastmoney', 'eastmoney_suspension_list', 'daily', {}, { note: '省略 date 取北京时间今天；某日没有停牌是合法空（EMPTY 不开单）' }),
   // 东财口径打板四池（push2ex，与 push2 不同域）+ 日内异动（dycalchis）+ 概念命中（emappdata）。
   // 固定偏移总有 1/7 的日子落到周末（Monday→Sunday），空池是合法结果、EMPTY 不开单；-1 语义最直白：昨日池。
   ds('eastmoney', 'eastmoney_limit_up_pool', 'daily', { trade_date: dayShift(-1) }, { note: '四池只有约 15 个交易日窗口；非交易日/超窗口是合法空池' }),
@@ -541,6 +542,11 @@ const OFFICIAL = [
   }),
   ds('official', 'szse_fund_scale_history', 'daily', { fund_code: '159919', start_date: dayShift(-30), end_date: dayShift(-1) }, { expect: { minRows: 1 } }),
   ds('official', 'chinamoney_repo_fixing', 'daily', {}, { expect: { minRows: 200 }, note: 'FR 748 行 ∪ FDR 249 行；周末不追加' }),
+  ds('official', 'nbs_macro', 'daily', { indicator: 'industrial', start_month: '2025-01', end_month: '2025-12' }, {
+    expect: { minRows: 1 }, budgetMs: 60_000,
+    note: '固定历史年份区间（不会随窗口老化变空）；一次调用先走目录再取数，约数秒',
+  }),
+  ds('official', 'cny_central_parity', 'daily', { start_date: dayShift(-30), end_date: dayShift(-1), pairs: ['USD/CNY'] }, { expect: { minRows: 1 } }),
 ]
 
 /** Direct THS web JSON: the only source of hot-list concept tags and the 板型/封板成功率 columns. */

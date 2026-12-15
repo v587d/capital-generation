@@ -106,7 +106,8 @@ const klineOutput = {
       close: { type: 'number' },
       volume: { type: 'number', description: '成交量；单位见 volume_unit（科创板是股，其余是手，不是同一量纲）' },
       volume_unit: { enum: ['lot', 'share'], description: '科创板（688/689）为 share，其余（含 ETF 588、指数）为 lot' },
-      turnover_rate_pct: { oneOf: [{ type: 'number' }, { type: 'null' }] },
+      amount: { oneOf: [{ type: 'number' }, { type: 'null' }], description: '日周月成交额（元；B 股为美元/港元）。上游以万元两位小数给出、本层 ×10000；分钟线没有该字段，不出现在行里' },
+      turnover_rate_pct: { oneOf: [{ type: 'number' }, { type: 'null' }], description: '日周月换手率（百分数原值，%）；分钟线来自第 8 个字段基点 ÷100' },
     },
     additionalProperties: true,
   },
@@ -291,7 +292,10 @@ function parseKlineRows(data: JsonRecord, symbol: string, canonical: string, per
   const node = data[symbol]
   if (!isRecord(node)) throw sourceError(`Tencent K-line ${symbol} response has no symbol node`, 'tencent_invalid_response')
   const key = adjust === 'none' ? period : `${adjust}${period}`
-  const items = node[key] ?? node[period]
+  // Pre-listing week/month ranges come back as a placeholder object instead of an array.
+  const placeholder = (value: unknown): boolean => isRecord(value) && isRecord(value['-1']) && value['-1']['9'] === '1'
+  const raw = node[key] ?? node[period]
+  const items = placeholder(raw) ? [] : raw
   if (!Array.isArray(items)) throw sourceError(`Tencent K-line ${symbol} response has no ${key}/${period} array`, 'tencent_invalid_response')
   if (key !== period && Array.isArray(node[key]) && node[key].length === 0 && Array.isArray(node[period]) && node[period].length > 0) {
     throw sourceError(`Tencent K-line ${symbol} returned empty ${key} beside non-empty raw ${period}`, 'tencent_invalid_response')
@@ -300,8 +304,19 @@ function parseKlineRows(data: JsonRecord, symbol: string, canonical: string, per
   const volume_unit = volumeUnitOf(canonical)
   for (const item of items) {
     if (!Array.isArray(item) || item.length < 6) throw sourceError(`Tencent K-line ${symbol} row shape changed`, 'tencent_invalid_response')
-    const date = String(item[0])
-    if (start !== undefined && end !== undefined && (date < start || date > end)) throw sourceError(`Tencent K-line ${symbol} returned out-of-range date ${date}`, 'tencent_invalid_response')
+    const rawDate = String(item[0])
+    const date = /^\d{8}$/u.test(rawDate) ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate
+    // The new endpoint only honours the end date and hands back up to n bars ending there; older bars
+    // are dropped locally. A bar newer than the requested end means another request's page.
+    if (start !== undefined && end !== undefined) {
+      if (date > end) throw sourceError(`Tencent K-line ${symbol} returned out-of-range date ${date}`, 'tencent_invalid_response')
+      if (date < start) continue
+    }
+    // A non-empty 7th column is an ex-dividend record. If the adjusted key is absent, those prices are raw.
+    if (key !== period && !(key in node) && item.length > 6 && item[6] !== '' && item[6] !== null && item[6] !== undefined) {
+      throw sourceError(`Tencent K-line ${symbol} ${date} has a corporate action record but no ${key} series; refusing to label raw prices as adjusted`, 'tencent_invalid_response')
+    }
+    const amountWan = item.length > 8 && item[8] !== '' && item[8] !== null && item[8] !== undefined ? requiredNumber(item[8], 'amount') : null
     rows.push({
       code: canonical,
       tencent_symbol: symbol,
@@ -313,6 +328,8 @@ function parseKlineRows(data: JsonRecord, symbol: string, canonical: string, per
       close: requiredNumber(item[2], 'close'),
       volume: requiredNumber(item[5], 'volume'),
       volume_unit,
+      amount: amountWan === null ? null : Math.round(amountWan * 10000 * 100) / 100,
+      turnover_rate_pct: item.length > 7 ? numberOrNull(item[7]) : null,
     })
   }
   return rows
@@ -372,7 +389,10 @@ async function executeKline(params: Params, signal: AbortSignal): Promise<{ data
   const all: JsonRecord[] = []
   const seen = new Set<string>()
   for (const [windowStart, windowEnd, windowCount] of windows) {
-    const result = await callKline('/appstock/app/fqkline/get', `${symbol},${period},${windowStart},${windowEnd},${windowCount},${adjust === 'none' ? '' : adjust}`, signal)
+    // Never the old fqkline/get: without start it splices cached history with today's realtime price
+    // and can return one extra bar (upstream v3.11.1: hfq latest close was halved), and its hosts
+    // intermittently answer HTTP 501.
+    const result = await callKline('/appstock/app/newfqkline/get', `${symbol},${period},${windowStart},${windowEnd},${windowCount},${adjust === 'none' ? '' : adjust}`, signal)
     for (const row of parseKlineRows(result.data, symbol, code.canonical, period, adjust, windowStart || undefined, windowEnd || undefined)) {
       const key = row.date as string
       if (seen.has(key)) throw sourceError(`Tencent K-line ${symbol} contains duplicate ${key}`, 'tencent_invalid_response')
@@ -1173,7 +1193,7 @@ export function createTencentSources(): DataSource[] {
       cacheMaxAgeMs: 60_000,
       name: 'get_tencent_kline',
       summary: '腾讯日周月复权和分钟 K 线',
-      description: '获取单只 SH/SZ 股票、指数或 ETF 的腾讯 K 线。period 为 day/week/month 或 m1/m5/m15/m30/m60；日周月可用 qfq/hfq/none，分钟线只能 none；start/end 仅日周月支持 YYYY-MM-DD，count 日周月最多 640、分钟最多 320。⛔ **成交量的单位分两套，行里用 `volume_unit` 显式标明**：科创板（688/689）是**股**（`share`），其余——沪深主板、创业板、B 股、ETF（含科创板 ETF 588xxx）、LOF、REITs、指数——是**手**（`lot`，1 手 = 100 股/份；本能力不覆盖可转债的 1 手 = 10 张）。日周月线、分钟线、复权与否都是同一规则；按「手」统一换算科创板会差 100 倍（上游 V3.10.1 用通达信盘后包逐股对账后确认，此前文档一律写「手」）。另：非科创板**最近一个交易日**的分钟量是整手、到下一个交易日才回填成精确股数（回填时点上游未测出），科创板分钟量当天就是精确股数——所以隔日的分钟合计与日线成交量会对不上一点点，那不是丢数据。⛔ **qfq/hfq 日线在盘后可能还没回填当日那根**（实测 2026-11-23 17:35：600519 的 qfqday 只到 11-20，同票 adjust=none 已有 11-23；688981 正常返回当日）——要当日收盘价请用 adjust:"none" 或 tencent_quote 快照，少一根是上游复权序列未回填，不是数据损坏。腾讯 K 线不提供成交额；分钟返回 turnover_rate_pct，腾讯原始字段为基点后除以 100。内部会按参考 skill 的三个腾讯入口轮换，但不把入口拆成 capability。BJ 代码明确拒绝。',
+      description: '获取单只 SH/SZ 股票、指数或 ETF 的腾讯 K 线。period 为 day/week/month 或 m1/m5/m15/m30/m60；日周月可用 qfq/hfq/none，分钟线只能 none；start/end 仅日周月支持 YYYY-MM-DD，count 日周月最多 640、分钟最多 320。⛔ **成交量的单位分两套，行里用 `volume_unit` 显式标明**：科创板（688/689）是**股**（`share`），其余——沪深主板、创业板、B 股、ETF（含科创板 ETF 588xxx）、LOF、REITs、指数——是**手**（`lot`，1 手 = 100 股/份；本能力不覆盖可转债的 1 手 = 10 张）。日周月线、分钟线、复权与否都是同一规则；按「手」统一换算科创板会差 100 倍（上游 V3.10.1 用通达信盘后包逐股对账后确认，此前文档一律写「手」）。另：非科创板**最近一个交易日**的分钟量是整手、到下一个交易日才回填成精确股数（回填时点上游未测出），科创板分钟量当天就是精确股数——所以隔日的分钟合计与日线成交量会对不上一点点，那不是丢数据。⛔ **qfq/hfq 日线在盘后可能还没回填当日那根**（实测 2026-11-23 17:35：600519 的 qfqday 只到 11-20，同票 adjust=none 已有 11-23；688981 正常返回当日）——要当日收盘价请用 adjust:"none" 或 tencent_quote 快照，少一根是上游复权序列未回填，不是数据损坏。日周月线走新接口 newfqkline/get（旧 fqkline/get 在「最近 N 根」时会把缓存历史和当日实时价拼接，后复权最新一根价格错误且旧域名偶发 501）；日周月行带 `amount`（成交额，元，上游万元 ×10000；B 股为美元/港元）与 `turnover_rate_pct`（换手率百分数原值），分钟线没有 amount 字段、turnover_rate_pct 来自腾讯原始字段基点后除以 100。日周月请求带 start/end 时新接口只认截止日，早于 start 的行由本层裁掉；区间全在上市前时周月线返回占位对象按 0 行处理，复权 key 为空而原始价有数据时报错。内部会按参考 skill 的三个腾讯入口轮换，但不把入口拆成 capability。BJ 代码明确拒绝。',
       inputSchema: { type: 'object', properties: { code: { type: 'string', description: '单只完整证券代码，如 600519.SH' }, period: { type: 'string', enum: ['day', 'week', 'month', 'm1', 'm5', 'm15', 'm30', 'm60'] }, adjust: { type: 'string', enum: ['qfq', 'hfq', 'none'] }, start: { type: 'string', description: '日/周/月起始日期 YYYY-MM-DD' }, end: { type: 'string', description: '日/周/月结束日期 YYYY-MM-DD' }, count: { type: 'integer', minimum: 1, maximum: 640 } }, required: ['code'], additionalProperties: false },
       outputSchema: klineOutput,
       paginated: false,

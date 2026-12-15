@@ -154,8 +154,11 @@ export const CATALOG_TAXONOMY: Record<string, CatalogTopic> = {
   'eastmoney_lockup_expiry': 'events',
   'eastmoney_new_stock': 'events',
   'eastmoney_pledge': 'events',
+  'eastmoney_suspension_list': 'events',
   // macro
   'chinamoney_repo_fixing': 'macro',
+  'cny_central_parity': 'macro',
+  'nbs_macro': 'macro',
   'pbc_social_financing': 'macro',
   'eastmoney_cpi': 'macro',
   'eastmoney_customs_trade': 'macro',

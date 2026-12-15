@@ -23,6 +23,23 @@ const DAILY_CACHE_MS = 3_600_000
 const MAX_FUND_SCALE_DAYS = 183
 
 const chinamoneyThrottle = createRequestThrottle(500)
+const nbsThrottle = createRequestThrottle(300)
+
+const NBS_BASE = 'https://data.stats.gov.cn/dg/website/publicrelease/web/external'
+const NBS_HEADERS = { 'User-Agent': 'Mozilla/5.0', Referer: 'https://data.stats.gov.cn/dg/website/page.html', 'Content-Type': 'application/json' }
+const NBS_PRESETS: Record<string, string[]> = {
+  industrial: ['工业', '规上工业增加值增长速度'],
+  fixed_investment: ['固定资产投资(不含农户)', '固定资产投资概况'],
+  unemployment: ['城镇调查失业率', '城镇调查失业率'],
+  real_estate: ['房地产', '房地产开发投资情况'],
+}
+const CHINAMONEY_API = 'https://www.chinamoney.com.cn/ags/ms/'
+const CNY_PAIRS = [
+  'USD/CNY', 'EUR/CNY', '100JPY/CNY', 'HKD/CNY', 'GBP/CNY', 'AUD/CNY', 'NZD/CNY', 'SGD/CNY', 'CHF/CNY', 'CAD/CNY',
+  'CNY/MOP', 'CNY/MYR', 'CNY/RUB', 'CNY/ZAR', 'CNY/KRW', 'CNY/AED', 'CNY/SAR', 'CNY/HUF', 'CNY/PLN', 'CNY/DKK',
+  'CNY/SEK', 'CNY/NOK', 'CNY/TRY', 'CNY/MXN', 'CNY/THB',
+]
+const CNY_DEFAULT_PAIRS = ['USD/CNY', 'EUR/CNY', '100JPY/CNY', 'HKD/CNY']
 
 function isRecord(value: unknown): value is JsonRecord {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -302,6 +319,379 @@ async function executeRepoFixing(params: Params, signal: AbortSignal): Promise<{
   return { data: rows, schema: repoFixingOutput }
 }
 
+async function requestJsonPayload(
+  throttle: Throttle,
+  url: string,
+  init: { method?: string; headers: Record<string, string>; body?: string },
+  signal: AbortSignal,
+  label: string,
+): Promise<unknown> {
+  signal.throwIfAborted()
+  const text = await throttle(async () => {
+    let response: Response
+    try {
+      response = await fetch(url, { ...init, signal })
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw error
+      throw sourceError(`${label} request failed: ${error instanceof Error ? error.message : String(error)}`, 'official_http_error')
+    }
+    const body = await response.text()
+    if (!response.ok) throw sourceError(`${label} returned HTTP ${response.status}`, 'official_http_error')
+    return body
+  })
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    throw sourceError(`${label} returned invalid JSON`, 'official_invalid_response')
+  }
+}
+
+function strictCount(value: unknown, label: string): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim())
+    if (Number.isSafeInteger(parsed)) return parsed
+  }
+  throw sourceError(`${label} is not a non-negative integer: ${JSON.stringify(value)}`, 'official_invalid_response')
+}
+
+function numericValue(value: unknown, label: string): number | null {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw sourceError(`${label} is not finite: ${JSON.stringify(value)}`, 'official_invalid_response')
+    return value
+  }
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (text.length === 0) return null
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+    throw sourceError(`${label} is not numeric: ${JSON.stringify(value)}`, 'official_invalid_response')
+  }
+  const parsed = Number(text)
+  if (!Number.isFinite(parsed)) throw sourceError(`${label} is not finite: ${JSON.stringify(value)}`, 'official_invalid_response')
+  return parsed
+}
+
+function beijingDateParts(): { year: number; month: number; day: number } {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map((part) => [part.type, part.value]))
+  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) }
+}
+
+function beijingToday(): string {
+  const { year, month, day } = beijingDateParts()
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+function nbsName(value: unknown): string {
+  return String(value ?? '').replace(/\s+/gu, '').replace(/（/gu, '(').replace(/）/gu, ')')
+}
+
+function monthParam(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/u.test(value)) {
+    throw new Error(`parameter ${name} must be YYYY-MM`)
+  }
+  return value
+}
+
+function nbsPeriodCode(value: string): string {
+  return `${value.slice(0, 4)}${value.slice(5, 7)}MM`
+}
+
+const nbsMacroOutput = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      period: { type: 'string', description: '统计期 YYYY-MM（如 2026-11）' },
+      indicator: { type: 'string', description: '指标名（统计局原表口径）' },
+      value: { type: 'number', description: '指标值；口径随 indicator 与 unit 而变（指数/亿元/万人等），不跨指标相加' },
+      unit: nullableString('单位原文；上游「无」/空为 null'),
+      table: { type: 'string', description: '所属统计表名' },
+    },
+    required: ['period', 'indicator', 'value', 'unit', 'table'],
+    additionalProperties: false,
+  },
+}
+
+const nbsMacroInput = {
+  type: 'object',
+  properties: {
+    indicator: {
+      type: 'string',
+      enum: Object.keys(NBS_PRESETS),
+      description: 'industrial=规上工业增加值增速；fixed_investment=固定资产投资概况；unemployment=城镇调查失业率；real_estate=房地产开发投资情况',
+    },
+    start_month: { type: 'string', description: '起始统计期 YYYY-MM（含）' },
+    end_month: { type: 'string', description: '截止统计期 YYYY-MM（含）；省略取今年 12 月' },
+  },
+  required: ['indicator', 'start_month'],
+  additionalProperties: false,
+}
+
+function normalizeNbsMacro(input: unknown): Params {
+  if (!isRecord(input)) throw new Error('params must be an object')
+  const params = input
+  assertKnown(params, ['indicator', 'start_month', 'end_month'])
+  const indicator = String(params.indicator ?? '')
+  if (!(indicator in NBS_PRESETS)) throw new Error(`parameter indicator must be one of ${Object.keys(NBS_PRESETS).join(', ')}`)
+  const start = monthParam(params.start_month, 'start_month')
+  const end = params.end_month === undefined ? `${beijingDateParts().year}-12` : monthParam(params.end_month, 'end_month')
+  if (start > end) throw new Error('parameter start_month must not be later than end_month')
+  return { indicator, start_month: start, end_month: end }
+}
+
+async function nbsCall(path: string, query: Record<string, string> | undefined, body: unknown, signal: AbortSignal): Promise<unknown> {
+  const url = new URL(NBS_BASE + path)
+  for (const [key, value] of Object.entries(query ?? {})) url.searchParams.set(key, value)
+  const payload = await requestJsonPayload(nbsThrottle, url.toString(), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: NBS_HEADERS,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }, signal, 'NBS')
+  if (!isRecord(payload) || payload.success !== true || payload.data === null || payload.data === undefined) {
+    throw sourceError(`NBS returned an error: ${JSON.stringify(payload).slice(0, 200)}`, 'official_upstream_error')
+  }
+  return payload.data
+}
+
+async function nbsChildren(pid: string, signal: AbortSignal): Promise<JsonRecord[]> {
+  const data = await nbsCall('/new/queryIndexTreeAsync', { pid, code: '1' }, undefined, signal)
+  if (!Array.isArray(data) || !data.every(isRecord)) throw sourceError('NBS catalogue is not a row list', 'official_invalid_response')
+  return data
+}
+
+function nbsNodeId(node: JsonRecord): string {
+  if (typeof node._id !== 'string' || node._id.length === 0) throw sourceError('NBS catalogue node has no _id', 'official_invalid_response')
+  return node._id
+}
+
+async function nbsLocate(path: string[], signal: AbortSignal): Promise<{ rootId: string; nodes: JsonRecord[] }> {
+  const roots = await nbsChildren('', signal)
+  if (roots.length === 0) throw sourceError('NBS catalogue root is empty', 'official_invalid_response')
+  const rootId = nbsNodeId(roots[0])
+  let nodes = [roots[0]]
+  for (let depth = 0; depth < path.length; depth += 1) {
+    const children = await nbsChildren(nbsNodeId(nodes[0]), signal)
+    const want = nbsName(path[depth])
+    let matched = children.filter((child) => nbsName(child.name) === want)
+    if (matched.length === 0 && depth === path.length - 1) matched = children.filter((child) => nbsName(child.name).startsWith(want))
+    if (matched.length === 0) {
+      throw sourceError(`NBS catalogue has no「${path[depth]}」under this level (available: ${children.map((child) => nbsName(child.name)).join(' / ')})`, 'official_invalid_response')
+    }
+    nodes = matched
+  }
+  return { rootId, nodes }
+}
+
+async function executeNbsMacro(params: Params, signal: AbortSignal): Promise<{ data: unknown; schema: object }> {
+  const indicator = String(params.indicator)
+  const start = String(params.start_month)
+  const end = String(params.end_month)
+  const first = nbsPeriodCode(start)
+  const last = nbsPeriodCode(end)
+  const { rootId, nodes } = await nbsLocate(NBS_PRESETS[indicator], signal)
+  const rows: JsonRecord[] = []
+  for (const node of nodes) {
+    if (typeof node.isLeaf !== 'boolean') throw sourceError('NBS catalogue isLeaf is not a boolean', 'official_invalid_response')
+    if (!node.isLeaf) throw new Error(`NBS node「${nbsName(node.name)}」is a category, not a leaf`)
+    const cid = nbsNodeId(node)
+    const listing = await nbsCall('/new/queryIndicatorsByCid', { cid, dt: '', name: '' }, undefined, signal)
+    if (!isRecord(listing) || !Array.isArray(listing.list) || !listing.list.every(isRecord)) {
+      throw sourceError('NBS indicator listing shape changed', 'official_invalid_response')
+    }
+    const ids = listing.list.map((item) => item._id).filter((id): id is string => typeof id === 'string' && id.length > 0)
+    if (ids.length === 0) throw sourceError(`NBS「${nbsName(node.name)}」has no indicators`, 'official_invalid_response')
+    const periods = await nbsCall('/stream/esData', undefined, {
+      cid, indicatorIds: ids, daCatalogId: '', showType: '1', rootId,
+      das: [{ text: '全国', value: '000000000000' }], dts: [`${first}-${last}`],
+    }, signal)
+    if (!Array.isArray(periods) || !periods.every(isRecord)) throw sourceError('NBS esData result is not a row list', 'official_invalid_response')
+    for (const period of periods) {
+      const stamp = String(period.code ?? '')
+      if (!/^\d{4}(0[1-9]|1[0-2])MM$/u.test(stamp) || stamp < first || stamp > last) {
+        throw sourceError(`NBS returned period ${JSON.stringify(period.code)} outside ${first}..${last}`, 'official_invalid_response')
+      }
+      const label = `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}`
+      if (!Array.isArray(period.values)) throw sourceError(`NBS ${label} values is not an array`, 'official_invalid_response')
+      for (const cell of period.values) {
+        if (!isRecord(cell)) throw sourceError('NBS data cell is not an object', 'official_invalid_response')
+        const value = numericValue(cell.value, `NBS ${label} value`)
+        if (value === null) continue
+        const name = nbsName(cell.i_showname)
+        if (name.length === 0) throw sourceError(`NBS ${label} cell has no indicator name`, 'official_invalid_response')
+        const unitText = cell.du_name
+        rows.push({
+          period: label,
+          indicator: name,
+          value,
+          unit: unitText === '无' || unitText === '' || unitText === null || unitText === undefined ? null : String(unitText),
+          table: nbsName(node.name),
+        })
+      }
+    }
+  }
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = `${String(row.period)}|${String(row.indicator)}|${String(row.table)}`
+    if (seen.has(key)) throw sourceError(`NBS repeats ${key}`, 'official_invalid_response')
+    seen.add(key)
+  }
+  rows.sort((left, right) => String(left.period).localeCompare(String(right.period))
+    || String(left.table).localeCompare(String(right.table))
+    || String(left.indicator).localeCompare(String(right.indicator)))
+  return { data: rows, schema: nbsMacroOutput }
+}
+
+const centralParityOutput = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      date: { type: 'string', description: '公布日 YYYY-MM-DD（每个交易日 9:15 公布，北京时间）' },
+      pair: { type: 'string', description: '货币对，写法照外汇交易中心：USD/CNY、100JPY/CNY（100 日元兑人民币）、CNY/KRW（1 人民币兑韩元）' },
+      rate: { type: 'number', description: '中间价原值（元/100 外币 或 外币/元，按 pair 写法）' },
+    },
+    required: ['date', 'pair', 'rate'],
+    additionalProperties: false,
+  },
+}
+
+const centralParityInput = {
+  type: 'object',
+  properties: {
+    start_date: { type: 'string', description: '区间起点 YYYY-MM-DD（含）' },
+    end_date: { type: 'string', description: '区间终点 YYYY-MM-DD（含）；省略取北京时间今天' },
+    pairs: {
+      type: 'array',
+      items: { type: 'string', enum: CNY_PAIRS },
+      description: `货币对列表；省略取 ${CNY_DEFAULT_PAIRS.join(', ')}。写法照来源，共 ${CNY_PAIRS.length} 个`, 
+    },
+  },
+  required: ['start_date'],
+  additionalProperties: false,
+}
+
+function normalizeCentralParity(input: unknown): Params {
+  if (!isRecord(input)) throw new Error('params must be an object')
+  const params = input
+  assertKnown(params, ['start_date', 'end_date', 'pairs'])
+  const start = parameterDate(params.start_date, 'start_date')
+  const end = params.end_date === undefined ? undefined : parameterDate(params.end_date, 'end_date')
+  if (end !== undefined && start > end) throw new Error('parameter start_date must not be later than end_date')
+  let pairs = CNY_DEFAULT_PAIRS
+  if (params.pairs !== undefined) {
+    if (!Array.isArray(params.pairs) || params.pairs.length === 0) throw new Error('parameter pairs must be a non-empty array of currency pairs')
+    const normalized = params.pairs.map((pair) => {
+      if (typeof pair !== 'string') throw new Error('parameter pairs must contain strings')
+      const upper = pair.trim().toUpperCase()
+      if (!CNY_PAIRS.includes(upper)) throw new Error(`parameter pairs contains unsupported pair ${JSON.stringify(pair)}; allowed: ${CNY_PAIRS.join(', ')}`)
+      return upper
+    })
+    pairs = [...new Set(normalized)]
+  }
+  return { start_date: start, ...(end === undefined ? {} : { end_date: end }), pairs }
+}
+
+function parityWindows(start: string, end: string): Array<[string, string]> {
+  const windows: Array<[string, string]> = []
+  let cursor = start
+  while (cursor <= end) {
+    const stopDate = new Date(`${cursor}T00:00:00Z`)
+    stopDate.setUTCDate(stopDate.getUTCDate() + 359)
+    const stop = stopDate.toISOString().slice(0, 10) < end ? stopDate.toISOString().slice(0, 10) : end
+    windows.push([cursor, stop])
+    const next = new Date(`${stop}T00:00:00Z`)
+    next.setUTCDate(next.getUTCDate() + 1)
+    cursor = next.toISOString().slice(0, 10)
+  }
+  return windows
+}
+
+async function executeCentralParity(params: Params, signal: AbortSignal): Promise<{ data: unknown; schema: object }> {
+  const start = String(params.start_date)
+  const end = typeof params.end_date === 'string' ? params.end_date : beijingToday()
+  const wanted = params.pairs as string[]
+  const rows: JsonRecord[] = []
+  for (const [begin, stop] of parityWindows(start, end)) {
+    let page = 1
+    let pages = 1
+    let total: number | null = null
+    let columns: string[] | null = null
+    const records: JsonRecord[] = []
+    while (page <= pages) {
+      const url = new URL(`${CHINAMONEY_API}cm-u-bk-ccpr/CcprHisNew`)
+      url.searchParams.set('startDate', begin)
+      url.searchParams.set('endDate', stop)
+      url.searchParams.set('currency', wanted.join(','))
+      url.searchParams.set('pageNum', String(page))
+      url.searchParams.set('pageSize', '50')
+      const payload = await requestJsonPayload(chinamoneyThrottle, url.toString(), {
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.chinamoney.com.cn/chinese/bkccpr/' },
+      }, signal, 'CFETS central parity')
+      if (!isRecord(payload) || !isRecord(payload.head) || String(payload.head.rep_code ?? '') !== '200') {
+        throw sourceError(`CFETS central parity returned an error: ${JSON.stringify(payload).slice(0, 200)}`, 'official_upstream_error')
+      }
+      if (!isRecord(payload.data)) throw sourceError('CFETS central parity data is not an object', 'official_invalid_response')
+      if (payload.data.flagMessage) throw sourceError(`CFETS central parity rejected the request: ${String(payload.data.flagMessage)}`, 'official_upstream_error')
+      const pageCount = strictCount(payload.data.pageTotal, 'CFETS central parity pageTotal')
+      const count = strictCount(payload.data.total, 'CFETS central parity total')
+      if (total === null) {
+        pages = pageCount
+        total = count
+      } else if (pageCount !== pages || count !== total) {
+        throw sourceError(`CFETS central parity totals changed while paging (${pages}/${total} -> ${pageCount}/${count})`, 'official_invalid_response')
+      }
+      if (!Array.isArray(payload.records) || !payload.records.every(isRecord)) {
+        throw sourceError('CFETS central parity records is not a row list', 'official_invalid_response')
+      }
+      if (pageCount > 0) {
+        const labelsRaw = payload.data.searchlist
+        if (!Array.isArray(labelsRaw) || !labelsRaw.every((label) => typeof label === 'string')) {
+          throw sourceError('CFETS central parity searchlist is not a string list', 'official_invalid_response')
+        }
+        const pageLabels = labelsRaw as string[]
+        const previous = columns
+        if (previous === null) {
+          if (pageLabels.length !== wanted.length || new Set(pageLabels).size !== pageLabels.length || pageLabels.some((label) => !wanted.includes(label))) {
+            throw sourceError(`CFETS central parity columns ${JSON.stringify(pageLabels)} do not match requested pairs ${JSON.stringify(wanted)}`, 'official_invalid_response')
+          }
+          columns = pageLabels
+        } else if (pageLabels.length !== previous.length || pageLabels.some((label, index) => label !== previous[index])) {
+          throw sourceError('CFETS central parity columns changed between pages', 'official_invalid_response')
+        }
+      }
+      records.push(...payload.records)
+      page += 1
+    }
+    if (records.length !== total) {
+      throw sourceError(`CFETS central parity ${begin}..${stop} expected ${String(total)} rows but received ${records.length}`, 'official_invalid_response')
+    }
+    for (const raw of records) {
+      const rawDate = String(raw.date ?? '').trim()
+      const dateText = /^\d{8}$/u.test(rawDate) ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}` : rawDate.slice(0, 10)
+      if (!isCalendarDate(dateText)) throw sourceError(`CFETS central parity row has invalid date ${JSON.stringify(raw.date)}`, 'official_invalid_response')
+      if (dateText < begin || dateText > stop) throw sourceError(`CFETS central parity returned ${dateText} outside ${begin}..${stop}`, 'official_invalid_response')
+      if (!Array.isArray(raw.values) || columns === null || raw.values.length !== columns.length) {
+        throw sourceError('CFETS central parity row shape changed', 'official_invalid_response')
+      }
+      const labels = columns
+      for (let index = 0; index < labels.length; index += 1) {
+        const rate = numericValue(raw.values[index], `CFETS central parity ${dateText} ${labels[index]}`)
+        if (rate !== null) rows.push({ date: dateText, pair: labels[index], rate })
+      }
+    }
+  }
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = `${String(row.date)}|${String(row.pair)}`
+    if (seen.has(key)) throw sourceError(`CFETS central parity repeats ${key}`, 'official_invalid_response')
+    seen.add(key)
+  }
+  rows.sort((left, right) => String(left.pair).localeCompare(String(right.pair)) || String(left.date).localeCompare(String(right.date)))
+  return { data: rows, schema: centralParityOutput }
+}
+
 function createSource(options: {
   capability: string
   name: string
@@ -412,6 +802,28 @@ export function createOfficialSources(): DataSource[] {
       normalize: normalizeRepoFixing,
       validateOutput: (data) => Array.isArray(data) && data.every(isRepoFixingRow),
       execute: executeRepoFixing,
+    }),
+    createSource({
+      capability: 'nbs_macro', cacheMaxAgeMs: DAILY_CACHE_MS, name: 'get_nbs_macro',
+      summary: '国家统计局数据库（工业增加值/固定资产投资/失业率/房地产开发投资）',
+      description: '获取国家统计局「国家数据」官方接口的月度长表（全国口径）。本能力只承接本仓东财宏观 9 表没有的四个缺口：`industrial` 规上工业增加值增长速度、`fixed_investment` 固定资产投资概况、`unemployment` 城镇调查失业率、`real_estate` 房地产开发投资情况（目录路径由 2026-12-15 统计局目录实测定位：「房地产」→「房地产开发投资情况」为叶子）；CPI/PPI/GDP/M2/社零/进出口仍用东财现有能力，不重复建。`start_month` 必填、`end_month` 可选（默认今年 12 月），均为 YYYY-MM 统计期。返回长表：`period`（YYYY-MM）/`indicator`（指标名，统计局原表口径）/`value`（指标值，量纲随指标与 unit 而变，⛔ 不同 indicator 不可相加）/`unit`（原文，「无」/空为 null）/`table`（统计表名）。⛔ 统计局每年 1、2 月的工业、投资只发累计值，当月值缺是正常的；统计局会修订历史数，取到的是当前版本、不是当时首发的数。未发布期不返回行；区间内没有已发布数据时返回成功空数组，是合法空、不是取数失败。同一天同一期同一指标出现重复、返回期超出请求区间、目录/指标列表结构变化一律响亮失败。一次调用约数秒（先走目录），不并发。',
+      inputSchema: nbsMacroInput,
+      outputSchema: nbsMacroOutput,
+      allowed: ['indicator', 'start_month', 'end_month'],
+      normalize: normalizeNbsMacro,
+      validateOutput: (data) => Array.isArray(data) && data.every((row) => isRecord(row) && typeof row.period === 'string' && typeof row.indicator === 'string' && typeof row.value === 'number' && (row.unit === null || typeof row.unit === 'string') && typeof row.table === 'string'),
+      execute: executeNbsMacro,
+    }),
+    createSource({
+      capability: 'cny_central_parity', cacheMaxAgeMs: DAILY_CACHE_MS, name: 'get_cny_central_parity',
+      summary: '人民币汇率中间价（外汇交易中心官方，25 个货币对）',
+      description: '获取人民币汇率中间价（中国货币网 = 外汇交易中心官方，每个交易日 9:15 公布）。返回长表 date / pair / rate；`pairs` 可选，省略取 USD/CNY、EUR/CNY、100JPY/CNY、HKD/CNY 四对，可选共 25 对（写法照来源：`100JPY/CNY` 是 100 日元兑人民币，`CNY/KRW` 是 1 人民币兑韩元）。官方一次最多给一年，本层按 360 天自动切片，每期翻满并核对条数与页内列名；翻页途中总数/列名变化、行日期不在请求窗口、values 长度与列数不符一律响亮失败。同一天同一货币对重复同样失败。⛔ 与 `eastmoney_global_quote` 的 USDCNH 不是同一口径：那是离岸现货，这是官方中间价；不要混用。早年还没挂牌的货币对没有行；非交易日/无数据区间返回成功空数组（合法空，不是取数失败）。⛔ 汇率是「元/100 外币」还是「外币/元」由 pair 写法决定（CNY/XXX 是 1 元兑 XXX），跨 pair 不可直接比大小。',
+      inputSchema: centralParityInput,
+      outputSchema: centralParityOutput,
+      allowed: ['start_date', 'end_date', 'pairs'],
+      normalize: normalizeCentralParity,
+      validateOutput: (data) => Array.isArray(data) && data.every((row) => isRecord(row) && typeof row.date === 'string' && typeof row.pair === 'string' && typeof row.rate === 'number'),
+      execute: executeCentralParity,
     }),
   ]
 }

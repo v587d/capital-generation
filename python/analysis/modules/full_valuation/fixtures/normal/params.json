@@ -1,0 +1,11 @@
+{
+  "ticker": "600519.SH",
+  "name": "示例标的",
+  "price": 100,
+  "eps_current": 2.5,
+  "eps_next": 3.25,
+  "pe_ttm": 40,
+  "pb": 5,
+  "target_pe": 30,
+  "analyst_count": 12
+}
