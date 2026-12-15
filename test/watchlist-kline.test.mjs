@@ -89,6 +89,34 @@ test('/kline：返回日线序列，5 分钟内复用，refresh=1 才重取', as
   }
 })
 
+test('/kline：A 股指数只回 day 且第 7 列为 {} 占位时正常出日线（上证指数）', async () => {
+  tencentHostDownUntil.clear()
+  const indexBody = JSON.stringify({
+    code: 0,
+    msg: '',
+    data: { sh000001: { day: [
+      ['2026-12-11', '3616.70', '3629.10', '3634.02', '3604.43', '558403534.00', {}, '1.15', '85187848.35', '0.00', '0.00'],
+      ['2026-12-14', '3630.06', '3632.59', '3648.41', '3622.70', '517912118.00', {}, '1.06', '71443349.85', '0.00', '0.00'],
+    ] } },
+  })
+  const stub = stubFuyao({ [KLINE_URL]: indexBody })
+  const { service, handler } = harness()
+  try {
+    await service.list()
+    const res = await call(handler, { method: 'GET', url: '/capital-watchlist/kline?thscode=000001.SH' })
+    assert.equal(res.statusCode, 200)
+    const payload = res.json()
+    assert.equal(payload.ok, true)
+    assert.equal(payload.thscode, '000001.SH')
+    assert.equal(payload.adjust, 'qfq')
+    assert.equal(payload.volume_unit, 'lot')
+    assert.deepEqual(payload.bars.map((bar) => bar.date), ['2026-12-11', '2026-12-14'])
+    assert.equal(payload.bars[1].close, 3632.59)
+  } finally {
+    stub.restore()
+  }
+})
+
 test('⛔ /kline 港美股指数直接给空态理由，不发请求', async () => {
   tencentHostDownUntil.clear()
   const stub = stubFuyao({ [KLINE_URL]: TENCENT_KLINE_300803 })

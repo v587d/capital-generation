@@ -7,6 +7,21 @@
 - **第三位（patch）**：不破坏既有工具 / 配置 / 会话的新增与修复（如 2.1.1、2.1.2）。
 - **第二位（minor）**：有需要用户知晓的行为变更，且段内附迁移说明（如 2.1.0 的图表呈现通道重做、2.2.0 的数据源与检索来源扩容、2.4.0 的**必须换宿主版本**、2.9.0 的选择器收敛与质检前置——本插件自己的工具与数据契约没变，所以只抬第二位）。
 
+## [2.39.1] - 2026-12-15
+
+修复上证指数等指数日K显示「上游这次回的报文不完整」的解析回归。
+
+### Fixed
+
+- **指数日K被误判为复权缺失**：2.39.0 切到腾讯 `newfqkline/get` 后，指数响应只有 `day` 序列、没有 `qfqday`，且每行第 7 列用空对象 `{}` 占位（非除权记录）。`parseKlineRows` 原先只排除空串 / `null` / `undefined`，把 `{}` 当成除权记录而抛出 `tencent_invalid_response`，自选股 `/kline` 再映射为 `kline_parse_failed`「上游这次回的报文不完整」。现在只把有内容的记录对象 / 数组视为除权记录，`{}` 按无公司行为处理，指数前复权请求按原始点位正常返回日线；股票真正带除权记录且缺 `qfqday` 时仍响亮失败。
+- 自选股日K、`get_tencent_kline` 等复用同一解析器的入口一并恢复；补充 `test/tencent-source.test.mjs` 与 `test/watchlist-kline.test.mjs` 回归用例（上证指数响应形状与 `/capital-watchlist/kline?thscode=000001.SH`）。
+
+### Notes
+
+- **升级后重启 DSH 进程**再刷新页面：改动在 `lib/sources/tencent-http.js`，存储 schema、配置与 DSH 接口面不变（探针仍 36 条；本环境未安装 dsh，`npm run check:dsh` 未能执行）。
+- 回归：`npm test` 全量 **2196 条（2193 pass / 0 fail / 3 skip）**；3 条 skip 为私有 Python 运行时未安装的模块用例。
+- 版本：根包 + 五个随包嵌套包（chart-ui / config / watchlist / automation / national-team）+ `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步 2.39.1。
+
 ## [2.39.0] - 2026-12-15
 
 数据能力与高级分析师扩容：修复腾讯日周月 K 线后复权最新价并补成交额 / 换手率；新增停复牌名单、国家统计局宏观、人民币中间价三条数据能力，以及高级分析师的单票前向估值速算模块。

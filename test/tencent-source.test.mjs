@@ -565,6 +565,35 @@ test('tencent_kline 新接口只认截止日：早于 start 的行本地裁掉�
   }
 })
 
+test('tencent_kline 指数：只回 day 且第 7 列是 {} 占位，qfq 按原始点位返回而不是误报复权缺失', async () => {
+  const sources = sourceMap()
+  const originalFetch = globalThis.fetch
+  const urls = []
+  globalThis.fetch = async (requested) => {
+    urls.push(new URL(String(requested)))
+    return response(JSON.stringify({
+      code: 0,
+      msg: '',
+      data: { sh000001: { day: [
+        ['2026-12-11', '3616.70', '3629.10', '3634.02', '3604.43', '558403534.00', {}, '1.15', '85187848.35', '0.00', '0.00'],
+        ['2026-12-14', '3630.06', '3632.59', '3648.41', '3622.70', '517912118.00', {}, '1.06', '71443349.85', '0.00', '0.00'],
+      ] } },
+    }))
+  }
+  try {
+    const result = await execute(sources.tencent_kline, { code: '000001.SH', period: 'day', adjust: 'qfq', count: 2 })
+    assert.match(urls[0].pathname, /\/appstock\/app\/newfqkline\/get$/)
+    assert.match(urls[0].searchParams.get('param') ?? '', /^sh000001,day,,,2,qfq$/)
+    assert.deepEqual(result.data.map((row) => row.date), ['2026-12-11', '2026-12-14'])
+    assert.equal(result.data[1].close, 3632.59)
+    assert.equal(result.data[1].adjust, 'qfq')
+    assert.equal(result.data[1].volume_unit, 'lot')
+    assert.equal(sources.tencent_kline.validateOutput(result.data), true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('tencent_kline 成交量单位：科创板（688/689）是股，其余是手，行里必须显式声明（上游 V3.10.1 对账）', async () => {
   const sources = sourceMap()
   const originalFetch = globalThis.fetch

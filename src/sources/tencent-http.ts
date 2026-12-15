@@ -288,6 +288,17 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+/**
+ * Tencent puts `{}` in the 7th column on ordinary sessions, including every index row (indices have
+ * no qfqday key and no corporate actions); only a populated value is a real ex-dividend record.
+ */
+function hasCorporateActionRecord(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false
+  if (Array.isArray(value)) return value.length > 0
+  if (isRecord(value)) return Object.keys(value).length > 0
+  return true
+}
+
 function parseKlineRows(data: JsonRecord, symbol: string, canonical: string, period: string, adjust: string, start?: string, end?: string): JsonRecord[] {
   const node = data[symbol]
   if (!isRecord(node)) throw sourceError(`Tencent K-line ${symbol} response has no symbol node`, 'tencent_invalid_response')
@@ -312,8 +323,8 @@ function parseKlineRows(data: JsonRecord, symbol: string, canonical: string, per
       if (date > end) throw sourceError(`Tencent K-line ${symbol} returned out-of-range date ${date}`, 'tencent_invalid_response')
       if (date < start) continue
     }
-    // A non-empty 7th column is an ex-dividend record. If the adjusted key is absent, those prices are raw.
-    if (key !== period && !(key in node) && item.length > 6 && item[6] !== '' && item[6] !== null && item[6] !== undefined) {
+    // A populated 7th column is an ex-dividend record. If the adjusted key is absent, those prices are raw.
+    if (key !== period && !(key in node) && item.length > 6 && hasCorporateActionRecord(item[6])) {
       throw sourceError(`Tencent K-line ${symbol} ${date} has a corporate action record but no ${key} series; refusing to label raw prices as adjusted`, 'tencent_invalid_response')
     }
     const amountWan = item.length > 8 && item[8] !== '' && item[8] !== null && item[8] !== undefined ? requiredNumber(item[8], 'amount') : null
