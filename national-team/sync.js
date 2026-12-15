@@ -141,7 +141,10 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     const today = beijingParts(now()).date
     const gapRecent = (date) => date >= dateOf(now() - GAP_WINDOW_DAYS * DAY_MS)
     const beforeToday = dates.filter((date) => date < today)
-    const cutoff = beforeToday.includes(state.lastTradeDate) ? state.lastTradeDate : beforeToday.at(-1) ?? ''
+    // Eligible requests always end at the latest completed calendar session. Pinning this to the
+    // stored `lastTradeDate` froze the feed on the first synced session forever: a new completed
+    // session was never in `published`, so it could never be requested or recorded as a gap.
+    const cutoff = beforeToday.at(-1) ?? ''
     const published = dates.filter((date) => date <= cutoff)
     const recentDates = new Set(published.slice(-2))
     const recent = (date) => recentDates.has(date)
@@ -155,7 +158,9 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
       const have = existing(code)
       missingByCode.set(code, [...retryDates].filter((date) => !have.has(date) || recent(date)))
     }
-    const sseDates = [...new Set(shCodes.flatMap((code) => missingByCode.get(code)))]
+    // Newest first: a first-run backfill must land the latest session in its first batch so the
+    // page has something current to show while the rest of the year fills in behind it.
+    const sseDates = [...new Set(shCodes.flatMap((code) => missingByCode.get(code)))].sort((left, right) => right.localeCompare(left))
     const szPlans = szCodes
       .map((code) => ({ code, windows: szseWindows(missingByCode.get(code)) }))
       .filter((plan) => plan.windows.length > 0)
@@ -163,7 +168,9 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     const refreshUniverse = state.universe.length === 0 || now() - (state.lastRunAt || 0) > UNIVERSE_REFRESH_MS
     // 凭据缺失时整段跳过，而不是让 40 次必然失败的调用把 sources 刷满。
     const fuyaoReady = await upstream.holdersCredential()
-    const holdersDue = fuyaoReady && (calibration === null || now() - (calibration.capturedAt || 0) > HOLDERS_TTL_MS)
+    const holdersIncomplete = calibration !== null
+      && (calibration.entries ?? []).some((entry) => entry.holdersFailed === true || entry.institutionsFailed === true)
+    const holdersDue = fuyaoReady && (calibration === null || now() - (calibration.capturedAt || 0) > HOLDERS_TTL_MS || holdersIncomplete)
     const missingTotalDates = holdersDue
       ? ANNUAL_REPORT_DATES.filter((date) => calibration?.totals?.[date] === undefined)
       : []
@@ -263,7 +270,9 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
     phase = 'szse'
     failures = 0
     for (const plan of szPlans) {
-      for (const [start, end] of plan.windows) {
+      // Newest window first for the same reason as SSE dates: recent sessions must land early.
+      for (const [start, end] of [...plan.windows].reverse()) {
+        const requested = dates.filter((date) => date >= start && date <= end)
         try {
           const result = await upstream.szseHistory(plan.code, start, end)
           markSource('szse')
@@ -278,9 +287,16 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
             const newest = incoming[incoming.length - 1][0]
             if (newest > latestPublished) latestPublished = newest
           }
+          const returned = new Set(incoming.map(([date]) => date))
+          for (const date of requested) {
+            if (!returned.has(date) && gapRecent(date)) gaps.push({ code: plan.code, date, reason: 'not_disclosed' })
+          }
         } catch (error) {
           markSource('szse', error)
           failures += 1
+          for (const date of requested) {
+            if (gapRecent(date)) gaps.push({ code: plan.code, date, reason: 'fetch_failed' })
+          }
           if (failures >= MAX_CONSECUTIVE_FAILURES) {
             log(`SZSE 连续 ${failures} 次失败，本轮停止抓取：${error instanceof Error ? error.message : String(error)}`)
             break
@@ -352,11 +368,23 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
           const rows = await upstream.topHolders(thscodeOf(etf))
           markSource('fuyao')
           okCount += 1
-          entries.push({ code: etf.code, reports: summarizeHolders(rows), institutions: { asOf: null, insPositionPct: null } })
+          entries.push({
+            code: etf.code,
+            reports: summarizeHolders(rows),
+            institutions: { asOf: null, insPositionPct: null },
+            holdersFailed: false,
+            institutionsFailed: false,
+          })
         } catch (error) {
           markSource('fuyao', error)
           failure = failure ?? failureReasonOf(error)
-          entries.push({ code: etf.code, reports: [], institutions: { asOf: null, insPositionPct: null } })
+          entries.push({
+            code: etf.code,
+            reports: [],
+            institutions: { asOf: null, insPositionPct: null },
+            holdersFailed: true,
+            institutionsFailed: false,
+          })
         }
         progress.done += 1
       }
@@ -369,6 +397,7 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
         } catch (error) {
           markSource('fuyao', error)
           failure = failure ?? failureReasonOf(error)
+          entry.institutionsFailed = true
         }
         progress.done += 1
       }
@@ -479,7 +508,8 @@ export function createSync({ store, upstream, now = () => Date.now(), logger }) 
       ? shCodes.every((code) => knownRows.has(`${code}|${gap.date}`))
       : knownRows.has(`${gap.code}|${gap.date}`)
     const keptGaps = state.gaps.filter((gap) => gapRecent(gap.date) && !gapResolved(gap))
-    const mergedGaps = dedupeGaps([...keptGaps, ...gaps])
+    // Fresh observations win over a stale reason for the same (code, date); resolved gaps never render.
+    const mergedGaps = dedupeGaps([...gaps, ...keptGaps].filter((gap) => gapRecent(gap.date) && !gapResolved(gap)))
     const next = {
       lastRunAt: now(),
       lastTradeDate: latestPublished === '' ? null : latestPublished,
@@ -573,7 +603,7 @@ function dedupeGaps(gaps) {
   const seen = new Set()
   const result = []
   for (const gap of gaps) {
-    const key = `${gap.code}|${gap.date}|${gap.reason}`
+    const key = `${gap.code}|${gap.date}`
     if (seen.has(key)) continue
     seen.add(key)
     result.push(gap)

@@ -61,6 +61,9 @@ const calibrationSchema = z.object({
       asOf: z.union([z.string(), z.null()]),
       insPositionPct: nullableNumber,
     }),
+    /** Distinguishes an upstream failure for this fund from "not in the top-10 holders". */
+    holdersFailed: z.boolean().optional(),
+    institutionsFailed: z.boolean().optional(),
   })),
 })
 

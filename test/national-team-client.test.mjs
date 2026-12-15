@@ -737,6 +737,123 @@ test('P2 缺口面板：列出代码、日期与原因', () => {
   const gapText = textOf(classNodes(tree, 'cnt-gapscard')[0])
   assert.ok(gapText.includes('全部'), `整日缺口应显示「全部」而不是「—」：${gapText}`)
   assert.ok(gapText.includes('不是某只 ETF 缺代码'), `整日缺口要有解释：${gapText}`)
+
+  const deep = expand(mod.Overview({
+    data: { asOf: '2026-12-03', direction: P2_DIRECTION, series: { dates: [], net: [], cum: [] }, groups: [], etfs: [], matrix: null },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: { gaps: [{ code: '159919', date: '2026-12-03', reason: 'not_disclosed' }], anomalies: [] },
+    t,
+  }))
+  assert.ok(textOf(classNodes(deep, 'cnt-gapscard')[0]).includes('交易所当日未披露'), '深市未披露原因要有中文翻译')
+})
+
+test('覆盖不足：结论卡明确写出基于 n/N 只，不把部分披露说成 20 只全量', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: {
+      asOf: '2026-12-03',
+      basis: 'close',
+      coverage: { n: 12, total: 20, missing: ['159919'] },
+      direction: P2_DIRECTION,
+      series: { dates: [], net: [], cum: [] },
+      groups: [],
+      etfs: [],
+      matrix: null,
+    },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: null,
+    t,
+  }))
+  const summary = textOf(classNodes(tree, 'cnt-summary')[0])
+  assert.ok(summary.includes('当日仅有 12/20 只 ETF 披露份额'), summary)
+})
+
+test('分指数广度按披露成员数显示，单只表展示当日分位列', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: {
+      asOf: '2026-12-03',
+      direction: P2_DIRECTION,
+      series: { dates: [], net: [], cum: [] },
+      groups: [{
+        index: '沪深300', count: 5, covered: 3, net: 1e9, buy: 2e9, sell: -1e9, inflow: 2,
+        cum5: 1e9, cum20: 1e9, cum60: 1e9, percentile: null,
+      }],
+      etfs: [{
+        code: '510300', name: '300ETF', index: '沪深300', shares: 1e9, deltaShares: 1e8, net: 1e9,
+        flowRatePct: 1, percentile: { net: { pct: 0.875, n: 232 } }, scale: 4e9, amount: null,
+        holder: null, close: 4, gap: false,
+      }],
+      matrix: null,
+    },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: null,
+    t,
+  }))
+  const groupRow = textOf(classNodes(tree, 'cnt-grouprow')[0])
+  assert.ok(groupRow.includes('2/3'), `广度分母应为当日有数据的 3 只：${groupRow}`)
+  assert.equal(groupRow.includes('2/5'), false)
+  const headers = classNodes(tree, 'cnt-table-wide')[0]
+  assert.ok(textOf(headers).includes('当日分位'))
+  const etfRow = textOf(classNodes(tree, 'cnt-etfrow')[0])
+  assert.ok(etfRow.includes('88%'), `单只行应展示当日分位：${etfRow}`)
+})
+
+test('待确认新 ETF 队列在数据质量区可见；取数失败与未披露有不同文案', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = expand(mod.Overview({
+    data: {
+      asOf: '2026-12-03',
+      direction: P2_DIRECTION,
+      series: { dates: [], net: [], cum: [] },
+      groups: [],
+      etfs: [],
+      matrix: null,
+      pending: [{ code: '159999', name: 'A500ETF测试', firstSeenAt: 1 }],
+    },
+    range: '3m',
+    onRangeChange: () => {},
+    onOpenEtf: () => {},
+    holders: null,
+    status: null,
+    t,
+  }))
+  const pending = textOf(classNodes(tree, 'cnt-pendingcard')[0])
+  assert.ok(pending.includes('待确认的新 ETF'))
+  assert.ok(pending.includes('159999') && pending.includes('A500ETF测试'))
+
+  resetHooks()
+  const failed = expand(mod.DetailView({
+    selected: '510300',
+    series: { status: 'ready', data: { code: '510300', name: '300ETF', index: '沪深300', dates: [], shares: [], close: [], index: [], deltaShares: [], net: [], latest: null } },
+    onBack: () => {},
+    onRetry: () => {},
+    range: '3m',
+    onRangeChange: () => {},
+    holders: {
+      status: 'ready',
+      data: {
+        available: true,
+        entries: [{ code: '510300', reports: [], institutions: { asOf: null, insPositionPct: null }, holdersFailed: true }],
+      },
+    },
+    t,
+  }))
+  const failedText = textOf(failed)
+  assert.ok(failedText.includes('本次读取失败'), `取数失败不能写成不在前十名：${failedText}`)
+  assert.equal(failedText.includes('不在汇金 2025 年报前十名持有人之中'), false)
 })
 
 test('单只详情保留自身序列与底仓小卡，不再混入池级矩阵', () => {
@@ -785,7 +902,7 @@ test('单只详情保留自身序列与底仓小卡，不再混入池级矩阵',
   assert.equal(classNodes(tree, 'cnt-broken').length, 0, '详情卡用说明文字，不再用红色标记')
 })
 
-test('手动更新是主操作：显示上次更新时间，超时提醒并在后台更新期间禁用', () => {
+test('手动更新是主操作：显示上次更新时间，陈旧时提醒并在后台更新期间禁用', () => {
   const { mod, dictionaries } = mount()
   const t = (key) => dictionaries[NS].zh[key] ?? key
   const now = Date.parse('2026-12-04T18:00:00+08:00')
@@ -796,9 +913,9 @@ test('手动更新是主操作：显示上次更新时间，超时提醒并在�
     updating: false,
     refreshing: false,
     lastSyncAt,
+    stale: true,
     onSync: () => { syncCount += 1 },
     onRefresh: () => {},
-    now,
     t,
   })
   const primary = classNodes(tree, 'cnt-btnprimary')[0]
@@ -812,12 +929,32 @@ test('手动更新是主操作：显示上次更新时间，超时提醒并在�
   assert.equal(note.props['data-tone'], 'warn')
   assert.equal(note.props.role, 'status')
 
-  const fresh = mod.SyncActions({ syncing: false, updating: false, refreshing: false, lastSyncAt: now - 1000, onSync: () => {}, onRefresh: () => {}, now, t })
+  // 陈旧与否由服务端按交易日历判断；墙钟 9 小时但 stale=false 时不得误报。
+  const fresh = mod.SyncActions({ syncing: false, updating: false, refreshing: false, lastSyncAt, stale: false, onSync: () => {}, onRefresh: () => {}, t })
   assert.ok(textOf(classNodes(fresh, 'cnt-syncmeta')[0]).includes('上次更新'))
-  const busy = mod.SyncActions({ syncing: false, updating: true, refreshing: false, lastSyncAt, onSync: () => {}, onRefresh: () => {}, now, t })
+  const busy = mod.SyncActions({ syncing: false, updating: true, refreshing: false, lastSyncAt, stale: true, onSync: () => {}, onRefresh: () => {}, t })
   assert.equal(classNodes(busy, 'cnt-btnprimary')[0].props.disabled, true, '后台更新期间不能重复触发')
   assert.equal(textOf(classNodes(busy, 'cnt-btnprimary')[0]), '正在更新…')
   assert.equal(classNodes(busy, 'cnt-syncmeta')[0].props['data-tone'], 'busy')
+})
+
+test('页面心跳：后台同步开始与完成、或上次同步时间推进时触发重载', () => {
+  const { mod } = mount()
+  assert.equal(mod.statusNeedsReload({ state: 'backfilling', lastSyncAt: 100 }, { state: 'ready', lastSyncAt: 100 }), true)
+  assert.equal(mod.statusNeedsReload({ state: 'ready', lastSyncAt: 100 }, { state: 'ready', lastSyncAt: 200 }), true)
+  assert.equal(mod.statusNeedsReload({ state: 'ready', lastSyncAt: 100 }, { state: 'ready', lastSyncAt: 100 }), false)
+  assert.equal(mod.statusNeedsReload({ state: 'ready', lastSyncAt: 100 }, { state: 'backfilling', lastSyncAt: 100 }), false)
+  assert.equal(mod.statusNeedsReload(null, { state: 'ready', lastSyncAt: 100 }), false)
+})
+
+test('回补首屏：asOf 为空且正在补齐时显示进度态而不是一页破折号', () => {
+  const { mod, dictionaries } = mount()
+  const t = (key) => dictionaries[NS].zh[key] ?? key
+  const tree = mod.BackfillState({ progress: { done: 20, total: 120 }, t })
+  const text = textOf(tree)
+  assert.ok(text.includes('正在补齐历史数据'))
+  assert.ok(text.includes('20/120'))
+  assert.equal(classNodes(tree, 'cnt-progress').length, 1)
 })
 
 test('指标说明跟随价格口径，收盘价列不再混称净值模式公式', () => {

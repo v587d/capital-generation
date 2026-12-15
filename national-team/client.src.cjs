@@ -16,8 +16,8 @@ const ROUTE = '/capital-national-team'
 const WATCHLIST_ROUTE = '/capital-watchlist/list'
 const STYLE_ID = 'capital-national-team-css'
 const STATUS_POLL_MS = 2000
-const CLOCK_TICK_MS = 60000
-const SYNC_REMINDER_MS = 8 * 60 * 60 * 1000
+/** Slow heartbeat while the page is idle: detects background auto-sync without hammering status. */
+const STATUS_HEARTBEAT_MS = 60000
 const MAX_POINTS = 250
 const DAY_MS = 86400000
 const YI = 1e8
@@ -87,8 +87,12 @@ const zh = {
   'summary.join': '，',
   'summary.end': '。',
   'summary.quoteMismatch': '成交额快照为 {date}，与份额日不同，单只表暂不展示成交额。',
+  'summary.partial': '当日仅有 {n}/{total} 只 ETF 披露份额，结论与累计仅基于已披露成员。',
   'summary.caveat': '估算值，含全部投资者与一级市场申赎（含做市商、套利），不代表国家队或任何特定机构的买卖。',
   'basis.navPartial': '部分日期缺净值，金额按收盘价估算',
+  'backfill.title': '正在补齐历史数据',
+  'backfill.body': '先落最近交易日的数据，其余历史在后台补齐；完成后自动刷新，无需重复点击。',
+  'list.sep': '、',
   'state.lastSync': '最近成功更新',
   'state.gapCount': '缺口 {n} 条',
   'state.anomaly': '{market} 份额连续两日未变',
@@ -102,7 +106,7 @@ const zh = {
   'hint.strength': '当天净额绝对值 ÷ 前 20 个交易日净额绝对值的均值（不含当天）。≥1.5 强、≥0.8 偏强、≥0.35 中性，其余偏弱；下面的「×0.60 倍」就是这个比值，历史不足 5 天时显示「未校准」；再后面的分位是当日净额在最近 252 个交易日中的位置，样本不足 60 日不给。',
   'hint.flowRate': '流入率(%) = 当日份额变动 ÷ 上一交易日份额 × 100%。正值为净申购、负值为净赎回；分母是上一交易日该 ETF 的份额，不是规模。',
   'hint.close': '二级市场收盘价（交易所收盘价），不是基金单位净值。单只规模与结论中的池规模始终按收盘价计算；只有净申赎金额采用页头标示的估算口径。',
-  'hint.breadth': '今天净申购的只数 ÷ 今天有数据的只数（共 20 只）。下面的「流入 5 · 流出 15」是只数，不是金额占比。',
+  'hint.breadth': '今天净申购的只数 ÷ 今天有数据的只数（正常为 20 只，缺失日按实际披露只数）。下面的「流入 5 · 流出 15」是只数，不是金额占比。',
   'hint.persistence': '从最新交易日往前数，连续净申购（或连续净赎回）的交易日数，遇到反向即停；最多回看最近 120 个交易日。',
   'hint.divergence': '把每个指数组的「指数当日涨跌」与「该组当日资金方向」放在一起看：指数跌但净申购、或指数涨但净赎回，就算一次背离。各组比的是自己跟踪的指数，不统一用沪深300。「有」= 至少一组背离，下面给出第一个背离组和总组数。',
   'hint.summary': '当日 = 最近一个已披露份额的交易日；20 个交易日累计 = 这 20 天每日净额的加总，括号里是它的日均（累计 ÷ 实际参与累计的交易日数，最多 20 天）；合计规模 = 这 20 只 ETF 当日份额 × 当日收盘价加总，始终固定收盘价口径，用它做分母，池子变大时金额才可比；分位 = 该累计值在最近 252 个交易日同口径数值中的位置，越高越偏流入——20 日累计要凑满 20 天才能算，可比样本必然少于 252 个交易日，句中给出的样本数就是真实参与比较的天数；表中的其它分位同此口径，样本数随值显示。',
@@ -116,6 +120,7 @@ const zh = {
   'card.percentileN': '分位 {pct}（{n} 日）',
   'card.percentileNote': '分位 {pct}（近一年 {n} 日）',
   'card.percentileNa': '分位样本不足',
+  'percentile.samples': '{pct}（{n} 日）',
   'dir.inflow': '净申购',
   'dir.outflow': '净赎回',
   'dir.flat': '持平',
@@ -126,7 +131,7 @@ const zh = {
   'strength.uncalibrated': '未校准',
   'strength.multiple': '×{ratio} 倍',
   'breadth.text': '流入 {inflow} · 流出 {outflow}',
-  'breadth.total': '共 {total} 只',
+  'breadth.total': '当日有数据 {total} 只',
   'persistence.text': '连续 {n} 日',
   'persistence.none': '无连续同向',
   'divergence.has': '有',
@@ -228,6 +233,8 @@ const zh = {
   'holders.explainMissing': '缺报告期总份额，不给解释度',
   'holders.explainInconsistent': '持仓与总份额口径不一致，不给解释度',
   'holders.explainWeak': '基金份额变动不足底仓 5%，不给解释度',
+  'holders.explainCaveat': '{text}（{note}）',
+  'holders.fetchFailed': '该基金的汇金底仓本次读取失败，稍后会自动重试。',
   'holders.unavailable.credential_missing': '未配置 Fuyao 密钥，底仓与机构占比暂不可用；到插件设置里填写密钥后重新同步。',
   'holders.unavailable.not_synced': '底仓数据尚未同步，同步完成后自动出现。',
   'holders.unavailable.upstream_failed': '底仓数据上次读取失败，稍后会自动重试。',
@@ -241,7 +248,10 @@ const zh = {
   'gaps.colReason': '原因',
   'gaps.reason.no_snapshot': '交易所当日无快照',
   'gaps.reason.not_in_snapshot': '不在当日快照内',
+  'gaps.reason.not_disclosed': '交易所当日未披露',
   'gaps.reason.fetch_failed': '取数失败',
+  'pending.title': '待确认的新 ETF',
+  'pending.note': '交易所快照里出现但不在当前 20 只池内；不会自动入池，需人工确认后更新名单。',
   'empty.title': '尚未更新数据',
   'empty.body': '还没有官方份额数据，先手动更新一次。',
   'error.title': '读取失败',
@@ -315,8 +325,12 @@ const en = {
   'summary.join': '; ',
   'summary.end': '.',
   'summary.quoteMismatch': 'The turnover snapshot is {date}, a different session from the share date, so the per-ETF table hides turnover.',
+  'summary.partial': 'Only {n}/{total} ETFs disclosed shares for this session; the summary and totals cover disclosed members only.',
   'summary.caveat': 'Estimates covering all investors, including primary-market creations and redemptions (market makers, arbitrage). Not the trades of the national team or any specific institution.',
   'basis.navPartial': 'Some dates lack NAV; amounts fall back to the close',
+  'backfill.title': 'Loading historical data',
+  'backfill.body': 'Recent sessions land first and the rest fills in the background; the page refreshes automatically when done.',
+  'list.sep': ', ',
   'state.lastSync': 'Last successful sync',
   'state.gapCount': '{n} gaps',
   'state.anomaly': '{market} shares unchanged for two sessions',
@@ -330,7 +344,7 @@ const en = {
   'hint.strength': '|today net| ÷ the mean |net| of the previous 20 sessions (excluding today). ≥1.5 strong, ≥0.8 firm, ≥0.35 neutral, otherwise weak; the "×0.60" line is that ratio (fewer than 5 sessions reads "uncalibrated"), and the percentile after it places today’s net among the past 252 sessions (no percentile below 60 sessions).',
   'hint.close': 'Secondary-market closing price (exchange close), not the fund NAV. Per-ETF scale and the pool scale in the summary always use closing prices; only net creation/redemption amounts use the estimate basis named in the header.',
   'hint.flowRate': 'Flow rate (%) = today share change ÷ previous-session shares × 100. Positive = net subscription, negative = net redemption; the denominator is the ETF share count, not its scale.',
-  'hint.breadth': 'ETFs with net subscription today ÷ ETFs that disclosed today (20 in total). The "In 5 · Out 15" line counts ETFs, not money share.',
+  'hint.breadth': 'ETFs with net subscription today ÷ ETFs that disclosed today (normally 20; on a partial day, the count actually reported). The "In 5 · Out 15" line counts ETFs, not money share.',
   'hint.persistence': 'Sessions of the same direction (net subscription or net redemption) counted back from the latest session, stopping at the first reversal; at most the last 120 sessions.',
   'hint.divergence': 'For each index group, compare its own index move today with the group\'s money direction today: index down but net subscription, or index up but net redemption, counts as one divergence. Each group is measured against its own tracked index, not a shared 沪深300. “Yes” means at least one group diverges; the line names the first group and the total count.',
   'hint.summary': 'Day = the latest session with disclosed shares. The 20-session total adds up each day’s net flow; the parenthetical is its daily average (total ÷ actual sessions in the total, up to 20). Combined size = the 20 ETFs’ shares × that day’s close, always on the closing-price basis, used as the denominator so amounts stay comparable as the pool grows. The percentile places that total among the same measure over the past 252 sessions (higher = more inflow); a 20-session total needs 20 sessions of lead-in, so the comparable sample is always smaller than 252 and the number in the sentence is the real sample; every other percentile on this page uses the same window with its own sample size shown.',
@@ -344,6 +358,7 @@ const en = {
   'card.percentileN': 'percentile {pct} ({n} sessions)',
   'card.percentileNote': 'percentile {pct} ({n} sessions, past year)',
   'card.percentileNa': 'percentile needs more history',
+  'percentile.samples': '{pct} ({n} sessions)',
   'dir.inflow': 'Net creation',
   'dir.outflow': 'Net redemption',
   'dir.flat': 'Flat',
@@ -354,7 +369,7 @@ const en = {
   'strength.uncalibrated': 'Not calibrated',
   'strength.multiple': '×{ratio}',
   'breadth.text': 'In {inflow} · Out {outflow}',
-  'breadth.total': '{total} in total',
+  'breadth.total': '{total} reported today',
   'persistence.text': '{n} day(s) running',
   'persistence.none': 'No same-direction run',
   'divergence.has': 'Yes',
@@ -455,6 +470,8 @@ const en = {
   'holders.explainMissing': 'No report-period total, so no explain ratio',
   'holders.explainInconsistent': 'Holding and total share calibers disagree, so no explain ratio',
   'holders.explainWeak': 'The fund moved less than 5% of the anchor, so no explain ratio is shown',
+  'holders.explainCaveat': '{text} ({note})',
+  'holders.fetchFailed': 'This fund\'s Huijin anchor failed to load; it retries automatically.',
   'holders.unavailable.credential_missing': 'No Fuyao key is configured, so the anchor and institution share are unavailable; save a key in the plugin settings and sync again.',
   'holders.unavailable.not_synced': 'The anchor data has not been synced yet; it appears after a sync.',
   'holders.unavailable.upstream_failed': 'The last anchor read failed; it retries automatically.',
@@ -468,7 +485,10 @@ const en = {
   'gaps.colReason': 'Reason',
   'gaps.reason.no_snapshot': 'exchange published no snapshot',
   'gaps.reason.not_in_snapshot': 'not in that day\'s snapshot',
+  'gaps.reason.not_disclosed': 'not disclosed by the exchange',
   'gaps.reason.fetch_failed': 'fetch failed',
+  'pending.title': 'New ETFs awaiting review',
+  'pending.note': 'Seen in exchange snapshots but not in the current 20-ETF pool; they are never auto-added and need a manual roster update.',
   'empty.title': 'Not synced yet',
   'empty.body': 'No official share data yet — run a sync first.',
   'error.title': 'Read failed',
@@ -671,6 +691,8 @@ const CSS = `
 .cnt-summarydate { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cnt-summaryvalue { font-size: 24px; line-height: 32px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cnt-summaryfacts { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.cnt-summarypartial { color: var(--dsw-alias-state-warn-primary); }
+.cnt-empty .cnt-progress { width: 100%; max-width: 420px; justify-content: center; }
 .cnt-summarytext { min-width: 0; }
 .cnt-datastatus { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 7px 12px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 55%, transparent); font-size: 11.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }
 .cnt-datastatusitem { white-space: nowrap; }
@@ -753,12 +775,18 @@ function shortDate(value) {
   return typeof value === 'string' && value.length >= 10 ? value.slice(5, 10) : String(value)
 }
 
+const TIME_FORMAT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+
+/** Beijing time: share sessions are Beijing-market facts, so the client's local zone must not shift them. */
 function timeText(value) {
   if (!isFiniteNumber(value) || value <= 0) return NONE
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return NONE
-  const pad = (part) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const parts = TIME_FORMAT.formatToParts(date)
+  const of = (type) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${of('year')}-${of('month')}-${of('day')} ${of('hour')}:${of('minute')}`
 }
 
 /** 0..1 → `87%`; a `null` percentile renders as an em dash and never as a low score. */
@@ -776,7 +804,7 @@ function percentileSub(t, entry) {
 }
 
 function gapReasonText(t, reason) {
-  return ['no_snapshot', 'not_in_snapshot', 'fetch_failed'].includes(reason) ? t(`gaps.reason.${reason}`) : String(reason ?? NONE)
+  return ['no_snapshot', 'not_in_snapshot', 'not_disclosed', 'fetch_failed'].includes(reason) ? t(`gaps.reason.${reason}`) : String(reason ?? NONE)
 }
 
 function marketText(t, market) {
@@ -1149,6 +1177,8 @@ function SummaryLine({ data, t }) {
   else if (rank !== null && isFiniteNumber(rank.n)) parts.push(fill(t('summary.rankNa'), { n: rank.n }))
   const basis = data?.basis === 'nav' ? 'nav' : 'close'
   const hint = `${t(`hint.direction.${basis}`)} ${t('hint.summary')}`
+  const coverage = data?.coverage ?? null
+  const partial = isFiniteNumber(coverage?.n) && isFiniteNumber(coverage?.total) && coverage.n < coverage.total
   return h('section', { className: 'cnt-summary', 'data-tone': direction.net > 0 ? 'up' : direction.net < 0 ? 'down' : 'flat' },
     h('div', { className: 'cnt-summaryhead' },
       h('span', null, t('summary.label')),
@@ -1158,6 +1188,7 @@ function SummaryLine({ data, t }) {
     h('div', { className: `cnt-summaryvalue ${toneOf(direction.net)}` }, parts[0]),
     h('div', { className: 'cnt-summaryfacts' },
       parts.slice(1).map((part, index) => h('div', { key: index, className: 'cnt-summarytext' }, part)),
+      partial ? h('div', { className: 'cnt-summarytext cnt-summarypartial' }, fill(t('summary.partial'), { n: coverage.n, total: coverage.total })) : null,
       h('div', { className: 'cnt-summarytext cnt-summarycaveat' }, t('summary.caveat'))))
 }
 
@@ -1175,7 +1206,7 @@ function DataStatusBar({ status, data, t }) {
   if (anomalies !== null) {
     items.push(anomalies.length === 0
       ? t('state.anomalyOk')
-      : anomalies.map((item) => fill(t('state.anomaly'), { market: marketText(t, item?.market) })).join('、'))
+      : anomalies.map((item) => fill(t('state.anomaly'), { market: marketText(t, item?.market) })).join(t('list.sep')))
   }
   if (quoteAsOf !== null && quoteAsOf !== asOf) items.push(fill(t('state.quote'), { date: quoteAsOf }))
   return h('div', { className: 'cnt-datastatus' }, items.map((text, index) => h('span', { key: index, className: 'cnt-datastatusitem' }, text)))
@@ -1553,7 +1584,10 @@ function GroupTable({ groups, selectedIndex, onSelectIndex, t }) {
                 groupPercentileNote(group.percentile, t)),
               h('td', { className: toneOf(group.buy) }, yiText(group.buy)),
               h('td', { className: toneOf(group.sell) }, yiText(group.sell)),
-              h('td', null, isFiniteNumber(group.inflow) && isFiniteNumber(group.count) ? `${group.inflow}/${group.count}` : NONE),
+              h('td', null, (() => {
+                const covered = isFiniteNumber(group.covered) ? group.covered : group.count
+                return isFiniteNumber(group.inflow) && isFiniteNumber(covered) && covered > 0 ? `${group.inflow}/${covered}` : NONE
+              })()),
               h('td', { className: toneOf(group.cum5) }, yiText(group.cum5)),
               h('td', { className: toneOf(group.cum20) }, yiText(group.cum20)),
               h('td', { className: toneOf(group.cum60) }, yiText(group.cum60)),
@@ -1607,13 +1641,14 @@ function EtfTable({ etfs, onOpen, view, onViewChange, t }) {
             sortable('deltaShares', 'col.deltaShares'),
             sortable('net', 'col.netAmount'),
             sortable('flowRatePct', 'col.flowRate', h(Hint, { label: t('col.flowRate'), hint: t('hint.flowRate') })),
+            h('th', { scope: 'col' }, t('col.percentile')),
             h('th', { scope: 'col' }, t('col.scale')),
             h('th', { scope: 'col' }, h(Hint, { label: t('col.amountHint'), hint: t('hint.amount') }), t('col.amount')),
             h('th', { scope: 'col', className: 'cnt-thleft' }, h(Hint, { label: t('col.holder'), hint: t('hint.holder') }), t('col.holder')),
             h('th', { scope: 'col' }, h(Hint, { label: t('col.close'), hint: t('hint.close') }), t('col.close')))),
         h('tbody', null,
           rows.length === 0
-            ? h('tr', null, h('td', { colSpan: 11 }, t('table.empty')))
+            ? h('tr', null, h('td', { colSpan: 12 }, t('table.empty')))
             : rows.map((etf) => {
               const gap = etf.gap === true
               const open = () => onOpen(etf.code)
@@ -1641,6 +1676,7 @@ function EtfTable({ etfs, onOpen, view, onViewChange, t }) {
               h('td', { className: toneOf(etf.deltaShares) }, gap ? NONE : sharesYiText(etf.deltaShares)),
               h('td', { className: toneOf(etf.net) }, gap ? NONE : yiText(etf.net)),
               h('td', { className: toneOf(etf.flowRatePct) }, gap ? NONE : pctText(etf.flowRatePct)),
+              h('td', null, percentileText(etf.percentile?.net?.pct)),
               h('td', null, yiText(etf.scale, false)),
               h('td', null, yiText(etf.amount, false)),
               h('td', { className: 'cnt-thleft' }, holderCell(etf.holder, t)),
@@ -1675,11 +1711,26 @@ function GapsPanel({ status, t }) {
       shown.some((gap) => gap.code === '*') ? h('div', { className: 'cnt-cardbodynote' }, t('gaps.allNote')) : null))
 }
 
+/** 新上市 ETF 待确认队列：快照里出现但不在池内，不自动入池。 */
+function PendingPanel({ pending, t }) {
+  const rows = Array.isArray(pending)
+    ? pending.filter((item) => item !== null && typeof item === 'object' && typeof item.code === 'string').slice(0, 12)
+    : []
+  if (rows.length === 0) return null
+  const text = rows
+    .map((row) => (typeof row.name === 'string' && row.name.length > 0 ? `${row.code} ${row.name}` : row.code))
+    .join(t('list.sep'))
+  return h('section', { className: 'cnt-card cnt-pendingcard' },
+    h('div', { className: 'cnt-cardhead' }, h('span', { className: 'cnt-cardtitle' }, t('pending.title'))),
+    h('div', { className: 'cnt-cardbodynote' }, t('pending.note')),
+    h('div', { className: 'cnt-cardbodynote' }, text))
+}
+
 function explainNote(explain, t) {
   if (explain === null || explain === undefined) return null
   if (isFiniteNumber(explain.value)) {
     const text = fill(t('holders.explain'), { value: FIXED2.format(explain.value) })
-    return explain.meaningful === false ? `${text}（${t('holders.explainWeak')}）` : text
+    return explain.meaningful === false ? fill(t('holders.explainCaveat'), { text, note: t('holders.explainWeak') }) : text
   }
   if (explain.note === 'missing_totals') return t('holders.explainMissing')
   if (explain.note === 'below_threshold') return t('holders.explainWeak')
@@ -1725,7 +1776,7 @@ function DetailAnchor({ entry, holders, t }) {
     return note(t(`holders.unavailable.${reason}`))
   }
   const reports = entry === null || entry === undefined ? [] : (Array.isArray(entry.reports) ? entry.reports : []).filter((item) => isFiniteNumber(item?.holdShare))
-  if (reports.length === 0) return note(t('holders.none'))
+  if (reports.length === 0) return note(entry?.holdersFailed === true ? t('holders.fetchFailed') : t('holders.none'))
   const annual = reports.find((item) => item.report === '2025-12-31') ?? null
   const current = entry.current ?? null
   const inst = entry.institutions ?? null
@@ -1778,7 +1829,7 @@ function ExtremesCard({ extremes, t }) {
           h('tbody', null, rows.map((row) => h('tr', { key: row.date },
             h('td', { className: 'cnt-thleft' }, dateText(row.date)),
             h('td', { className: toneOf(row.net) }, yiText(row.net)),
-            h('td', null, isFiniteNumber(row.pct) ? `${percentileText(row.pct)}（${isFiniteNumber(row.n) ? row.n : NONE} 日）` : NONE),
+            h('td', null, isFiniteNumber(row.pct) ? fill(t('percentile.samples'), { pct: percentileText(row.pct), n: isFiniteNumber(row.n) ? row.n : NONE }) : NONE),
             h('td', { className: toneOf(row.benchmarkChgPct) }, pctText(row.benchmarkChgPct))))))))
 }
 
@@ -1859,7 +1910,8 @@ function Overview({ data, range, onRangeChange, onOpenEtf, watch, status, etfVie
     h('section', { className: 'cnt-quality', id: 'cnt-data-quality', 'aria-label': t('quality.title') },
       h('h2', { className: 'cnt-sectiontitle' }, t('quality.title')),
       h(DataStatusBar, { status, data, t }),
-      h(GapsPanel, { status, t })),
+      h(GapsPanel, { status, t }),
+      h(PendingPanel, { pending: data.pending, t })),
     h('div', { className: 'cnt-cardbodynote' }, t('holders.moved')))
 }
 
@@ -2017,6 +2069,13 @@ function EmptyState({ onSync, syncing, t }) {
     h(UpdateButton, { busy: syncing, onSync, t }))
 }
 
+function BackfillState({ progress, t }) {
+  return h('div', { className: 'cnt-empty' },
+    h('div', { className: 'cnt-emptytitle' }, t('backfill.title')),
+    h('div', { className: 'cnt-emptybody' }, t('backfill.body')),
+    h(ProgressBar, { progress, t }))
+}
+
 function ErrorState({ code, message, lastSyncAt, onRetry, t }) {
   return h('div', { className: 'cnt-empty' },
     h('div', { className: 'cnt-emptytitle' }, t('error.title')),
@@ -2081,12 +2140,13 @@ function UpdateButton({ busy, onSync, t, describedBy }) {
   }, busy ? t('syncing') : t('sync'))
 }
 
-function SyncActions({ syncing, updating, refreshing, lastSyncAt, onSync, onRefresh, now = Date.now(), t }) {
+function SyncActions({ syncing, updating, refreshing, lastSyncAt, stale, onSync, onRefresh, t }) {
   const busy = syncing || updating
-  const stale = !busy && isFiniteNumber(lastSyncAt) && now - lastSyncAt > SYNC_REMINDER_MS
+  // Staleness is a session fact from `/status` (a newer completed day exists), not wall-clock age.
+  const isStale = !busy && stale === true
   const note = busy
     ? t('sync.working')
-    : stale
+    : isStale
       ? t('sync.stale')
       : isFiniteNumber(lastSyncAt)
         ? fill(t('sync.last'), { time: timeText(lastSyncAt) })
@@ -2105,8 +2165,8 @@ function SyncActions({ syncing, updating, refreshing, lastSyncAt, onSync, onRefr
     h('div', {
       className: 'cnt-syncmeta',
       id: 'cnt-sync-note',
-      'data-tone': busy ? 'busy' : stale ? 'warn' : undefined,
-      role: busy || stale ? 'status' : undefined,
+      'data-tone': busy ? 'busy' : isStale ? 'warn' : undefined,
+      role: busy || isStale ? 'status' : undefined,
     }, note))
 }
 
@@ -2124,25 +2184,19 @@ function Page({ t }) {
   const [holders, setHolders] = useState({ status: 'idle', data: null, code: null })
   const [watch, setWatch] = useState({ status: 'idle', codes: null })
   const [liveStatus, setLiveStatus] = useState(null)
-  const [clock, setClock] = useState(Date.now())
   const [etfView, setEtfView] = useState(EMPTY_ETF_VIEW)
   const alive = useRef(true)
   const pageRef = useRef(null)
   const overviewScroll = useRef(0)
   const overviewSeq = useRef(0)
   const seriesSeq = useRef(0)
-  const backfillReloaded = useRef(false)
+  const statusRef = useRef(null)
 
   useEffect(() => {
     alive.current = true
     return () => {
       alive.current = false
     }
-  }, [])
-
-  useEffect(() => {
-    const timer = setInterval(() => setClock(Date.now()), CLOCK_TICK_MS)
-    return () => clearInterval(timer)
   }, [])
 
   useEffect(() => {
@@ -2210,6 +2264,7 @@ function Page({ t }) {
       try {
         const data = await requestJson('/status')
         if (cancelled || !alive.current || data === null || typeof data !== 'object') return
+        statusRef.current = statusStampOf(data)
         setLiveStatus(data)
         const next = liveSnapshotOf(data)
         setLive((current) => (sameLive(current, next) ? current : next))
@@ -2261,27 +2316,28 @@ function Page({ t }) {
   const updateBusy = syncBusy(syncing, effectiveState)
   const shouldPoll = effectiveState !== null && effectiveState !== 'ready'
 
+  // Poll fast while syncing; keep a slow heartbeat when ready so a scheduled 08:40/16:30 sync
+  // (or a manual sync from another tab) becomes visible without a page reload.
   useEffect(() => {
-    if (!shouldPoll) return undefined
     let cancelled = false
     const tick = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       try {
         const status = await requestJson('/status')
-        if (cancelled || !alive.current) return
+        if (cancelled || !alive.current || status === null || typeof status !== 'object') return
+        const prev = statusRef.current
+        const reload = statusNeedsReload(prev, status)
+        statusRef.current = statusStampOf(status)
         setLiveStatus(status)
         const next = liveSnapshotOf(status)
         setLive((current) => (sameLive(current, next) ? current : next))
-        if (next.state === 'ready' && !backfillReloaded.current) {
-          backfillReloaded.current = true
-          setReloadToken((value) => value + 1)
-        }
+        if (reload) setReloadToken((value) => value + 1)
       } catch {
         // A status probe failing must not blank the page; the overview banner still names real errors.
       }
     }
-    void tick()
-    const timer = setInterval(tick, STATUS_POLL_MS)
+    if (shouldPoll) void tick()
+    const timer = setInterval(tick, shouldPoll ? STATUS_POLL_MS : STATUS_HEARTBEAT_MS)
     return () => {
       cancelled = true
       clearInterval(timer)
@@ -2292,7 +2348,6 @@ function Page({ t }) {
     if (refreshing) return
     setRefreshing(true)
     setNotice(null)
-    backfillReloaded.current = false
     setReloadToken((value) => value + 1)
   }
 
@@ -2305,7 +2360,6 @@ function Page({ t }) {
       if (!alive.current) return
       const running = result !== null && typeof result === 'object' && result.running === true
       setNotice({ tone: 'info', text: running ? t('sync.running') : t('sync.fresh') })
-      backfillReloaded.current = false
       setLive({ state: running ? 'backfilling' : null, progress: null, lastSyncAt: null, revisions: null, reason: null })
       setReloadToken((value) => value + 1)
     } catch (failure) {
@@ -2329,6 +2383,7 @@ function Page({ t }) {
     if (overview.status === 'error' && data === null) return h(ErrorState, { code: overview.code, message: overview.message, lastSyncAt, onRetry: refresh, t })
     if (data === null) return null
     if (data.state === 'empty') return h(EmptyState, { onSync: sync, syncing: updateBusy, t })
+    if (data.asOf === null && effectiveState === 'backfilling') return h(BackfillState, { progress, t })
     if (selected !== null) {
       return h(DetailView, {
         selected,
@@ -2381,9 +2436,9 @@ function Page({ t }) {
           updating: effectiveState === 'backfilling',
           refreshing,
           lastSyncAt,
+          stale: liveStatus?.stale === true,
           onSync: sync,
           onRefresh: refresh,
-          now: clock,
           t,
         })),
       notice === null ? null : h('div', { className: 'cnt-banner', 'data-tone': notice.tone === 'error' ? 'error' : 'info', role: notice.tone === 'error' ? 'alert' : 'status' },
@@ -2402,6 +2457,22 @@ function Page({ t }) {
           onClick: () => globalThis.document?.getElementById?.('cnt-data-quality')?.scrollIntoView?.({ block: 'start' }),
         }, t('sync.viewQuality'))) : null,
       body))
+}
+
+function statusStampOf(status) {
+  return {
+    state: typeof status?.state === 'string' ? status.state : null,
+    lastSyncAt: isFiniteNumber(status?.lastSyncAt) ? status.lastSyncAt : null,
+  }
+}
+
+/** A finished backfill or a newer successful sync means every card must refetch. */
+function statusNeedsReload(previous, next) {
+  if (previous === null || previous === undefined || next === null || typeof next !== 'object') return false
+  const nextState = typeof next.state === 'string' ? next.state : null
+  const previousState = typeof previous.state === 'string' ? previous.state : null
+  if (previousState !== 'ready' && nextState === 'ready') return true
+  return isFiniteNumber(previous.lastSyncAt) && isFiniteNumber(next.lastSyncAt) && next.lastSyncAt > previous.lastSyncAt
 }
 
 function sameLive(left, right) {
@@ -2450,6 +2521,9 @@ exports.DetailView = DetailView
 exports.BasisNote = BasisNote
 exports.SyncActions = SyncActions
 exports.EmptyState = EmptyState
+exports.BackfillState = BackfillState
+exports.PendingPanel = PendingPanel
 exports.effectiveStateOf = effectiveStateOf
 exports.syncBusy = syncBusy
+exports.statusNeedsReload = statusNeedsReload
 exports.scrollChartIndexIntoView = scrollChartIndexIntoView

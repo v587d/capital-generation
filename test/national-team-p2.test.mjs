@@ -257,6 +257,70 @@ test('底仓：同步过但底仓缓存缺失时报读取失败，未同步才�
   assert.equal(holders.reason, 'upstream_failed')
 })
 
+test('分指数广度：分母用当日实际披露成员数，covered 随行返回', async () => {
+  const store = memoryStore()
+  const groupCodes = POOL.filter((etf) => etf.index === INDEX_GROUPS[0].index).map((etf) => etf.code)
+  const dropped = new Set(groupCodes.slice(0, 2))
+  for (const etf of POOL) {
+    const rows = DATES
+      .map((date, index) => ({ date, index, shares: sharesAt(index), close: closeAt(index) }))
+      .filter((row) => !(dropped.has(etf.code) && row.date === ASOF))
+      .map((row) => [row.date, row.shares, row.close])
+    await store.putSeriesRows(etf.code, rows)
+  }
+  await withCalendar(store, DATES)
+  const data = await serviceOf(store).overview('3m')
+  const partial = data.groups.find((group) => group.index === INDEX_GROUPS[0].index)
+  assert.equal(partial.count, 5)
+  assert.equal(partial.covered, 3, '当天只披露 3 只时，广度分母应为 3 而不是 5')
+  assert.ok(partial.inflow === null || partial.inflow <= partial.covered)
+  const full = data.groups.find((group) => group.index === INDEX_GROUPS[1].index)
+  assert.equal(full.covered, full.count)
+})
+
+test('时效判断：落后于已完成交易日才算陈旧，周末和夜间不误报', async () => {
+  const store = memoryStore()
+  const tuesday = Date.parse('2026-12-15T08:30:00+08:00')
+  await store.putState({
+    ...(await store.readState()),
+    lastRunAt: tuesday - 16 * 3_600_000,
+    lastTradeDate: '2026-12-11',
+    calendar: ['2026-12-10', '2026-12-11', '2026-12-14'],
+  })
+  const service = createService({ store, sync: idleSync, now: () => tuesday })
+  assert.equal((await service.status()).stale, true, '周一 12-14 已收盘，仍停在 12-11 应提示陈旧')
+  await store.putState({ ...(await store.readState()), lastTradeDate: '2026-12-14' })
+  assert.equal((await service.status()).stale, false, '已同步到最新已完成交易日不应提示陈旧')
+
+  const saturday = Date.parse('2026-12-12T18:00:00+08:00')
+  await store.putState({
+    ...(await store.readState()),
+    lastRunAt: saturday - 12 * 3_600_000,
+    lastTradeDate: '2026-12-11',
+    calendar: ['2026-12-10', '2026-12-11'],
+  })
+  const weekend = createService({ store, sync: idleSync, now: () => saturday })
+  assert.equal((await weekend.status()).stale, false, '周末没有新交易日，不应按 8 小时墙钟误报')
+})
+
+test('底仓失败标记：service 原样透传 holdersFailed，供页面区分未披露与取数失败', async () => {
+  const store = memoryStore()
+  for (const etf of POOL) await store.putSeriesRows(etf.code, [[ASOF, 1_000_000_000, 4]])
+  await store.putCalibration({
+    capturedAt: NOW,
+    anchorReport: '2025-12-31',
+    reason: null,
+    totals: {},
+    entries: [
+      { code: POOL_CODES[0], reports: [], institutions: { asOf: null, insPositionPct: null }, holdersFailed: true },
+      { code: POOL_CODES[1], reports: [], institutions: { asOf: null, insPositionPct: null }, holdersFailed: false },
+    ],
+  })
+  const holders = await serviceOf(store, { holderCredential: async () => true }).holders()
+  assert.equal(holders.entries.find((entry) => entry.code === POOL_CODES[0]).holdersFailed, true)
+  assert.equal(holders.entries.find((entry) => entry.code === POOL_CODES[1]).holdersFailed, false)
+})
+
 test('同步进行中：overview 报 backfilling，页面才会轮询进度并在收尾后自动刷新', async () => {
   const store = await seeded()
   const service = createService({

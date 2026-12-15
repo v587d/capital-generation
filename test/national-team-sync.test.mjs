@@ -30,15 +30,16 @@ function countingStore(store) {
 }
 
 function fakeUpstream(overrides = {}) {
+  const calendar = overrides.calendar ?? CALENDAR
   const calls = { sse: [], szse: [], closes: [], nav: [], quotes: 0, topHolders: [] }
   const ms = (date) => Date.parse(`${date}T00:00:00+08:00`)
   const upstream = {
     calls,
     async tradingCalendar() {
-      return CALENDAR
+      return calendar
     },
     async sseSnapshot(date) {
-      const target = date ?? CALENDAR.at(-1)
+      const target = date ?? calendar.at(-1)
       calls.sse.push(target)
       if (overrides.failSseDates?.includes(target)) throw new Error(`SSE down on ${target}`)
       if (overrides.emptySseDates?.includes(target)) return []
@@ -50,29 +51,30 @@ function fakeUpstream(overrides = {}) {
       }))
     },
     async szseSnapshot() {
-      return [{ trade_date: CALENDAR.at(-1), fund_code: '159999', fund_name: 'A500ETF测试', shares: 1 }]
+      return [{ trade_date: calendar.at(-1), fund_code: '159999', fund_name: 'A500ETF测试', shares: 1 }]
     },
     async szseHistory(code, start, end) {
       calls.szse.push({ code, start, end })
+      if (overrides.szseHistory) return overrides.szseHistory(code, start, end)
       return {
         code,
         name: null,
-        rows: CALENDAR.filter((date) => date >= start && date <= end).map((date) => ({ trade_date: date, shares: sharesOn(date, code) })),
+        rows: calendar.filter((date) => date >= start && date <= end).map((date) => ({ trade_date: date, shares: sharesOn(date, code) })),
       }
     },
     async closes(thscode) {
       calls.closes.push(thscode)
-      return new Map(CALENDAR.map((date) => [date, CLOSE[date]]))
+      return new Map(calendar.map((date) => [date, CLOSE[date] ?? 4.2]))
     },
     async indexSeries() {
-      return new Map(CALENDAR.map((date) => [date, 4000 + CALENDAR.indexOf(date)]))
+      return new Map(calendar.map((date) => [date, 4000 + calendar.indexOf(date)]))
     },
     async holdersCredential() {
       return overrides.credentialMissing !== true
     },
     async topHolders(thscode) {
       calls.topHolders.push(thscode)
-      if (overrides.failHolders === true) throw new Error('Fuyao 底仓接口不可用')
+      if (overrides.failHolders === true || overrides.failHoldersFor?.includes(thscode)) throw new Error('Fuyao 底仓接口不可用')
       return [
         { holder_name: '中央汇金投资有限责任公司', hold_share: 100_000, hold_rate_pct: 10, report_date_ms: ms('2025-12-31') },
         { holder_name: '中央汇金资产管理有限责任公司', hold_share: 50_000, hold_rate_pct: 5, report_date_ms: ms('2025-12-31') },
@@ -85,15 +87,15 @@ function fakeUpstream(overrides = {}) {
     },
     async navLatest(thscode) {
       calls.nav.push({ thscode, range: 'latest' })
-      return [[CALENDAR.at(-1), 4.2]]
+      return [[calendar.at(-1), 4.2]]
     },
     async navRange(thscode) {
       calls.nav.push({ thscode, range: 'twoyear' })
-      return CALENDAR.map((date) => [date, 4.2])
+      return calendar.map((date) => [date, 4.2])
     },
     async quotes(thscodes) {
       calls.quotes += 1
-      return thscodes.map((thscode) => ({ code: thscode.slice(0, 6), tradeDate: CALENDAR.at(-1), amountYuan: 1_000_000_000 }))
+      return thscodes.map((thscode) => ({ code: thscode.slice(0, 6), tradeDate: calendar.at(-1), amountYuan: 1_000_000_000 }))
     },
   }
   return upstream
@@ -151,11 +153,12 @@ test('首次同步：写入池内全部代码、最后交易日与新上市队�
   // Per trading day + one market-wide snapshot for the new-listing queue + one per annual report date
   // (fund total shares at 2024/2025 year-end, needed by 解释度).
   assert.equal(upstream.calls.sse.length, CALENDAR.length + 1 + 2, '第一轮按交易日逐日取 SSE 快照 + 全市场快照 + 两个报告日总份额')
+  assert.equal(upstream.calls.sse[0], CALENDAR.at(-1), '首轮回补应从最新交易日开始，不是从一年前开始')
   upstream.calls.sse.length = 0
   sync.sync()
   await settle(sync)
-  // Only the two most recent published sessions are re-read; older days are already final.
-  assert.deepEqual(upstream.calls.sse, ['2026-11-27', '2026-11-30'])
+  // Only the two most recent published sessions are re-read (newest first); older days are final.
+  assert.deepEqual(upstream.calls.sse, ['2026-11-30', '2026-11-27'])
   const second = await store.readState()
   assert.equal(second.revisions, state.revisions, '未变化的重读不应记修订')
 })
@@ -286,6 +289,87 @@ test('快照偶发空读：重试一次拿到数据，不记 no_snapshot 缺口'
   const state = await store.readState()
   assert.equal(state.gaps.some((gap) => gap.reason === 'no_snapshot'), false, '瞬时空读不应记缺口')
   assert.equal((await store.readSeries('510300')).rows.some((row) => row[0] === target), true)
+})
+
+test('新交易日推进：日历出现周一后 cutoff 不得被旧的 lastTradeDate 钉住', async () => {
+  const store = memoryStore()
+  const tuesday = Date.parse('2026-12-15T08:30:00+08:00')
+  const calendar = ['2026-12-10', '2026-12-11', '2026-12-14']
+  const prior = emptyState()
+  prior.lastRunAt = tuesday - 16 * 3_600_000
+  prior.lastTradeDate = '2026-12-11'
+  prior.calendar = ['2026-12-10', '2026-12-11']
+  await store.putState(prior)
+  for (const etf of POOL) {
+    await store.putSeriesRows(etf.code, [
+      ['2026-12-10', sharesOn('2026-12-10', etf.code), 4.1],
+      ['2026-12-11', sharesOn('2026-12-11', etf.code), 4.2],
+    ])
+  }
+  const upstream = fakeUpstream({ calendar })
+  const sync = createSync({ store, upstream, now: () => tuesday })
+  sync.sync()
+  await settle(sync)
+
+  assert.ok(upstream.calls.sse.includes('2026-12-14'), `周一已收盘且已披露，必须请求 12-14：${JSON.stringify(upstream.calls.sse)}`)
+  const state = await store.readState()
+  assert.equal(state.lastTradeDate, '2026-12-14', '同步后 lastTradeDate 必须推进到最新已披露交易日')
+  assert.equal((await store.readSeries('510300')).rows.at(-1)[0], '2026-12-14')
+  assert.equal((await store.readSeries('159919')).rows.at(-1)[0], '2026-12-14')
+  assert.equal(state.gaps.some((gap) => gap.date === '2026-12-14'), false)
+})
+
+test('深市缺口：未返回的交易日进 gaps，补到数据后自动清除', async () => {
+  const store = memoryStore()
+  const target = CALENDAR.at(-1)
+  const szCode = POOL.find((etf) => etf.exchange === 'SZ').code
+  const upstream = fakeUpstream({
+    szseHistory: async (code, start, end) => ({
+      code,
+      name: null,
+      rows: CALENDAR
+        .filter((date) => date >= start && date <= end)
+        .filter((date) => !(code === szCode && date === target))
+        .map((date) => ({ trade_date: date, shares: sharesOn(date, code) })),
+    }),
+  })
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const first = await store.readState()
+  assert.ok(first.gaps.some((gap) => gap.code === szCode && gap.date === target && gap.reason === 'not_disclosed'),
+    `深交所未返回的日期应进缺口：${JSON.stringify(first.gaps)}`)
+
+  upstream.szseHistory = async (code, start, end) => ({
+    code,
+    name: null,
+    rows: CALENDAR
+      .filter((date) => date >= start && date <= end)
+      .map((date) => ({ trade_date: date, shares: sharesOn(date, code) })),
+  })
+  sync.sync()
+  await settle(sync)
+  const second = await store.readState()
+  assert.equal(second.gaps.some((gap) => gap.code === szCode && gap.date === target), false, '补到数据后缺口应清除')
+})
+
+test('底仓单只失败：标记 holdersFailed，下轮同步会重试而不是等 24h', async () => {
+  const store = memoryStore()
+  const upstream = fakeUpstream({ failHoldersFor: ['510300.SH'] })
+  const sync = createSync({ store, upstream, now: () => NOW })
+  sync.sync()
+  await settle(sync)
+  const calibration = await store.readCalibration()
+  const failed = calibration.entries.find((entry) => entry.code === '510300')
+  assert.equal(failed.holdersFailed, true)
+  assert.equal(calibration.entries.find((entry) => entry.code === '510050').holdersFailed, false)
+  assert.equal(upstream.calls.topHolders.length, POOL.length)
+  const retryAt = NOW + 60_000
+  const retry = createSync({ store, upstream: fakeUpstream(), now: () => retryAt })
+  retry.sync()
+  await settle(retry)
+  const next = await store.readCalibration()
+  assert.equal(next.entries.find((entry) => entry.code === '510300').holdersFailed, false, '失败项下一轮应重取成功')
 })
 
 test('跨周末：周一重读周五盘后预估并记修订，今日未披露不请求也不记缺口', async () => {

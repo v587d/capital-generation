@@ -238,6 +238,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       return {
         index: group.index,
         count: codes.length,
+        covered: amounts.length,
         net,
         buy,
         sell: net === null ? null : net - buy,
@@ -270,6 +271,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
     const groups = groupStats.map((group) => ({
       index: group.index,
       count: group.count,
+      covered: group.covered,
       net: group.net,
       buy: group.buy,
       sell: group.sell,
@@ -524,6 +526,8 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
         index: etf.index,
         reports,
         institutions,
+        holdersFailed: entry?.holdersFailed === true,
+        institutionsFailed: entry?.institutionsFailed === true,
         current: {
           asOf,
           totalShare: row === undefined ? null : row[1],
@@ -574,6 +578,18 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
     return out
   }
 
+  /**
+   * A newer completed session exists in the stored calendar that `lastTradeDate` does not cover.
+   * Wall-clock age is the wrong signal: overnight and over a weekend an 8h-old sync is still the
+   * latest possible data, while one missed session is genuinely stale.
+   */
+  const staleOf = (state, dates, stamp) => {
+    if (!(state.lastRunAt > 0) || typeof state.lastTradeDate !== 'string') return false
+    const today = beijingParts(stamp).date
+    const expected = dates.filter((date) => date < today).at(-1)
+    return expected !== undefined && state.lastTradeDate < expected
+  }
+
   async function status() {
     // The 2s poll only needs state and shares; reading NAV/indices/calibration here is wasted work.
     const [state, seriesMap, live] = await Promise.all([
@@ -588,6 +604,7 @@ export function createService({ store, sync, now = () => Date.now(), holderCrede
       state: live.running ? 'backfilling' : state.lastRunAt > 0 ? 'ready' : 'empty',
       lastSyncAt: state.lastRunAt,
       lastTradeDate: state.lastTradeDate,
+      stale: staleOf(state, dates, now()),
       progress: live.progress,
       running: live.running,
       phase: live.phase,
