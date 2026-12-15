@@ -29,10 +29,10 @@ function fakeSession(id, parentSession) {
   }
 }
 
-function fakeCtx({ sessions, projections, logger } = {}) {
+function fakeCtx({ sessions, agents, logger } = {}) {
   const services = new Map()
   if (sessions !== undefined) services.set('sessions', sessions)
-  if (projections !== undefined) services.set('sessionProjections', projections)
+  if (agents !== undefined) services.set('agents', agents)
   return {
     get: (name) => services.get(name),
     logger,
@@ -40,7 +40,7 @@ function fakeCtx({ sessions, projections, logger } = {}) {
 }
 
 // turnStopping: false = no hook, true = registered, 'reject' = registration returns undefined.
-function fakeEventCtx({ sessions, projections, logger, turnStopping = false } = {}) {
+function fakeEventCtx({ sessions, agents, logger, turnStopping = false } = {}) {
   const listeners = []
   const disposed = []
   const turnStoppingListeners = []
@@ -59,7 +59,7 @@ function fakeEventCtx({ sessions, projections, logger, turnStopping = false } = 
   const ctx = {
     get: (name) => {
       if (name === 'sessions') return sessions
-      if (name === 'sessionProjections') return projections
+      if (name === 'agents') return agents
       return undefined
     },
     on: (event, listener) => { listeners.push({ event, listener }); return () => {} },
@@ -73,7 +73,7 @@ function fakeEventCtx({ sessions, projections, logger, turnStopping = false } = 
 // Cordis-shaped ctx with get/on/effect on the prototype. Spread copies own properties
 // only, so `{ ...ctx }` loses get and publish silently never runs.
 class PrototypeCtx {
-  constructor({ sessions, projections, turnStopping = false }) {
+  constructor({ sessions, agents, turnStopping = false }) {
     this.listeners = []
     this.turnStoppingListeners = []
     const root = {
@@ -83,13 +83,13 @@ class PrototypeCtx {
       root.onTurnStopping = (listener) => { this.turnStoppingListeners.push(listener); return () => {} }
     }
     this._sessions = sessions
-    this._projections = projections
+    this._agents = agents
     this.root = root
   }
 
   get(name) {
     if (name === 'sessions') return this._sessions
-    if (name === 'sessionProjections') return this._projections
+    if (name === 'agents') return this._agents
     return undefined
   }
 
@@ -147,7 +147,7 @@ test('resolveOwnerSession：fork/branch 顶层会话是根，不沿 seed 谱系�
   resetChartEventPending()
   const publisher = createChartEventPublisher(fakeCtx({
     sessions,
-    projections: { stateOf: () => ({ openTurnStartSeq: 1, lastTurn: 7 }) },
+    agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 1, lastTurn: 7 }) },
   }))
   assert.ok(publisher)
   assert.equal(publisher.publish({ ...baseInput, ownerSessionId: 'main-branch' }), true)
@@ -163,7 +163,7 @@ test('publishMany：一次事件携带全部文件，回合上限按事件计数
   const main = fakeSession('main-1')
   const publisher = createChartEventPublisher(fakeCtx({
     sessions: { get: (id) => (id === 'main-1' ? main : undefined) },
-    projections: { stateOf: () => ({ openTurnStartSeq: 100, lastTurn: 7 }) },
+    agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 100, lastTurn: 7 }) },
   }))
   assert.ok(publisher?.publishMany)
   const inputs = Array.from({ length: 20 }, (_value, index) => ({
@@ -215,7 +215,7 @@ test('ctx 组装：对象展开会丢掉原型方法（事故形态），显式�
   const main = fakeSession('main-1')
   const raw = new PrototypeCtx({
     sessions: { get: (id) => (id === 'main-1' ? main : undefined) },
-    projections: { stateOf: () => ({ openTurnStartSeq: 100, lastTurn: 3 }) },
+    agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 100, lastTurn: 3 }) },
     turnStopping: true,
   })
 
@@ -242,9 +242,9 @@ test('createChartEventPublisher：服务缺失时返回 undefined（可选通道
   assert.equal(createChartEventPublisher(fakeCtx({})), undefined)
   assert.equal(createChartEventPublisher(fakeCtx({ sessions: { get: () => undefined } })), undefined)
   assert.equal(
-    createChartEventPublisher(fakeCtx({ sessions: { get: () => undefined }, projections: {} })),
+    createChartEventPublisher(fakeCtx({ sessions: { get: () => undefined }, agents: {} })),
     undefined,
-    'projections 缺 stateOf 时同样不可用',
+    'agents 缺 turnBoundaryOf 时同样不可用',
   )
 })
 
@@ -253,8 +253,8 @@ test('publish：事件写进根会话的当前 turn，并被同 turn 上限拦�
   const junior = fakeSession('junior-1', 'main-1')
   const sessions = { get: (id) => ({ 'main-1': main, 'junior-1': junior })[id] }
   const visited = []
-  const projections = { stateOf: (session) => { visited.push(session.id); return { openTurnStartSeq: 99, lastTurn: 6 } } }
-  const publisher = createChartEventPublisher(fakeCtx({ sessions, projections }))
+  const agents = { turnBoundaryOf: (session) => { visited.push(session.id); return { openTurnStartSeq: 99, lastTurn: 6 } } }
+  const publisher = createChartEventPublisher(fakeCtx({ sessions, agents }))
   assert.ok(publisher)
 
   assert.equal(publisher.publish({ ...baseInput, ownerSessionId: 'junior-1' }), true)
@@ -279,7 +279,7 @@ test('publish：回合之间出图先寄存；拿不到 agent/turn-stopping 时�
   // While main waits on a child, openTurnStartSeq is null and lastTurn points at a
   // finished turn; reusing it would file delivery into the previous round.
   let boundary = { openTurnStartSeq: null, lastTurn: 4 }
-  const { ctx, listeners } = fakeEventCtx({ sessions, projections: { stateOf: () => boundary } })
+  const { ctx, listeners } = fakeEventCtx({ sessions, agents: { turnBoundaryOf: () => boundary } })
   const publisher = createChartEventPublisher(ctx)
   assert.ok(publisher)
 
@@ -331,7 +331,7 @@ test('publish：ownerSessionId 是孙会话时，寄存的图仍能被 owner 的
   let boundary = { openTurnStartSeq: null, lastTurn: 4 }
   const { ctx, turnStoppingListeners } = fakeEventCtx({
     sessions: { get: (id) => byId[id] },
-    projections: { stateOf: () => boundary },
+    agents: { turnBoundaryOf: () => boundary },
     turnStopping: true,
   })
   const publisher = createChartEventPublisher(ctx)
@@ -361,7 +361,7 @@ test('publish：turn-stopping 注册失败（适配器返回 undefined）时必�
   let boundary = { openTurnStartSeq: null, lastTurn: 4 }
   const { ctx, listeners, turnStoppingListeners } = fakeEventCtx({
     sessions,
-    projections: { stateOf: () => boundary },
+    agents: { turnBoundaryOf: () => boundary },
     turnStopping: 'reject',
   })
   const publisher = createChartEventPublisher(ctx)
@@ -390,7 +390,7 @@ test('publish：寄存必须跨发布器实例存活（出图与冲刷是两个�
   let boundary = { openTurnStartSeq: null, lastTurn: 4 }
   const { ctx, turnStoppingListeners } = fakeEventCtx({
     sessions,
-    projections: { stateOf: () => boundary },
+    agents: { turnBoundaryOf: () => boundary },
     turnStopping: true,
   })
 
@@ -419,10 +419,10 @@ test('publish：寄存必须跨发布器实例存活（出图与冲刷是两个�
 test('createChartEventPublisher：生产形态（每次传新 ctx）必须复用同一个单例', () => {
   const main = fakeSession('main-1')
   const sessions = { get: (id) => (id === 'main-1' ? main : undefined) }
-  const projections = { stateOf: () => ({ openTurnStartSeq: null, lastTurn: 4 }) }
+  const agents = { turnBoundaryOf: () => ({ openTurnStartSeq: null, lastTurn: 4 }) }
   const { ctx, turnStoppingListeners } = fakeEventCtx({
     sessions,
-    projections,
+    agents,
     turnStopping: true,
   })
 
@@ -443,7 +443,7 @@ test('publish：agent/turn-stopping 在场时，寄存的图在该轮关闭前�
   let boundary = { openTurnStartSeq: null, lastTurn: 4 }
   const { ctx, listeners, turnStoppingListeners } = fakeEventCtx({
     sessions,
-    projections: { stateOf: () => boundary },
+    agents: { turnBoundaryOf: () => boundary },
     turnStopping: true,
   })
   const publisher = createChartEventPublisher(ctx)
@@ -483,21 +483,21 @@ test('publish：回合打开时立即写入，turn 缺失 / append 抛错都只�
   const main = fakeSession('main-1')
   const sessions = { get: () => main }
 
-  const noTurn = createChartEventPublisher(fakeCtx({ sessions, projections: { stateOf: () => ({ openTurnStartSeq: 10, lastTurn: 0 }) } }))
+  const noTurn = createChartEventPublisher(fakeCtx({ sessions, agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 10, lastTurn: 0 }) } }))
   assert.equal(noTurn.publish(baseInput), false, 'turn 0（会话还没真正开过回合）不得写入')
   assert.equal(main.appended.length, 0)
 
-  const openTurn = createChartEventPublisher(fakeCtx({ sessions, projections: { stateOf: () => ({ openTurnStartSeq: 10, lastTurn: 3 }) } }))
+  const openTurn = createChartEventPublisher(fakeCtx({ sessions, agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 10, lastTurn: 3 }) } }))
   assert.equal(openTurn.publish(baseInput), true)
   assert.equal(main.appended[0].data.turn, 3)
 
   const original = main.append
   main.append = () => { throw new Error('persistence down') }
-  const throwing = createChartEventPublisher(fakeCtx({ sessions, projections: { stateOf: () => ({ openTurnStartSeq: 10, lastTurn: 3 }) } }))
+  const throwing = createChartEventPublisher(fakeCtx({ sessions, agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 10, lastTurn: 3 }) } }))
   assert.equal(throwing.publish(baseInput), false, 'append 抛错不得冒泡到出图路径')
   main.append = original
 
-  const missingOwner = createChartEventPublisher(fakeCtx({ sessions: { get: () => undefined }, projections: { stateOf: () => ({ openTurnStartSeq: 10, lastTurn: 3 }) } }))
+  const missingOwner = createChartEventPublisher(fakeCtx({ sessions: { get: () => undefined }, agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 10, lastTurn: 3 }) } }))
   assert.equal(missingOwner.publish(baseInput), false)
 })
 
@@ -505,7 +505,7 @@ test('publish：告警只报一次，避免每个 turn 刷屏', () => {
   const warnings = []
   const publisher = createChartEventPublisher(fakeCtx({
     sessions: { get: () => undefined },
-    projections: { stateOf: () => ({ openTurnStartSeq: 99, lastTurn: 3 }) },
+    agents: { turnBoundaryOf: () => ({ openTurnStartSeq: 99, lastTurn: 3 }) },
     logger: { warn: (message) => warnings.push(message) },
   }))
   publisher.publish(baseInput)

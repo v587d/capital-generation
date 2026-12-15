@@ -49,22 +49,10 @@ function fakeService(overrides = {}) {
   }
 }
 
-test('认证围栏：401 在任何路径解析和 body 读取之前返回', async () => {
+test('路由分发：查询参数与响应信封正常工作', async () => {
   const service = fakeService()
-  const handler = createRouteHandler(service, { sync() {} }, { authorize: () => 401 })
-  const response = await invoke(handler, { method: 'POST', url: `${ROUTE_PATH}/sync`, body: { secret: true } })
-  assert.equal(response.status, 401)
-  assert.equal(response.headers['cache-control'], 'no-store')
-  assert.equal(service.calls.length, 0, '未认证请求不得触达服务层')
-})
-
-test('认证围栏：authorize 抛错按 401 失败关闭；放行后正常分发', async () => {
-  const service = fakeService()
-  const failing = createRouteHandler(service, { sync() {} }, { authorize: () => { throw new Error('boom') } })
-  assert.equal((await invoke(failing)).status, 401)
-
-  const open = createRouteHandler(service, { sync() {} }, { authorize: () => undefined })
-  const response = await invoke(open, { url: `${ROUTE_PATH}/overview?range=6m` })
+  const handler = createRouteHandler(service, { sync() {} })
+  const response = await invoke(handler, { url: `${ROUTE_PATH}/overview?range=6m` })
   assert.equal(response.status, 200)
   assert.equal(response.json.ok, true)
   assert.deepEqual(service.calls[0], ['overview', '6m'])
@@ -157,12 +145,8 @@ test('同步：请求体超过上限返回 400，不让读取异常变成 500', 
   assert.equal(response.json.code, 'invalid_query')
 })
 
-test('底仓接口：同样先过认证围栏，服务层没有 holders 时给 503', async () => {
+test('底仓接口：服务层没有 holders 时给 503', async () => {
   const service = fakeService()
-  const fenced = createRouteHandler(service, { sync() {} }, { authorize: () => 401 })
-  const denied = await invoke(fenced, { url: `${ROUTE_PATH}/holders` })
-  assert.equal(denied.status, 401)
-
   const missing = await invoke(createRouteHandler(service, { sync() {} }), { url: `${ROUTE_PATH}/holders` })
   assert.equal(missing.status, 503)
   assert.equal(missing.json.ok, false)

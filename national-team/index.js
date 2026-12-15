@@ -55,29 +55,14 @@ export function apply(ctx) {
     sync: () => desk.sync.sync(),
   })
 
-  /**
-   * Auth resolves lazily: an absent `connection` means the desktop/no-auth plane, a throwing one
-   * fails closed with 401. Same fence as the watchlist route.
-   */
-  const authorize = (req) => {
-    let connection
-    try {
-      connection = ctx.get('connection')
-    } catch {
-      return 401
-    }
-    if (connection === undefined || connection === null) return undefined
-    if (typeof connection.requestRejection !== 'function') return undefined
-    return connection.requestRejection(req)
-  }
-
   const registerRoute = (webCtx) => {
     webCtx.effect(
       () => {
         const dispose = webCtx.webServer.register({
           kind: 'prefix',
           path: ROUTE_PATH,
-          handler: createRouteHandler(desk.service, desk.sync, { authorize }),
+          auth: 'required',
+          handler: createRouteHandler(desk.service, desk.sync),
         })
         return () => {
           if (typeof dispose === 'function') dispose()

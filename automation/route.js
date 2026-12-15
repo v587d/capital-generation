@@ -1,6 +1,6 @@
 /**
- * `/capital-automation/*` route. Authentication is the first statement: a rejected request
- * never reads the body, a task id, or storage. Bodies are strict JSON and capped before parsing.
+ * `/capital-automation/*` route. The host WebServer enforces `auth: 'required'` before dispatch, so
+ * rejected requests never read the body, a task id, or storage. Bodies are strict JSON and capped.
  */
 import { MAX_REQUEST_BODY_BYTES } from './defaults.js'
 import { AutomationError } from './service.js'
@@ -19,13 +19,6 @@ function send(res, status, payload, extraHeaders = {}) {
   res.setHeader('x-content-type-options', 'nosniff')
   for (const [name, value] of Object.entries(extraHeaders)) res.setHeader(name, value)
   res.end(body)
-}
-
-function plain(res, status, text) {
-  res.statusCode = status
-  res.setHeader('content-type', 'text/plain; charset=utf-8')
-  res.setHeader('cache-control', 'no-store')
-  res.end(text)
 }
 
 function requestIdOf() {
@@ -138,25 +131,10 @@ function queryOf(url, allowedKeys, maxKeys = MAX_QUERY_KEYS) {
 }
 
 export function createAutomationRouteHandler(service, options = {}) {
-  const authorize = options.authorize
   const logger = options.logger
   return async function handler(req, res) {
     const requestId = requestIdOf()
     res.setHeader('x-request-id', requestId)
-    if (typeof authorize !== 'function') {
-      plain(res, 401, 'unauthorized')
-      return
-    }
-    let rejection
-    try {
-      rejection = authorize(req)
-    } catch {
-      rejection = 401
-    }
-    if (rejection !== undefined && rejection !== null) {
-      plain(res, rejection, rejection === 401 ? 'unauthorized' : 'forbidden')
-      return
-    }
     let url
     const rawUrl = req.url ?? '/'
     if (typeof rawUrl !== 'string') {

@@ -11,6 +11,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 
+import { rootContextOf } from './context-root.js'
 import { createChartDelivery, type AssistantStreamFrameLike, type DeliveryAgentLike } from './chart/delivery.js'
 import { createChartEventPublisher } from './chart/events.js'
 import { chartEventContextOf } from './chart/event-context.js'
@@ -33,7 +34,16 @@ interface DescendantRow {
 }
 
 interface ProjectionsLike {
-  stateOf(session: SessionLike, key: string): unknown
+  getProjections(session: SessionLike, keys?: readonly string[]): { values?: { inbox?: unknown } } | undefined
+}
+
+function inboxFromProjections(projections: ProjectionsLike | undefined, session: SessionLike): InboxState | undefined {
+  try {
+    const inbox = projections?.getProjections(session, ['inbox'])?.values?.inbox
+    return inbox !== null && typeof inbox === 'object' ? inbox as InboxState : undefined
+  } catch {
+    return undefined
+  }
 }
 
 interface SubagentsLike {
@@ -47,7 +57,7 @@ interface SubagentsLike {
 export async function chartDeliveryBlocker(ctx: Context, session: SessionLike): Promise<string | undefined> {
   const projections = ctx.get('sessionProjections') as ProjectionsLike | undefined
   try {
-    const inbox = projections?.stateOf(session, 'inbox') as InboxState | undefined
+    const inbox = inboxFromProjections(projections, session)
     // A settlement notice can race the closing answer; it must not block the card. Any relay or
     // human input still means another model step is pending.
     const pending = [...(inbox?.['next-turn'] ?? []), ...(inbox?.['next-step'] ?? [])]
@@ -80,18 +90,11 @@ export async function chartDeliveryBlocker(ctx: Context, session: SessionLike): 
 
 function inboxOf(ctx: Context): ((session: SessionLike) => InboxState | undefined) {
   const projections = ctx.get('sessionProjections') as ProjectionsLike | undefined
-  return (session) => {
-    try {
-      return projections?.stateOf(session, 'inbox') as InboxState | undefined
-    } catch {
-      return undefined
-    }
-  }
+  return (session) => inboxFromProjections(projections, session)
 }
 
 interface MaybeListenerContext {
   on?(event: string, listener: (...args: unknown[]) => void): unknown
-  root?: unknown
 }
 
 export function apply(ctx: Context): void {
@@ -129,7 +132,7 @@ export function apply(ctx: Context): void {
     }))
   }
   // Session events are not agent-scoped: listen on the unscoped root and filter by payload.
-  const listen = (eventCtx.root ?? ctx) as MaybeListenerContext
+  const listen = rootContextOf(ctx) as unknown as MaybeListenerContext
   if (typeof listen.on === 'function') {
     disposers.push(listen.on('session/event', (...args: unknown[]) => {
       const session = args[0] as SessionLike | undefined

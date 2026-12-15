@@ -8,6 +8,7 @@
  * The analyst's outgoing peer sends also carry the §5.6 round-trip budget: the send edge stops the
  * fourth request, and `validateArtifact` re-checks the recorded exchanges per `task_id`.
  */
+import { rootContextOf } from '../context-root.js'
 import type { GuardedExecution, PolicyContext } from './root-tool-policy.js'
 import { agentSessionId, recordGuardDecision } from './root-tool-policy.js'
 import { readPresetClaim } from '../preset-claim.js'
@@ -139,7 +140,7 @@ interface GuardRuntime {
 
 /** Install globally once; a created-time gate misses manually opened modes. */
 export function registerSendMessageGuard(ctx: PolicyContext): void {
-  const ref = ctx.root ?? ctx
+  const ref = rootContextOf(ctx)
   if (installedGuardRoots.has(ref)) return
   installedGuardRoots.add(ref)
   const reason = sendMessageGuardReasonFor(ctx)

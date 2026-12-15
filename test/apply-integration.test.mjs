@@ -314,6 +314,7 @@ test('tools/selected-skills：角色节 + provider + configEditor 兜底（setti
       },
     },
     effect(callback) { cleanups.push(callback()) },
+    inject() {},
     on() { return () => {} },
   }
   const agent = {

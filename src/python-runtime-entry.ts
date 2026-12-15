@@ -14,12 +14,13 @@ interface ProfileContextLike {
   packageManager?: PnpmInvocation
 }
 
-interface ConnectionLike {
-  requestRejection?(req: unknown): number | undefined | null
-}
-
 interface WebServerLike {
-  register(route: { kind: 'prefix'; path: string; handler: (req: unknown, res: unknown) => Promise<void> }): () => void
+  register(route: {
+    kind: 'prefix'
+    path: string
+    auth: 'required'
+    handler: (req: unknown, res: unknown) => Promise<void>
+  }): () => void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -64,21 +65,11 @@ export function apply(ctx: Context): void {
 
   ctx.inject(['webServer'], (webCtx) => {
     const web = webCtx as unknown as { webServer: WebServerLike; effect(callback: () => () => void, label?: string): void }
-    const authorize = (req: unknown) => {
-      let connection: ConnectionLike | undefined
-      try {
-        connection = ctx.get('connection') as ConnectionLike | undefined
-      } catch {
-        return 401
-      }
-      if (connection === undefined || connection === null) return undefined
-      if (typeof connection.requestRejection !== 'function') return undefined
-      return connection.requestRejection(req)
-    }
-    const handler = createPythonRuntimeHandler(manager, authorize)
+    const handler = createPythonRuntimeHandler(manager)
     web.effect(() => web.webServer.register({
       kind: 'prefix',
       path: '/python-runtime',
+      auth: 'required',
       handler: handler as unknown as (req: unknown, res: unknown) => Promise<void>,
     }), 'python-runtime: HTTP routes')
   })

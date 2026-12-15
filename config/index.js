@@ -116,7 +116,7 @@ export const Config = z.object({
  * Read-only route for the "Selected Skills" detail hover: serves the packaged
  * SKILL.md snapshot from disk instead of shipping ~750 KB in the client bundle.
  * Request names only index a precomputed Map (never path fragments). Same auth
- * fence as `/capital-charts` (`requestRejection`).
+ * policy as `/capital-charts` (`auth: 'required'`).
  */
 export const SKILL_DOC_ROUTE = '/capital-skills'
 /** Byte cap per document: oversized files are rejected whole, never truncated. */
@@ -144,28 +144,11 @@ function sendJson(res, status, payload) {
   res.end(JSON.stringify(payload))
 }
 
-/** `options.authorize` = `(req) => 401 | 403 | undefined`; non-empty rejects without touching fs. */
+/** Authentication is enforced by the host WebServer route policy before the handler touches fs. */
 export function createSkillDocHandler(options = {}) {
   const readFile = options.readFile ?? ((target) => fsModule().readFileSync(target, 'utf8'))
   const statSize = options.statSize ?? ((target) => fsModule().statSync(target).size)
-  const authorize = options.authorize
   return async function handler(req, res) {
-    if (typeof authorize === 'function') {
-      let rejection
-      try {
-        rejection = authorize(req)
-      } catch {
-        // Fail closed: an authorizer that cannot answer must not mean "no auth".
-        rejection = 401
-      }
-      if (rejection !== undefined && rejection !== null) {
-        res.statusCode = rejection
-        res.setHeader('content-type', 'text/plain; charset=utf-8')
-        res.setHeader('cache-control', 'no-store')
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-        return
-      }
-    }
     if (req?.method !== 'GET') {
       sendJson(res, 405, { error: 'method_not_allowed' })
       return
@@ -230,28 +213,15 @@ export function skillDocUrl(name) {
   return `${SKILL_DOC_ROUTE}/${encodeURIComponent(name)}.md`
 }
 
-/**
- * `webServer` only via inject (probing `ctx.webServer` bets on mount order);
- * `connection` resolved lazily: absent = no auth plane, throwing = 401.
- */
+/** `webServer` only via inject; the route uses the host's default required authentication policy. */
 export function apply(ctx) {
-  const authorize = (req) => {
-    let connection
-    try {
-      connection = ctx.get('connection')
-    } catch {
-      return 401
-    }
-    if (connection === undefined || connection === null) return undefined
-    if (typeof connection.requestRejection !== 'function') return undefined
-    return connection.requestRejection(req)
-  }
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(
       () => webCtx.webServer.register({
         kind: 'prefix',
         path: SKILL_DOC_ROUTE,
-        handler: createSkillDocHandler({ authorize }),
+        auth: 'required',
+        handler: createSkillDocHandler(),
       }),
       'capital-config: skill 原文旁路',
     )

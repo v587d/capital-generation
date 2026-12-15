@@ -8,8 +8,6 @@ import type { PythonRuntimeManager } from './manager.js'
 const ROUTE = '/python-runtime'
 const MAX_BODY = 16 * 1024
 
-type Authorize = (req: IncomingMessage) => number | undefined | null
-
 interface ErrorBody {
   error: { code: string; message: string }
 }
@@ -63,24 +61,10 @@ function packBody(value: unknown): PackName {
   return value
 }
 
-/** HTTP surface for the settings card and CLI-like clients. */
-export function createPythonRuntimeHandler(manager: PythonRuntimeManager, authorize?: Authorize): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+/** HTTP surface for the settings card and CLI-like clients; auth is enforced by the host WebServer. */
+export function createPythonRuntimeHandler(manager: PythonRuntimeManager): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
     try {
-      let rejection: number | undefined | null
-      try {
-        rejection = authorize?.(req)
-      } catch {
-        rejection = 401
-      }
-      if (rejection !== undefined && rejection !== null) {
-        res.statusCode = rejection
-        res.setHeader('content-type', 'text/plain; charset=utf-8')
-        res.setHeader('cache-control', 'no-store')
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-        return
-      }
-
       const url = new URL(req.url ?? '/', 'http://localhost')
       const pathname = url.pathname
       if (pathname !== ROUTE && !pathname.startsWith(`${ROUTE}/`)) {

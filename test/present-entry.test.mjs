@@ -58,11 +58,14 @@ test('tools/present：present_charts 记录清单，收尾 finish 帧才写官�
         if (name === 'sessions') return { get: (id) => (id === MAIN.id ? main : undefined) }
         if (name === 'sessionProjections') {
           return {
-            stateOf: (_session, key) => key === 'inbox'
-              ? { 'next-turn': [], 'next-step': [] }
-              : key === 'turnBoundary' ? { openTurnStartSeq: 1, lastTurn: 5 } : undefined,
+            getProjections: (_session, keys) => ({
+              values: keys?.includes('inbox')
+                ? { inbox: { 'next-turn': [], 'next-step': [] } }
+                : {},
+            }),
           }
         }
+        if (name === 'agents') return { turnBoundaryOf: () => ({ openTurnStartSeq: 1, lastTurn: 5 }) }
         if (name === 'capitalChartRuntime') return { artifacts: registry, sourceTokens: {} }
         return undefined
       },

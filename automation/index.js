@@ -208,20 +208,6 @@ function watchlistLoader(ctx, logger) {
   }
 }
 
-function authorizeFactory(ctx) {
-  return (req) => {
-    let connection
-    try {
-      connection = ctx.get('connection')
-    } catch {
-      return 401
-    }
-    if (connection === undefined || connection === null) return 401
-    if (typeof connection.requestRejection !== 'function') return 401
-    return connection.requestRejection(req)
-  }
-}
-
 function unavailable(code, message) {
   return Promise.reject(new AutomationError(code, message, 503))
 }
@@ -295,14 +281,11 @@ export function apply(ctx) {
   ctx.provide('capitalAutomation', {
     symbolView: (query) => service.symbolView(query),
   })
-  const handler = createAutomationRouteHandler(service, {
-    authorize: authorizeFactory(ctx),
-    logger,
-  })
+  const handler = createAutomationRouteHandler(service, { logger })
 
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(
-      () => webCtx.webServer.register({ kind: 'prefix', path: ROUTE_PATH, handler }),
+      () => webCtx.webServer.register({ kind: 'prefix', path: ROUTE_PATH, auth: 'required', handler }),
       'capital-automation: route',
     )
   })

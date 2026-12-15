@@ -11,8 +11,8 @@
   监听只记现场、不再逐名 deny（`ROOT_AGENT_DENIED_TOOLS` 那份名单留给单体载体）。**不要在 preset /
   standing 层写 deny**（allow/deny 只是交集过滤，加不回来，会把 specialist 一起砍掉）；**也不要**把
   specialist 创建工具写进主 persona 白名单——边界由工具表承载。
-- **⛔ 根收敛监听只能挂 `ctx.root`**（未打 scope 标签）：`agent/created` 的路由键是 agent 对象
-  本身，挂 standing scope 上的监听器**收不到且不报错**；挂 `ctx.root` 后必须用
+- **⛔ 根收敛监听只能挂应用根上下文**（Cordis 4.2 的 `Symbol.for('cordis.root')` / `Context.root`，未打 scope 标签）：`agent/created` 的路由键是 agent 对象
+  本身，挂 standing scope 上的监听器**收不到且不报错**；挂根上下文后必须用
   `agentPresets.composedPreset()` 筛出本 preset。回归 `test/root-tool-policy.test.mjs`。
   **但按人设的调用级闸门（`tools.guard()`）不挂 created**：宿主先建 Agent、后选人设，那条时机上身份
   还没落定（§1.1 → `data-roles.md`，账本 L32），四颗身份闸门因此全局装在插件 ctx 上、各一次。
@@ -31,10 +31,10 @@
   决定该角色挂哪几行；恢复通用委派行 = 一并恢复那个绕过入口，禁止。回归 `test/persona.test.mjs`
   「委派出口只有专用角色」「组合表：每颗 preset 挂的族行必须恰好是这几行」与
   `test/role-tool-policy.test.mjs`、`test/family-entries.test.mjs`。
-- **⛔ 序列旁路必须接平台认证围栏**：`chart-ui/index.js` 的 `/capital-charts` 路由把
-  `ctx.get('connection').requestRejection(req)` 接进 handler（认证先于方法 / 路径判定）；
-  `webServer` 本身不做认证，不接就是无认证端点。账本 L13、探针 `check:dsh`、回归
-  `test/chart-host.test.mjs`。
+- **⛔ 序列旁路必须声明宿主认证策略**：`chart-ui/index.js` 的 `/capital-charts` 路由注册时带
+  `auth: 'required'`；0.3 起 WebServer 在进入 handler 前统一执行 trusted-Host/Origin + credential
+  校验（`webserver/authorize`），缺省也是 required，但显式写出防回归。账本 L13、探针 `check:dsh`、
+  回归 `test/chart-host.test.mjs` 与 `smoke:boot` 真围栏。
 
 ## 6.2 模型侧呈现纪律
 

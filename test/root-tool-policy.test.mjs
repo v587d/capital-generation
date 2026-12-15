@@ -27,7 +27,8 @@ import { ROLE_PRESET_IDS } from '../lib/preset-ids.js'
 
 /**
  * Root Agent tool convergence contract: deny on the root's own scope and listen on
- * the unscoped ctx.root. Standing-scope deny removes children and misses agent/created.
+ * the unscoped application root context (Cordis 4.2 root symbol). Standing-scope deny
+ * removes children and misses agent/created.
  */
 
 const childAgent = (tools) => ({ session: { header: { cwd: '/w', parentSession: 'main-1' } }, ctx: { tools } })
@@ -38,7 +39,7 @@ test('ROOT_AGENT_DENIED_TOOLS：2026-10-15 用户决策「开 read、同时保�
   for (const name of SHELL_TOOL_NAMES) {
     assert.ok(!ROOT_AGENT_DENIED_TOOLS.includes(name), `主 Agent 保留 ${name}（2026-10-15 决策）：名单里不许再点名`)
   }
-  for (const name of ['write', 'edit']) {
+  for (const name of ['write', 'edit', 'apply_patch']) {
     assert.ok(ROOT_AGENT_DENIED_TOOLS.includes(name), `主 Agent 不得看到 ${name}：业务落盘只走工具实现（store.writeContext 等）`)
   }
   assert.ok(!ROOT_AGENT_DENIED_TOOLS.includes('read'), 'read 是 2026-10-15 决策新开的正当能力，不得进名单')
@@ -154,11 +155,11 @@ test('restrictRootAgentTools：只对根 Agent 逐名 deny，且不带 allow', (
   assert.equal(calls.length, ROOT_AGENT_DENIED_TOOLS.length, '子 Agent 不得被收敛（否则 specialist 拿不到 render_chart）')
 })
 
-test('restrictRootAgentTools：有 view 时只 deny 本作用域可限制的名字', () => {
+test('restrictRootAgentTools：0.3 names(scope).restrictable 只在当前作用域可限制的名字上调用 deny', () => {
   const globals = new Set(['web_fetch', 'anysearch_search', 'write'])
   const calls = []
   const tools = {
-    view: () => ({ restrictableNames: globals }),
+    names: () => ({ restrictable: globals }),
     restrict: (filter) => { calls.push(filter); return () => {} },
   }
   const record = { denied: [], failed: [] }
@@ -199,7 +200,7 @@ test('registerRootToolPolicy：注册在 Root context 的 agent/created 上（sc
     effect: (callback) => callback(),
     logger: { warn: (message) => warnings.push(message) },
   }
-  scoped.root = { on: (event, listener) => { rootListeners.push({ event, listener }); return () => {} } }
+  scoped[Symbol.for('cordis.root')] = { on: (event, listener) => { rootListeners.push({ event, listener }); return () => {} } }
   registerRootToolPolicy(scoped)
 
   assert.deepEqual(rootListeners.map((entry) => entry.event), ['agent/created', 'agent-preset/selected'],
@@ -348,11 +349,11 @@ test('registerRootToolPolicy：ctx 没有 on 时安静跳过（不改装配结�
   assert.doesNotThrow(() => registerRootToolPolicy({}))
 })
 
-test('fsWriteGuardReasonFor：write / edit 对本插件的根与角色都拒；读口与别的 preset 一律放行', () => {
+test('fsWriteGuardReasonFor：write / edit / apply_patch 对本插件的根与角色都拒；读口与别的 preset 一律放行', () => {
   const ctx = { get: () => ({ composedPreset: (agentCtx) => agentCtx?.preset }) }
   const guard = fsWriteGuardReasonFor(ctx)
   const capital = { ctx: { preset: CAPITAL_PRESET_ID } }
-  assert.deepEqual([...FS_WRITE_TOOL_NAMES], ['write', 'edit'], '写口名单就是这两个名字；改动它要有明确设计决策')
+  assert.deepEqual([...FS_WRITE_TOOL_NAMES], ['write', 'edit', 'apply_patch'], '写口名单就是这三个名字；改动它要有明确设计决策')
   for (const name of FS_WRITE_TOOL_NAMES) {
     assert.equal(guard({ name, agent: capital, arguments: { file_path: '/w/a.md' } }), FS_WRITE_READ_ONLY)
     // ⛔ Row config cannot remove inherited write names; this call guard covers all Capital presets.
@@ -375,6 +376,7 @@ test('fsWriteGuardReasonFor：write / edit 对本插件的根与角色都拒；�
   assert.match(FS_WRITE_READ_ONLY, /data_gap/)
   assert.match(FS_WRITE_READ_ONLY, /write/)
   assert.match(FS_WRITE_READ_ONLY, /edit/)
+  assert.match(FS_WRITE_READ_ONLY, /apply_patch/)
 })
 
 test('registerFsWriteGuard：全局装一次（不按 agent 装），拒绝要留下现场记录，guard 不可用 / 抛错都不外抛', () => {

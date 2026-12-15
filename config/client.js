@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
         .capital-config-runtime-state { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 11px; font-weight: 500; line-height: 16px; }
         .capital-config-runtime-state[data-tone="ready"] { background: var(--dsw-alias-state-success-tertiary); color: var(--dsw-alias-state-success-primary); }
         .capital-config-runtime-state[data-tone="warn"] { background: var(--dsw-alias-state-warn-tertiary); color: var(--dsw-alias-state-warn-primary); }
-        .capital-config-runtime-state[data-tone="error"] { background: var(--dsw-alias-state-error-tertiary); color: var(--dsw-alias-state-error-primary); }
+        .capital-config-runtime-state[data-tone="error"] { background: var(--dsw-alias-state-error-tertiary, color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)); color: var(--dsw-alias-state-error-primary); }
         .capital-config-runtime-copy { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
         .capital-config-runtime-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; border: .5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
         .capital-config-runtime-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }

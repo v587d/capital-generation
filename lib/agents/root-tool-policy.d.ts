@@ -1,6 +1,6 @@
 /**
  * Root Agent tool convergence on the root's own scope: preset-level deny would also hit
- * children. Listeners must live on `ctx.root`; tagged standing-scope listeners miss agent/created.
+ * children. Listeners must live on the root context; tagged standing-scope listeners miss agent/created.
  */
 /** Outbound tools (search 2 + wind 2 + named sources 12); `ocr` is excluded because only its url form is restricted. */
 export declare const RETRIEVAL_DENIED_TOOLS: readonly ["anysearch_search", "web_retriever_fetch", "wind_docs_announcements", "wind_docs_news", "cls_telegraph", "wscn_lives", "cninfo_irm", "cninfo_announcements", "sseinfo_qa", "eastmoney_724", "eastmoney_stock_news", "eastmoney_reports", "eastmoney_announcements", "eastmoney_announcement_body", "sina_reports", "ths_eps_forecast"];
@@ -18,22 +18,29 @@ export declare const SHELL_TOOL_NAMES: readonly ["bash", "pwsh"];
  * four tools on every Capital agent; the `team:policy` prompt section is host-owned and cannot be
  * removed by a name deny, so Capital intentionally ignores that text. */
 export declare const TEAM_DENIED_TOOLS: readonly ["team_task_create", "team_task_list", "team_task_get", "team_task_update"];
-export declare const ROOT_AGENT_DENIED_TOOLS: readonly ["render_chart", "prepare_chart_source", "team_task_create", "team_task_list", "team_task_get", "team_task_update", "anysearch_search", "web_retriever_fetch", "wind_docs_announcements", "wind_docs_news", "cls_telegraph", "wscn_lives", "cninfo_irm", "cninfo_announcements", "sseinfo_qa", "eastmoney_724", "eastmoney_stock_news", "eastmoney_reports", "eastmoney_announcements", "eastmoney_announcement_body", "sina_reports", "ths_eps_forecast", "web_fetch", "anysearch_batch_search", "anysearch_capabilities", "write", "edit"];
+export declare const ROOT_AGENT_DENIED_TOOLS: readonly ["render_chart", "prepare_chart_source", "team_task_create", "team_task_list", "team_task_get", "team_task_update", "anysearch_search", "web_retriever_fetch", "wind_docs_announcements", "wind_docs_news", "cls_telegraph", "wscn_lives", "cninfo_irm", "cninfo_announcements", "sseinfo_qa", "eastmoney_724", "eastmoney_stock_news", "eastmoney_reports", "eastmoney_announcements", "eastmoney_announcement_body", "sina_reports", "ths_eps_forecast", "web_fetch", "anysearch_batch_search", "anysearch_capabilities", "write", "edit", "apply_patch"];
 export declare const CAPITAL_PRESET_ID = "capital-generation";
-interface ToolRestriction {
+export interface ToolRestriction {
     allow?: readonly string[];
     deny?: readonly string[];
+}
+interface ToolNamesLike {
+    readonly restrictable?: ReadonlySet<string>;
 }
 interface ToolViewLike {
     readonly restrictableNames?: ReadonlySet<string>;
 }
 /** `guard` only returns a deny string, so listener order can never turn a deny into an allow. */
-interface RestrictedToolRuntime {
+export interface RestrictedToolRuntime {
     restrict?(filter: ToolRestriction): unknown;
     guard?(guard: (execution: GuardedExecution) => string | undefined): unknown;
-    /** Runtime view of inherited global/ancestor tools; used to skip names absent from this scope. */
+    /** 0.3 runtime view of inherited global/ancestor tools (private in d.ts). */
+    names?(scope?: unknown): ToolNamesLike | undefined;
+    /** Legacy 0.2 runtime view; kept for test doubles and rollback. */
     view?(scope?: unknown): ToolViewLike | undefined;
 }
+/** Inherited names a scope may restrict: 0.3 `names(scope).restrictable`, else legacy `view()`. */
+export declare function restrictableNamesOf(tools: RestrictedToolRuntime | undefined, agent: AgentLike | undefined): ReadonlySet<string> | undefined;
 export interface GuardedExecution {
     readonly name?: string;
     readonly arguments?: unknown;
@@ -60,7 +67,6 @@ export interface PolicyContext {
     logger?: {
         warn(message: string): void;
     };
-    readonly root?: PolicyContext;
     readonly [key: string]: unknown;
 }
 export type RootToolPolicyOutcome = 'restricted' | 'skipped' | 'unavailable';
@@ -90,7 +96,7 @@ export declare function restrictRootAgentTools(agent: AgentLike | undefined, rec
 }): RootToolPolicyOutcome;
 /** Install globally once; created-time identity misses manually opened modes. */
 export declare function registerRootOcrGuard(ctx: PolicyContext): void;
-export declare const FS_WRITE_TOOL_NAMES: readonly ["write", "edit"];
+export declare const FS_WRITE_TOOL_NAMES: readonly ["write", "edit", "apply_patch"];
 /** Points at the allowed paths (read, tool returns) instead of leaving the caller stuck. */
 export declare const FS_WRITE_READ_ONLY: string;
 /** Global call-level fs guard: the host global layer registers write/edit, so per-name restrict

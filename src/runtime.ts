@@ -1,3 +1,4 @@
+import { rootContextOf } from './context-root.js'
 import { WorkspaceDatasetStore, type FsLike, type SandboxPolicyLike } from './data-collector/store.js'
 import { ChartArtifactRegistry } from './chart/artifact-ref.js'
 import { ChartSourceTokenStore } from './chart/source-token.js'
@@ -5,7 +6,6 @@ import { ChartSourceTokenStore } from './chart/source-token.js'
 /** Structural type so tests can pass a fake ctx. */
 export interface RuntimeContext {
   get(name: string): unknown
-  root?: unknown
 }
 
 export interface CapitalShared {
@@ -28,12 +28,12 @@ export function capitalDatasetStore(ctx: RuntimeContext): WorkspaceDatasetStore 
 /**
  * Process-wide state shared by every mounted preset; `apply()` runs once per role preset.
  * Per-role token stores would make `render_chart` silently report `chart_source_expired`.
- * Key by `ctx.root` (stable) because mount points differ per application.
+ * Key by the application root context because mount points differ per application.
  */
 const cached = new Map<unknown, CapitalShared>()
 
 export function capitalSharedRuntime(ctx: RuntimeContext): CapitalShared {
-  const ref = ctx.root ?? ctx
+  const ref = rootContextOf(ctx)
   const existing = cached.get(ref)
   if (existing !== undefined) return existing
   const shared = { sourceTokens: new ChartSourceTokenStore(), artifacts: new ChartArtifactRegistry() }

@@ -253,13 +253,13 @@ test('present_charts + 真实发布器：事件写进打开的回合，类型是
       append(type, data) { this.appended.push({ type, data }); return { type, seq: this.appended.length, data } },
     }
     const sessions = { get: (id) => (id === main.id ? main : undefined) }
-    const projections = { stateOf: () => ({ openTurnStartSeq: 1, lastTurn: 7 }) }
+    const agents = { turnBoundaryOf: () => ({ openTurnStartSeq: 1, lastTurn: 7 }) }
     const tools = []
     const ctx = {
       get(name) {
         if (name === 'tools') return { register(definition) { tools.push(definition); return () => {} } }
         if (name === 'sessions') return sessions
-        if (name === 'sessionProjections') return projections
+        if (name === 'agents') return agents
         return undefined
       },
       effect(callback) { const dispose = callback(); return () => { if (typeof dispose === 'function') dispose() } },
@@ -318,7 +318,12 @@ test('chartDeliveryBlocker：inbox 有待处理消息 / 子 Agent 在运行 → 
   const serviceCtx = ({ inbox, descendants, failInbox = false, failChildren = false } = {}) => ({
     get(name) {
       if (name === 'sessionProjections') {
-        return { stateOf: () => { if (failInbox) throw new Error('no projection'); return inbox ?? { 'next-turn': [], 'next-step': [] } } }
+        return {
+          getProjections: () => {
+            if (failInbox) throw new Error('no projection')
+            return { values: { inbox: inbox ?? { 'next-turn': [], 'next-step': [] } } }
+          },
+        }
       }
       if (name === 'subagents') {
         return {

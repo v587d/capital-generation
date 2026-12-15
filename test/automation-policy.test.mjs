@@ -19,14 +19,14 @@ function exec(name, sessionId = 'session-run', extra = {}) {
 test('无人值守运行拒绝提问与写文件，并记入运行错误；普通会话不受影响', () => {
   const fake = runner()
   assert.ok(BLOCKED_TOOL_NAMES.includes('ask_user_question'))
-  for (const name of ['ask_user_question', 'write', 'edit']) {
+  for (const name of ['ask_user_question', 'write', 'edit', 'apply_patch']) {
     const reason = automationGuardReason(exec(name), fake)
     assert.equal(typeof reason, 'string')
     assert.equal(fake.denied.at(-1).tool, name)
   }
   assert.equal(automationGuardReason(exec('ask_user_question', 'session-human'), fake), undefined)
   assert.equal(automationGuardReason(exec('read'), fake), undefined)
-  assert.equal(fake.denied.length, 3)
+  assert.equal(fake.denied.length, 4)
 })
 
 

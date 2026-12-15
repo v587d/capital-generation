@@ -1,11 +1,12 @@
 /**
  * Role tool surfaces by mounted role preset. Family rows define scoped tools; host-global tools
  * are intersected with an explicit allow-list so a new dsh-base tool cannot leak into a leaf.
- * Identity is the preset id, not root/child. Listeners live on `ctx.root`.
+ * Identity is the preset id, not root/child. Listeners live on the application root context.
  */
 
-import type { AgentLike, GuardedExecution, PolicyContext } from './root-tool-policy.js'
-import { agentSessionId, isRootAgent, OCR_TOOL_NAME, recordGuardDecision, RETRIEVAL_DENIED_TOOLS, TEAM_DENIED_TOOLS } from './root-tool-policy.js'
+import { rootContextOf } from '../context-root.js'
+import type { AgentLike, GuardedExecution, PolicyContext, RestrictedToolRuntime } from './root-tool-policy.js'
+import { agentSessionId, isRootAgent, OCR_TOOL_NAME, recordGuardDecision, restrictableNamesOf, RETRIEVAL_DENIED_TOOLS, TEAM_DENIED_TOOLS } from './root-tool-policy.js'
 import { readPresetClaim } from '../preset-claim.js'
 import { ROLE_PRESET_ID_LIST, ROLE_PRESET_IDS, type RolePresetId } from '../preset-ids.js'
 
@@ -61,14 +62,6 @@ export const ROLE_TOOL_SURFACES: Record<RolePresetId, RoleSurface> = {
   [ROLE_PRESET_IDS.retriever]: { allowTools: RETRIEVER_ROLE_TOOLS, denySiblings: SIBLING_DENIED_TOOLS, ...DENY_TEAM },
   [ROLE_PRESET_IDS.specialist]: { allowTools: SPECIALIST_ROLE_TOOLS, ...DENY_TEAM },
   [ROLE_PRESET_IDS.analyst]: { denySiblings: [...SIBLING_DENIED_TOOLS, ...ANALYST_DENIED_TOOLS], ...DENY_TEAM },
-}
-
-interface ToolRestriction { allow?: readonly string[]; deny?: readonly string[] }
-interface ToolViewLike { readonly restrictableNames?: ReadonlySet<string> }
-interface RestrictedToolRuntime {
-  restrict?(filter: ToolRestriction): unknown
-  /** Runtime view of inherited global/ancestor tools; the only source of restrictable names. */
-  view?(scope?: unknown): ToolViewLike | undefined
 }
 
 /** Role preset id only, undefined for root and other presets; failure means "do not converge". */
@@ -147,7 +140,7 @@ export function restrictRoleAgentTools(agent: AgentLike | undefined, surface: Ro
   let allowFailed = false
   if (surface.allowTools !== undefined) {
     try {
-      const restrictable = tools.view?.(agent)?.restrictableNames
+      const restrictable = restrictableNamesOf(tools, agent)
       if (restrictable === undefined) {
         // Without the pre-restriction view we cannot tell inherited tools from the role's own
         // scoped rows; an allow-list built from the global view would hide send_message.
@@ -207,7 +200,7 @@ export function roleSiblingGuardReasonFor(ctx: PolicyContext): (exec: GuardedExe
 
 /** Installs the sibling guard globally once. */
 export function registerRoleSiblingGuard(ctx: PolicyContext): void {
-  const ref = ctx.root ?? ctx
+  const ref = rootContextOf(ctx)
   if (installedGuardRoots.has(ref)) return
   installedGuardRoots.add(ref)
   const reason = roleSiblingGuardReasonFor(ctx)
@@ -248,7 +241,7 @@ export function registerRoleSiblingGuard(ctx: PolicyContext): void {
 
 /** Dedupes by session id: `apply()` runs once per mounted role preset and duplicate probes would flood the readout. */
 export function registerRoleToolPolicy(ctx: PolicyContext): void {
-  const listenCtx = ctx.root ?? ctx
+  const listenCtx = rootContextOf(ctx)
   if (typeof listenCtx.on !== 'function') return
   // Host policy and the monolith may both call this; one listener set per root.
   if (installedRoots.has(listenCtx)) return

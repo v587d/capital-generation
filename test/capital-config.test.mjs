@@ -116,7 +116,6 @@ test('capital-config Host：可编辑面全靠 Config 的 .volatile() 字段，�
   const logs = []
   const { ctx: hostCtx, injected } = hostFakeCtx({
     webServer: { register: (route) => { registered.push(route); return () => {} } },
-    connection: { requestRejection: () => undefined },
   })
   hostCtx.logger = { info: (message) => logs.push(message) }
   hostApply(hostCtx)

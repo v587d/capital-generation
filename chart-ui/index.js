@@ -74,29 +74,11 @@ function pathnameOf(req, res) {
 }
 
 /**
- * `options.authorize` receives `connection.requestRejection` (trusted-Host 403 +
- * signed cookie 401); a returned status answers before the registry is touched,
- * so an unauthenticated caller learns nothing about `chart_id`.
+ * Authentication is enforced by the host WebServer route policy (`auth: 'required'`) before this
+ * handler runs, so an unauthenticated caller never reaches the registry.
  */
-export function createRouteHandler(store, options = {}) {
-  const authorize = options.authorize
+export function createRouteHandler(store) {
   return async function handler(req, res) {
-    if (typeof authorize === 'function') {
-      let rejection
-      try {
-        rejection = authorize(req)
-      } catch {
-        // Fail closed: an authorizer that cannot answer must not mean "no auth".
-        rejection = 401
-      }
-      if (rejection !== undefined && rejection !== null) {
-        res.statusCode = rejection
-        res.setHeader('content-type', 'text/plain; charset=utf-8')
-        res.setHeader('cache-control', 'no-store')
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-        return
-      }
-    }
     if (req?.method !== 'GET') {
       send(res, 405, { error: 'method_not_allowed' })
       return
@@ -148,26 +130,15 @@ export function apply(ctx) {
     publish: (input) => store.publish(input),
   })
 
-  /**
-   * Resolve `connection` lazily: its mount order is not ours. Absent service
-   * (Electron / file://) = no auth plane; a throwing resolve fails closed 401.
-   */
-  const authorize = (req) => {
-    let connection
-    try {
-      connection = ctx.get('connection')
-    } catch {
-      return 401
-    }
-    if (connection === undefined || connection === null) return undefined
-    if (typeof connection.requestRejection !== 'function') return undefined
-    return connection.requestRejection(req)
-  }
-
   const registerRoute = (webCtx) => {
     webCtx.effect(
       () => {
-        const chartDispose = webCtx.webServer.register({ kind: 'prefix', path: ROUTE_PATH, handler: createRouteHandler(store, { authorize }) })
+        const chartDispose = webCtx.webServer.register({
+          kind: 'prefix',
+          path: ROUTE_PATH,
+          auth: 'required',
+          handler: createRouteHandler(store),
+        })
         store.setRouteReady(true)
         return () => {
           store.setRouteReady(false)

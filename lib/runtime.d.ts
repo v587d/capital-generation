@@ -4,7 +4,6 @@ import { ChartSourceTokenStore } from './chart/source-token.js';
 /** Structural type so tests can pass a fake ctx. */
 export interface RuntimeContext {
     get(name: string): unknown;
-    root?: unknown;
 }
 export interface CapitalShared {
     sourceTokens: ChartSourceTokenStore;

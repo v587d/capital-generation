@@ -13,6 +13,6 @@ export type BashGuardExecution = GuardedExecution;
 export declare const SHELL_ESCALATION_UNREACHABLE: string;
 /** Reads identity plus `sandbox_permissions`/`justification`, never `command`/`code`; unknown identity fails closed. */
 export declare function bashGuardReason(exec: BashGuardExecution | undefined): string | undefined;
-/** Installs on every Capital preset agent. Must listen on `ctx.root`: agent/created routes by
+/** Installs on every Capital preset agent. Must listen on the root context: agent/created routes by
  * the agent object, so tagged standing-scope listeners never fire. Failures only warn. */
 export declare function registerBashGuard(ctx: PolicyContext): void;

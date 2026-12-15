@@ -4,9 +4,9 @@
 > `ROOT_AGENT_DENIED_TOOLS` 之前读这里。§编号沿用 `AGENTS.md` 的全局命名空间。
 
 > 2026-10-15 用户决策「开 read、同时保留 bash」：主 Agent 保留 `bash` / `pwsh`（读 skill 分册、
-> 纯计算），新开 `read` 读文件；文件写口（`write` / `edit`）不开——落盘只走工具实现。
-> 2026-10-23 起 data_junior 改用宿主 PTC：只挂 `tool-presentation`（0.2.2 起直接挂
-> `@deepseek-ai/dsh-tool-executor-ptc`），不挂 shell；它的程序面是 `run_code`，同样只做工具调度与派生算术，不是取数通道。
+> 纯计算），新开 `read` 读文件；文件写口（`write` / `edit` / `apply_patch`）不开——落盘只走工具实现。
+> 2026-10-23 起 data_junior 改用宿主 PTC：只挂 `tool-presentation`（0.3 起直接挂
+> `@deepseek-ai/dsh-tool-registry-ptc`），不挂 shell；它的程序面是 `run_code`，同样只做工具调度与派生算术，不是取数通道。
 
 > `senior_analyst`（`capital-data-analyst`）不挂 shell 与 PTC：`capital-analysis/runs/` 的写权限由分析族行
 > 走 store 承担，不经 shell。详见 `senior-analysis.md` §1.9。
@@ -15,8 +15,8 @@
 
 - **接线**：shell 行 preset 自持、**平台成对**挂载（Linux `tool-bash` / Windows `tool-pwsh`；Web
   平面把 host 层两行都 disabled，Windows 没有 bash-sandbox，只挂 bash 会实际执行 PowerShell），
-  **只给主 Agent**（2026-10-23 起 data_junior 改挂 `tool-presentation`，行里直接是 PTC executor，程序面是
-  `run_code`）。`enableRunInBackground: false`。文件口一颗 `tool-fs`（本层只注册 `read`，`write` / `edit` 留在这里不注册——但**这不等于看不见**，见下）。
+  **只给主 Agent**（2026-10-23 起 data_junior 改挂 `tool-presentation`，行里直接是 PTC 根注册表，程序面是
+  `run_code`）。`enableRunInBackground: false`。文件口一颗 `tool-fs`（本层只注册 `read`，`write` / `edit` / `apply_patch` 留在这里不注册——但**这不等于看不见**，见下）。
 - **⛔ 行组合管得住的只有"我们自己的工具"与"同名变体的替换"**（2026-10-19 真机实测）：宿主
   `dsh-base` 在 **global 层**挂了 `dsh-tool-bash` / `dsh-tool-pwsh` / `dsh-tool-fs` /
   `dsh-tool-fs-search` / `dsh-tool-subagent-control`（0.2.2 起主入口同时注册 `send_message` / `interrupt_agent` / `list_agents`） / `dsh-tool-todo` /
@@ -25,13 +25,15 @@
   edit: false`，手开 Capital 仍看得见 `write` 且真的落盘；手开 资讯 里 `interrupt_agent` 直接执行
   并回了"Agent 不存在"；每一颗模式都有 shell。（同一批表里 资讯 / 行情 没有 `write` / `edit`——
   那两档的可见性成因未实测清楚，但能确定的结论只有一条：指望行 config 收窄宿主面是靠不住的。）
-  要减**可见面**只有 `tools.restrict({deny})`（且只对被委派的那一支有效，账本 L32）；要真**拦下**
-  只能靠调用级 guard。写口与兄弟名字都属于后者。
+  0.3 起 `dsh-web-app` 在 Web 组合禁用 base 的全局 `tool-fs` / `tool-fs-search` 等行，默认 Web 组合的
+  global 层只剩 `team_task_*`；headless / SDK / 自定义组合仍可能暴露这些全局写口，因此调用级 guard 与
+  deny 名单继续保留。要减**可见面**只有 `tools.restrict({deny})`（且只对被委派的那一支有效，账本 L32）；
+  要真**拦下**只能靠调用级 guard。写口与兄弟名字都属于后者。
 - **执行面名字的判据仍要认全集**：shell 两行都声明、靠 `disabled: !!js process.platform …` 互斥，
   再加 PTC 的 `run_code`，所以 `bash-guard.ts` 的闸门必须认 `EXECUTION_ESCALATION_TOOL_NAMES`
   （`bash` / `pwsh` / `run_code`）——只认本平台那颗，另一端就是静默放行（§9.7）。
 - **结构件**（都不看命令或程序内容）：① `ROOT_AGENT_DENIED_TOOLS` = 出图三件套 + 十三个出网工具 +
-  `write` / `edit`（shell 名 2026-10-15 起**移出**名单，旧钉子随决策迁移，见
+  `write` / `edit` / `apply_patch`（shell 名 2026-10-15 起**移出**名单，旧钉子随决策迁移，见
   `test/root-tool-policy.test.mjs`；`run_code` 是框架保留名，**不能**进 `restrict()`，根侧看不见只靠
   “部署级 `dsh-tools.mode` 保持 native”）；② `src/agents/bash-guard.ts` 在每个本 preset agent 自己的
   scope 装单调 guard，只拦**必然失败的沙箱升级**（`sandbox_permissions` / `justification`：委派会话
@@ -46,7 +48,7 @@
   global 注册的名字因此**不进任何清单**，别处也没有第二份名字表要维护。
 - **fs 写口闸门（2026-10-15 提出，2026-10-19 才真的在场）**：`registerFsWriteGuard` 在插件 ctx 上
   **全局装一次** `tools.guard()`（guard 按 `exec.agent` 取链路，与实例绑哪层无关），
-  调用期拦**本插件任一 preset**（根 + 五颗角色）的 `write` / `edit`，文案 `FS_WRITE_READ_ONLY` 指回正路（读用 `read`，数据与
+  调用期拦**本插件任一 preset**（根 + 五颗角色）的 `write` / `edit` / `apply_patch`（0.3 起 `apply_patch` 默认跟随 `edit`，非 Web 组合可能全局暴露），文案 `FS_WRITE_READ_ONLY` 指回正路（读用 `read`，数据与
   产物走工具回传，落盘由工具实现完成）。判据 **fail-open**：`composedPreset` 读不到 / 抛错 /
   拿不到 agent 一律放行——全局 guard 判错一次，会把同一进程里开发会话的正当写口一起吃掉。
   `read` 不在名单里，只读口全开（含 `read_image`）。⛔ 这颗 guard 依赖 `capital-policy` 行的
@@ -55,7 +57,7 @@
   的真实状态就是这样，掩护它的是视图层那条 `tool-fs` 行级 `write: false`（而那条本身也拦不住
   宿主 global 层那一份）。运行期反证住 `npm run smoke:boot`（数宿主 global guard 层里的颗数）。
 - **⛔ 按人设的调用级闸门一律全局装、在调用期现读身份**（2026-10-19）：与 fs 写口同形的共三颗——
-  `registerFsWriteGuard`（`write` / `edit`）、`registerRootOcrGuard`（`ocr` 的 `url` 形态）、
+  `registerFsWriteGuard`（`write` / `edit` / `apply_patch`）、`registerRootOcrGuard`（`ocr` 的 `url` 形态）、
   `registerRoleSiblingGuard`（`interrupt_agent`）。**判据不许挂 `agent/created`**：宿主先建 Agent、
   后选人设（账本 L32），created 那一刻读到的还是创建默认值，手开模式一次都不会被拦。三颗都按 root
   去重、都 fail-open、拒绝都记进 `dc_status` 的 `agent_tool_policy`（`outcome=guard-denied`，`root`

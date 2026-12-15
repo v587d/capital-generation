@@ -36,9 +36,9 @@
 - **§1.3** 日期串落到数值时间列必须 `query_type_conflict` 响亮失败；日期归一、session 读取与**工具授权判据**各只有一份实现、不提供兜底（`src/tool-exec.ts`；授权按 preset 身份判、不看 `parentSession`，§1.1）。
 - **§1.6** bash / `run_code` 闸门不是安全边界（沙箱只拦写），别把它写成边界；guard 刻意不解析命令或程序内容。
 - **§5.1** 可编辑配置只坐 `plugins.bundle.config`（key = 组合包名）一处，不开行级座位：每深一跳就多一次"设置里没这个插件"。
-- **§6.1** 根收敛监听挂 `ctx.root`（standing 层收不到）；身份闸门全局装、调用期现读
+- **§6.1** 根收敛监听挂根上下文（Cordis 4.2 `Context.root` 符号，standing 层收不到）；身份闸门全局装、调用期现读
   （created 时人设未定）。委派出口只有专用角色，工具面 = preset 族行 + 宿主全局白名单。
-- **§6.1** `/capital-charts` 序列旁路必须接 `connection.requestRejection`，否则是无认证端点。
+- **§6.1** 自注册 prefix 路由必须声明 `auth: 'required'`，否则无认证端点。
 - **§6.3** 会话事件词汇表是闭集，交付必须走 first-party `deliverables/presented`；cordis ctx 不能用
   `{ ...ctx }` 展开；队列按 owner 归档；auto 模式在收尾流 finish 帧写交付（L34），回合钩子会落空。
 - **§8.6** 接入必查清单先过：取数一律委派、不许用记忆回填、不带执行面；frontmatter/目录须可发现；catalog 与打包约束见详情。
@@ -87,7 +87,7 @@ capital-analysis/runs/<analysis_id>/          # 分析产物（senior）
 
 ## 6. 图表呈现纪律（`render_chart`，只有 visualization_specialist 持有）
 
-准入与 gate（`ctx.root` 收敛、只有专用角色持有出图链、序列旁路认证）在 `docs/dev/chart-presentation.md`；
+准入与 gate（根上下文收敛、只有专用角色持有出图链、序列旁路认证）在 `docs/dev/chart-presentation.md`；
 交付登记与回合归属（事件闭集、ctx 展开、寄存归档）在 `docs/dev/chart-delivery-events.md`。
 
 ## 7. 已删除、禁止恢复

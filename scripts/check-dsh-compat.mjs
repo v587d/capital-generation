@@ -145,49 +145,59 @@ const probes = [
   },
   {
     id: 'L11',
-    title: '会话日志 first-party 事件（Session.append）+ ctx.sessions.get + sessionProjections.stateOf',
-    why: '图表以官方 `deliverables/presented` 登记为本轮交付（2026-09-18 起不再自造事件类型）；append 变成 surface-only、`deliverables/presented` 掉出已知词汇表、deriveEventMessage 开始透传未知类型（污染上下文）、或 stateOf 改名，都会静默失效。0.2.2 起交付卡重放**整轮**（含收尾回复之后的交付），不再按 seq 截断。',
+    title: '会话日志 first-party 事件（Session.append）+ ctx.sessions.get + sessionProjections.getProjections / agents.turnBoundaryOf',
+    why: '图表以官方 `deliverables/presented` 登记为本轮交付（2026-09-18 起不再自造事件类型）；0.3 拆分了 session / session-store 包并废弃 `stateOf`，append 变成 surface-only、`deliverables/presented` 掉出已知词汇表、deriveEventMessage 透传未知类型、或新读取面改名，都会静默失效。交付卡重放**整轮**（含收尾回复之后的交付），不再按 seq 截断。',
     run() {
-      const sessionFile = join(PKG('dsh-session'), 'lib/index.js')
-      const session = readIfPresent(sessionFile)
-      if (session === undefined) return { status: FAIL, detail: `读不到 ${sessionFile}` }
+      const sessionLibFile = join(PKG('dsh-session'), 'lib/index.js')
+      const sessionLib = readIfPresent(sessionLibFile)
+      if (sessionLib === undefined) return { status: FAIL, detail: `读不到 ${sessionLibFile}` }
+      const sessionStoreFile = join(PKG('dsh-session-store'), 'lib/index.js')
+      const sessionStore = readIfPresent(sessionStoreFile)
+      if (sessionStore === undefined) return { status: FAIL, detail: `读不到 ${sessionStoreFile}` }
+      const sessionStoreTypesFile = join(PKG('dsh-session-store'), 'lib/types/index.d.ts')
+      const sessionStoreTypes = readIfPresent(sessionStoreTypesFile)
+      if (sessionStoreTypes === undefined) return { status: FAIL, detail: `读不到 ${sessionStoreTypesFile}` }
       const projectionFile = join(PKG('dsh-session-projection'), 'lib/index.js')
       const projection = readIfPresent(projectionFile)
       if (projection === undefined) return { status: FAIL, detail: `读不到 ${projectionFile}` }
-      const deliverablesFile = join(PKG('dsh-client-ui-deliverables'), 'lib/client.js')
+      const agentTypesFile = join(PKG('dsh-agent'), 'lib/types/index.d.ts')
+      const agentTypes = readIfPresent(agentTypesFile)
+      if (agentTypes === undefined) return { status: FAIL, detail: `读不到 ${agentTypesFile}` }
+      const deliverablesFile = join(PKG('dsh-client-ui-deliverables'), 'src/client/turn-deliverables.ts')
       const deliverables = readIfPresent(deliverablesFile)
       if (deliverables === undefined) return { status: FAIL, detail: `读不到 ${deliverablesFile}` }
 
       const checks = [
-        ['Session.append(type, data)', /append\(type, data/, session, sessionFile],
-        ['ctx.sessions 服务', /super\(ctx, "sessions"\)/, session, sessionFile],
-        ['sessions.get(id)', /get\(id\)/, session, sessionFile],
-        ['非 surface 事件不进消息历史（deriveEventMessage default: return null）', /default: return null/, session, sessionFile],
-        ['sessionProjections.stateOf(session, key)', /stateOf\(/, projection, projectionFile],
+        ['Session.append(type, data)', /append\(type, data/, sessionStore, sessionStoreFile],
+        ['ctx.sessions 服务由 dsh-session-store 提供', /super\(ctx, "sessions"\)/, sessionStore, sessionStoreFile],
+        ['sessions.get(id)', /get\(id: SessionId\)/, sessionStoreTypes, sessionStoreTypesFile],
+        ['非 surface 事件不进消息历史（deriveEventMessage default: return null）', /default: return null/, sessionLib, sessionLibFile],
+        ['sessionProjections.getProjections(session, keys)', /getProjections\(/, projection, projectionFile],
+        ['agents.turnBoundaryOf(session)（turnBoundary 新读取面）', /turnBoundaryOf\(session: Session\)/, agentTypes, agentTypesFile],
         // Key invariant: the delivery event must stay in the closed vocabulary, or written logs are
         // rejected at cold load and the whole session becomes unopenable.
-        ['deliverables/presented 属于 KNOWN_SESSION_EVENT_TYPES', /"deliverables\/presented"/, session, sessionFile],
-        // 0.2.2 drops the `file.seq < owner.seq` filter: the card covers the whole turn, including
+        ['deliverables/presented 属于 KNOWN_SESSION_EVENT_TYPES', /"deliverables\/presented"/, sessionLib, sessionLibFile],
+        // Drops the `file.seq < owner.seq` filter: the card covers the whole turn, including
         // deliveries written after the closing reply. Our pre-message write still lands in the turn.
         ['交付卡片重放整轮：presentedForClosing 不再按 seq 截断',
-          /function presentedForClosing\(owner\)[\s\S]{0,200}?for\s*\(const file of owner\.turn\.data\.get\([^)]*deliverables[^)]*\)\?\.presented\s*\?\?\s*\[\]\)\s*files\.set\(file\.path,\s*file\)/, deliverables, deliverablesFile],
+          /for\s*\(const file of owner\.turn\.data\.get\([^)]*deliverables[^)]*\)\?\.presented\s*\?\?\s*\[\]\)\s*files\.set\(file\.path,\s*file\)/, deliverables, deliverablesFile],
       ]
       const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
       return missing.length === 0
-        ? { status: PASS, detail: 'append / sessions.get / stateOf 都还在，deliverables/presented 仍在闭集词汇表内，交付卡片重放整轮' }
+        ? { status: PASS, detail: 'append / sessions.get / getProjections / turnBoundaryOf 都还在，deliverables/presented 仍在闭集词汇表内，交付卡片重放整轮' }
         : { status: FAIL, detail: `图表交付通道的接口变了：${missing.join(' / ')}（见账本 L11）` }
     },
   },
   {
     id: 'L12',
     title: 'agent/created（Scoped<Agent>）+ agent.ctx + tools.restrict 的 scoped 语义（根侧 deny / 角色侧宿主白名单 + 兄弟 deny）',
-    why: '根 Agent 的出图入口、以及 0.2.1 起每颗角色残留的那一格（D0 之后工具面由 preset 挂的行组合表达，'
+    why: '根 Agent 的出图入口、以及每颗角色残留的那一格（D0 之后工具面由 preset 挂的行组合表达，'
       + '运行期只剩 `tool-subagent-control` 焊进来的 `interrupt_agent` 要靠 restrict 减掉），都只能靠"在它自己的'
       + ' agent scope 上 restrict"来实现；事件消失、agent.ctx 不可用、restrict 变成 context-global，'
       + '或"restriction 只过滤继承层"这条语义反转，都会让主 Agent 重新拿到出图工具、或让那一次 deny 静默不生效'
-      + '（角色看得见本该减掉的名字）。角色侧还依赖 `definitions()` 的 global 视图 + `restrict({ allow })` 收口宿主全局工具，'
+      + '（角色看得见本该减掉的名字）。角色侧还依赖 `tools.names(scope).restrictable` + `restrict({ allow })` 收口宿主全局工具，'
       + '手开角色会话则依赖 `agent-preset/selected` 在选完 preset 后补装。'
-      + '同一颗探针还断言委派行**不再**接受 `persona` / `toolFilter`——0.2.1 起"按名字划工具面"在装配层没有格子，'
+      + '同一颗探针还断言委派行**不再**接受 `persona` / `toolFilter`——"按名字划工具面"在装配层没有格子，'
       + '这正是 D0 把工具面搬到行组合、只保留这一格残留的理由。',
     run() {
       const agentTypes = join(PKG('dsh-agent'), 'lib/types/runtime-types.d.ts')
@@ -199,6 +209,12 @@ const probes = [
       const toolsFile = join(PKG('dsh-tools'), 'lib/index.js')
       const tools = readIfPresent(toolsFile)
       if (tools === undefined) return { status: FAIL, detail: `读不到 ${toolsFile}` }
+      const toolsSourceFile = join(PKG('dsh-tools'), 'src/index.ts')
+      const toolsSource = readIfPresent(toolsSourceFile)
+      if (toolsSource === undefined) return { status: FAIL, detail: `读不到 ${toolsSourceFile}` }
+      const toolsTypesFile = join(PKG('dsh-tools'), 'lib/types/index.d.ts')
+      const toolsTypes = readIfPresent(toolsTypesFile)
+      if (toolsTypes === undefined) return { status: FAIL, detail: `读不到 ${toolsTypesFile}` }
       const presetRegistryFile = join(PKG('dsh-agent-preset-registry'), 'lib/index.js')
       const presetRegistry = readIfPresent(presetRegistryFile)
       if (presetRegistry === undefined) return { status: FAIL, detail: `读不到 ${presetRegistryFile}` }
@@ -213,18 +229,18 @@ const probes = [
         ['agent registry 仍在 serial 派发里带 created agent', /this\.ctx\.serial\(entry\.carrier, "agent\/created", \{\s*agent: entry\.agent/, agentRegistry, agentFile],
         ['tools.restrict() 要求 scoped context（agent.ctx）', /tools\.restrict\(\) requires a scoped context/, tools, toolsFile],
         ['restrict 走 layer.restrictions.append（作用域层过滤）', /layer\.restrictions\.append\(compiled\)/, tools, toolsFile],
-        ['restriction 只过滤继承的 global / ancestor 工具，本层自注册豁免（逐名 deny 不误伤本行注册工具的前提）',
-          /Restrictions across the\s+\*\s+scope chain intersect over inherited global and ancestor tools; the viewing\s+\*\s+scope's own registrations remain exempt/, tools, toolsFile],
-        ['restrict 的公开面仍写明 "scoped registrations remain visible"', /intersect; scoped registrations remain visible\./, tools, toolsFile],
+        ['restriction 只过滤继承工具，本层自注册豁免（逐名 deny 不误伤本行注册工具的前提）',
+          /Restrictions across the[\s\S]{0,240}?intersect over inherited tools;[\s\S]{0,120}?remain exempt/, toolsSource, toolsSourceFile],
         ['restrict 仍接受 allow 过滤（宿主全局白名单）', /const allow = filter\.allow;/, tools, toolsFile],
-        ['view() 仍暴露 restrictableNames（角色/根白名单的交集来源）', /restrictableNames/, tools, toolsFile],
-        ['view(scope) 仍是 scoped service 的 runtime 方法（d.ts 私有，探针盯 JS）', /view\(scope\)/, tools, toolsFile],
+        ['0.3 以 names(scope).restrictable 作为 allow 可点名集合（宿主白名单交集来源）', /this\.names\(scope\)\.restrictable/, tools, toolsFile],
+        ['names(scope) 返回 { restrictable, known }（d.ts 私有，探针盯 JS）', /names\(scope\)\s*\{[\s\S]{0,900}?restrictable,\s*known/s, tools, toolsFile],
+        ['names(scope) 仍在 d.ts 标注（私有 runtime 面）', /private names;/, toolsTypes, toolsTypesFile],
         ['agent-preset/selected 在选完 preset 后发出（手开角色补装白名单）', /ctx\.emit\("agent-preset\/selected", session\.id, event\.data\.agentPreset\)/, presetRegistry, presetRegistryFile],
-        ['0.2.1 起委派行拒绝 persona / toolFilter（名字级收敛只剩 agent scope 这一格）', /const field of \["persona", "toolFilter"\][\s\S]{0,200}is no longer supported/, subagent, subagentFile],
+        ['委派行拒绝 persona / toolFilter（名字级收敛只剩 agent scope 这一格）', /const field of \["persona", "toolFilter"\][\s\S]{0,200}is no longer supported/, subagent, subagentFile],
       ]
       const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
       return missing.length === 0
-        ? { status: PASS, detail: 'agent/created + agent.ctx + scoped restrict 仍可用（根 deny、角色宿主白名单与兄弟 deny 共用这一格，委派行已不接受 toolFilter）' }
+        ? { status: PASS, detail: 'agent/created + agent.ctx + scoped restrict + names(scope).restrictable 仍可用（根 deny、角色宿主白名单与兄弟 deny 共用这一格）' }
         : { status: FAIL, detail: `工具面收敛机制的接口变了：${missing.join(' / ')}（见账本 L12）` }
     },
   },
@@ -244,21 +260,23 @@ const probes = [
   },
   {
     id: 'L6',
-    title: 'host 侧 webServer.register({ kind, path, handler })（0.2.2 起与 resource 路由同为 WebRoute 联合）',
-    why: '图表序列走我们自己的 HTTP 路由（数据不进模型上下文）；签名变了取数通道就断。',
+    title: 'host 侧 webServer.register({ kind, path, handler, auth })（0.3 起与 resource 路由同为带认证策略的 WebRoute 联合）',
+    why: '图表序列走我们自己的 HTTP 路由（数据不进模型上下文）；签名或认证策略变了取数通道就断或裸奔。',
     run() {
       const file = join(PKG('dsh-host-webserver'), 'lib/types/index.d.ts')
       const text = readIfPresent(file)
       if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
       const checks = [
         ['register(route: WebRoute | WebResourceRoute)', /register\(\s*route:\s*WebRoute\s*\|\s*WebResourceRoute\s*\)\s*:\s*\(\)\s*=>\s*void/],
-        ["kind: WebRouteKind（handler 路由）", /interface WebRoute \{[\s\S]{0,200}?kind:\s*WebRouteKind/],
+        ["kind: WebRouteKind（handler 路由）", /interface WebRoute \{[\s\S]{0,220}?kind:\s*WebRouteKind/],
         ['WebRouteKind = exact | prefix', /WebRouteKind\s*=\s*'exact'\s*\|\s*'prefix'/],
-        ['handler 仍要自己持有完整响应生命周期', /handler:\s*\(req:\s*IncomingMessage,\s*res:\s*ServerResponse\)\s*=>\s*void\s*\|\s*Promise<void>/],
+        ['handler 可带可选 peer，仍持有完整响应生命周期', /handler:\s*\(req:\s*IncomingMessage,\s*res:\s*ServerResponse(?:,\s*peer\?:\s*PeerScope)?\)\s*=>\s*void\s*\|\s*Promise<void>/],
+        ['WebRoute 带 auth?: WebAuthenticationRule（0.3 认证策略）', /auth\?:\s*WebAuthenticationRule;/],
+        ['WebAuthPolicy 含 anonymous | required | deny', /WebAuthPolicy\s*=\s*'anonymous'\s*\|\s*'required'\s*\|\s*'deny'/],
       ]
       const missing = checks.filter(([, pattern]) => !pattern.test(text)).map(([label]) => label)
       return missing.length === 0
-        ? { status: PASS, detail: 'register(WebRoute | WebResourceRoute) 的 handler 分支仍带 exact|prefix 与完整响应所有权' }
+        ? { status: PASS, detail: 'register(WebRoute | WebResourceRoute) 的 handler 分支仍带 exact|prefix、完整响应所有权与 auth 策略' }
         : { status: FAIL, detail: `签名或类型变了：${missing.join(' / ')}` }
     },
   },
@@ -337,21 +355,35 @@ const probes = [
   },
   {
     id: 'L13',
-    title: 'host 侧认证围栏 connection.requestRejection(req) → 401 | 403 | undefined',
-    why: '/capital-charts 是自注册的 webServer prefix 路由，Web 载体本身不做认证（认证由 route owner 自负）；'
-      + '不接这道围栏，任何本机进程/页面凭 chart_id 就能读会话图表序列（2026-09 review 复现为 200）。',
+    title: 'host 侧认证围栏：WebServer 路由 auth（默认 required）经 webserver/authorize + connection.admit 统一执行',
+    why: '/capital-charts、/capital-watchlist、/capital-skills、/capital-national-team、/capital-automation 与 /python-runtime 都是自注册的 webServer prefix 路由。0.3 删除了 connection.requestRejection，改由 WebServer 按路由 auth 策略统一鉴权（trusted Host/Origin + cookie/API credential）；'
+      + '任一环节漂移都会让本机任意进程/页面凭路径读写用户资产（2026-09 review 复现过无认证 200）。',
     run() {
-      const file = join(PKG('dsh-client-connection'), 'lib/types/rpc.d.ts')
-      const text = readIfPresent(file)
-      if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
+      const wsTypesFile = join(PKG('dsh-host-webserver'), 'lib/types/index.d.ts')
+      const wsTypes = readIfPresent(wsTypesFile)
+      if (wsTypes === undefined) return { status: FAIL, detail: `读不到 ${wsTypesFile}` }
+      const wsLibFile = join(PKG('dsh-host-webserver'), 'lib/index.js')
+      const wsLib = readIfPresent(wsLibFile)
+      if (wsLib === undefined) return { status: FAIL, detail: `读不到 ${wsLibFile}` }
+      const connTypesFile = join(PKG('dsh-client-connection'), 'lib/types/rpc.d.ts')
+      const connTypes = readIfPresent(connTypesFile)
+      if (connTypes === undefined) return { status: FAIL, detail: `读不到 ${connTypesFile}` }
+      const connLibFile = join(PKG('dsh-client-connection'), 'lib/index.js')
+      const connLib = readIfPresent(connLibFile)
+      if (connLib === undefined) return { status: FAIL, detail: `读不到 ${connLibFile}` }
       const checks = [
-        ['ConnectionRequestRejection = 401 | 403 | undefined', /ConnectionRequestRejection\s*=\s*401\s*\|\s*403\s*\|\s*undefined/],
-        ['requestRejection(request: ConnectionTrustRequest): ConnectionRequestRejection', /requestRejection\(\s*request:\s*ConnectionTrustRequest\s*\)\s*:\s*ConnectionRequestRejection/],
+        ['WebAuthPolicy = anonymous | required | deny', /WebAuthPolicy\s*=\s*'anonymous'\s*\|\s*'required'\s*\|\s*'deny'/, wsTypes, wsTypesFile],
+        ['WebRoute.auth?: WebAuthenticationRule', /auth\?:\s*WebAuthenticationRule;/, wsTypes, wsTypesFile],
+        ['WebAdmission 支持 allow(peer) / deny(401|403|503)', /WebAdmission[\s\S]{0,280}?kind:\s*'allow'[\s\S]{0,140}?kind:\s*'deny'[\s\S]{0,140}?status:\s*401\s*\|\s*403\s*\|\s*503/, wsTypes, wsTypesFile],
+        ['WebServer 路由 auth 缺省 required', /auth \?\? "required"/, wsLib, wsLibFile],
+        ['webserver/authorize 事件（WebAuthRequest, WebAuthPolicy）', /'webserver\/authorize'\(request:\s*WebAuthRequest,\s*policy:\s*WebAuthPolicy\):\s*WebAdmission \| undefined/, wsTypes, wsTypesFile],
+        ['connection.admit(request): PeerAdmission', /admit\(\s*request:\s*ConnectionTrustRequest\s*\):\s*PeerAdmission/, connTypes, connTypesFile],
+        ['dsh-client-connection 监听 webserver/authorize 做 Host/Origin + credential 校验', /ctx\.on\("webserver\/authorize",\s*\(request,\s*policy\)\s*=>\s*\{/, connLib, connLibFile],
       ]
-      const missing = checks.filter(([, pattern]) => !pattern.test(text)).map(([label]) => label)
+      const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
       return missing.length === 0
-        ? { status: PASS, detail: '认证围栏接口仍在（trusted-Host 403 + 浏览器 cookie 401）' }
-        : { status: FAIL, detail: `认证围栏接口变了：${missing.join(' / ')}（见账本 L13；chart-ui 序列路由依赖它，不能退回无认证端点）` }
+        ? { status: PASS, detail: 'WebServer 路由 auth 缺省 required，经 webserver/authorize + connection.admit 统一执行认证' }
+        : { status: FAIL, detail: `认证围栏接口变了：${missing.join(' / ')}（见账本 L13；本仓自注册路由依赖它，不能退回无认证端点）` }
     },
   },
   {
@@ -376,24 +408,27 @@ const probes = [
       const slotFile = join(PKG('dsh-client-ui-plugin-manager'), 'lib/types/client/slot-contract.d.ts')
       const slot = readIfPresent(slotFile)
       if (slot === undefined) return { status: FAIL, detail: `读不到 ${slotFile}` }
-      const pmPageFile = join(PKG('dsh-client-ui-plugin-manager'), 'lib/client.js')
+      const pmPageFile = join(PKG('dsh-client-ui-plugin-manager'), 'src/client/PluginManagerPage.tsx')
       const pmPage = readIfPresent(pmPageFile)
       if (pmPage === undefined) return { status: FAIL, detail: `读不到 ${pmPageFile}` }
-      const modelFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/settings-form/form-model.d.ts')
+      const ledgerFile = join(PKG('dsh-client-ui-plugin-manager'), 'src/client/config-ledger.ts')
+      const ledger = readIfPresent(ledgerFile)
+      if (ledger === undefined) return { status: FAIL, detail: `读不到 ${ledgerFile}` }
+      const modelFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/client/settings-form/form-model.d.ts')
       const model = readIfPresent(modelFile)
       if (model === undefined) return { status: FAIL, detail: `读不到 ${modelFile}` }
-      const fieldsFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/settings-form/fields.d.ts')
+      const fieldsFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/client/settings-form/fields.d.ts')
       const fields = readIfPresent(fieldsFile)
       if (fields === undefined) return { status: FAIL, detail: `读不到 ${fieldsFile}` }
       // The docs link portals into the official head row and positions via element selectors, so
       // that row's DOM/CSS shape is our dependency.
-      const widgetsFile = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
+      const widgetsFile = join(PKG('dsh-client-ui-primitives'), 'src/client/settings-form/fields.tsx')
       const widgets = readIfPresent(widgetsFile)
       if (widgets === undefined) return { status: FAIL, detail: `读不到 ${widgetsFile}` }
-      const iconsFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/icons/index.d.ts')
+      const iconsFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/client/icons/index.d.ts')
       const icons = readIfPresent(iconsFile)
       if (icons === undefined) return { status: FAIL, detail: `读不到 ${iconsFile}` }
-      const fieldsCssFile = join(PKG('dsh-client-ui-primitives'), 'lib/settings-form/fields.module.css')
+      const fieldsCssFile = join(PKG('dsh-client-ui-primitives'), 'src/client/settings-form/fields.module.css')
       const fieldsCss = readIfPresent(fieldsCssFile)
       if (fieldsCss === undefined) return { status: FAIL, detail: `读不到 ${fieldsCssFile}` }
       const eventsFile = join(PKG('dsh-api-remotes'), 'lib/types/remote-events.d.ts')
@@ -415,20 +450,20 @@ const probes = [
         ['ctx.configForms.get(entryId)', /get<T>\(entryId: string\): ConfigForm<T>/, form, formFile],
         ['ctx.configForms.whileServed(namespaces, register)', /whileServed\(namespaces: readonly string\[\], register:/, form, formFile],
         ["slot plugins.bundle.config 是 keyed", /'plugins\.bundle\.config':\s*\{\s*kind:\s*'keyed'/s, slot, slotFile],
-        ['组合包页面按**包名**渲染配置段，且只给 view: page（不给 form）', /renderSlot\("plugins\.bundle\.config", \{ view: "page" \}, \{ entryKey: pkg\.name \}\)/, pmPage, pmPageFile],
-        ['没人按包名注册 ⇒ 整块配置段不出现（座位是注册出来的）', /configured: ledger\.bundles\.has\(openPkg\.name\)/, pmPage, pmPageFile],
-        ['包级座位的 key 进 ledger 投影', /bundles: keysOf\("plugins\.bundle\.config"\)/, pmPage, pmPageFile],
+        ['组合包页面按**包名**渲染配置段，且只给 view: page（不给 form）', /renderSlot\('plugins\.bundle\.config', \{ view: 'page' \}, \{ entryKey: pkg\.name \}\)/, pmPage, pmPageFile],
+        ['没人按包名注册 ⇒ 整块配置段不出现（座位是注册出来的）', /ledger\.bundles\.has\(openPkg\.name\)/, pmPage, pmPageFile],
+        ['包级座位的 key 进 ledger 投影', /bundles: keysOf\('plugins\.bundle\.config'\)/, ledger, ledgerFile],
         // Card third tab: no slot can replace "contained components", so we gate visibility by DOM shape.
-        ['「包含的组件」那一格仍叫 section[data-plugin-rows]（收起/放行就认这一个）', /"data-plugin-rows": true/, pmPage, pmPageFile],
-        ['包页仍把配置段与组件段画成同一容器的兄弟两格（我们的选择器靠这条相邻关系）', /"data-plugin-config": true,[\s\S]{0,300}?\(RowsSection,/, pmPage, pmPageFile],
-        ['包页根节点仍带 data-plugin-detail="<包名>"（样式表用它把规则限定在自己那一页）', /"data-plugin-detail": pkg\.name/, pmPage, pmPageFile],
+        ['「包含的组件」那一格仍叫 section[data-plugin-rows]（收起/放行就认这一个）', /data-plugin-rows/, pmPage, pmPageFile],
+        ['包页仍把配置段与组件段画成同一容器的兄弟两格（我们的选择器靠这条相邻关系）', /data-plugin-config[\s\S]{0,800}?<RowsSection/, pmPage, pmPageFile],
+        ['包页根节点仍带 data-plugin-detail="<包名>"（样式表用它把规则限定在自己那一页）', /data-plugin-detail=\{pkg\.name\}/, pmPage, pmPageFile],
         ['pluginManager/listBundles 这颗 remote 仍被装配（tab 上的行数只有这一个来源）', /pluginManager\/listBundles/, remote, remoteFile],
         ['SettingsFormModel（暂存 + revision 围栏写）', /declare class SettingsFormModel/, model, modelFile],
         ['write-only 密钥控件的 spec 形状', /interface SettingsSecretSpec/, model, modelFile],
         ['SettingsSecretField（只报"是否已配置"）', /declare function SettingsSecretField/, fields, fieldsFile],
         ['head 行仍是 flex（文档链接 portal 进去才摆得对）', /\.head \{[^}]*display: flex/, fieldsCss, fieldsCssFile],
         ['官方 label 会吃掉整行（我们要收成 0 1 auto 才让链接贴其右）', /\.label \{[^}]*flex: 1/, fieldsCss, fieldsCssFile],
-        ['徽标仍是 label 的同级 span（`label ~ span` 的前提）', /jsx\("label", \{[^}]*\}\), jsx\("span", \{/, widgets, widgetsFile],
+        ['徽标仍是 label 的同级 span（`label ~ span` 的前提）', /export function SettingsSecretField[\s\S]{0,1400}?<label[^>]*>[\s\S]{0,160}?<span className=\{css\.badges\}>/, widgets, widgetsFile],
         ['右上角斜上箭头图标仍在导出里', /export declare const IconRightUpOutlineRegular/, icons, iconsFile],
         ['credential 变更事件被转发到客户端', /"credentials\/reference-updated"/, events, eventsFile],
         ['settings 文档更新事件被转发到客户端', /"settings\/document-updated"/, events, eventsFile],
@@ -455,15 +490,19 @@ const probes = [
       const sharedFile = join(PKG('dsh-tools'), 'lib', readdirSync(join(PKG('dsh-tools'), 'lib')).find((name) => /^shared-.*\.js$/.test(name)) ?? 'shared-missing.js')
       const shared = readIfPresent(sharedFile)
       if (shared === undefined) return { status: FAIL, detail: `读不到 dsh-tools 的 shared-*.js（0.2.2 把共享校验拆进带哈希的 chunk）` }
-      const jsonSchema = readIfPresent(join(PKG('dsh-tools'), 'lib/types/json-schema.js'))
-      if (jsonSchema === undefined) return { status: FAIL, detail: `读不到 ${join(PKG('dsh-tools'), 'lib/types/json-schema.js')}` }
+      const jsonSchemaFile = join(PKG('dsh-tools'), 'src/json-schema.ts')
+      const jsonSchema = readIfPresent(jsonSchemaFile)
+      if (jsonSchema === undefined) return { status: FAIL, detail: `读不到 ${jsonSchemaFile}` }
+      const pipelineSourceFile = join(PKG('dsh-tools'), 'src/pipeline.ts')
+      const pipelineSource = readIfPresent(pipelineSourceFile)
+      if (pipelineSource === undefined) return { status: FAIL, detail: `读不到 ${pipelineSourceFile}` }
       const checks = [
-        ['validateJsonSchemaValue 仍是命名导出', /export function validateJsonSchemaValue\(schema, value, path/, jsonSchema, 'json-schema.js'],
+        ['validateJsonSchemaValue 仍是命名导出', /export function validateJsonSchemaValue\(schema: JsonSchemaNode, value: unknown, path = 'value'\): string\[\]/, jsonSchema, jsonSchemaFile],
         ['返回值 snapshot 后按 output.schema 校验',
-          /snapshotToolValue\(tool\.name, candidate\)[\s\S]{0,200}validateJsonSchemaValue\(tool\.output\.schema, detached, "value"\)/, pipeline, 'pipeline.js'],
+          /snapshotToolValue\(tool\.name, candidate\)[\s\S]{0,200}validateJsonSchemaValue\(tool\.output\.schema, detached, 'value'\)/, pipelineSource, pipelineSourceFile],
         ['违反声明抛 ToolOutputError（INVALID_TOOL_OUTPUT）',
           /ToolOutputError = class[\s\S]{0,400}INVALID_TOOL_OUTPUT/, shared, sharedFile],
-        ['required 缺失判据是"不存在或 undefined"', /missing required property/, jsonSchema, 'json-schema.js'],
+        ['required 缺失判据是"不存在或 undefined"', /missing required property/, shared, sharedFile],
         ['additionalProperties: false 拒绝未声明字段', /additionalProperties === false[\s\S]{0,240}is not a declared property \(additionalProperties: false\)/, shared, sharedFile],
       ]
       const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
@@ -535,13 +574,13 @@ const probes = [
       + '④ 默认宽度不再是 `min(380px, 100%)` 那一档 ⇒ 「详情」自己覆宽度那条要重看。'
       + '探针只挑字符串字面量，不押 `css$NN` 那种每次构建都会改的散列名。',
     run() {
-      const modalFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/Modal.d.ts')
+      const modalFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/client/Modal.d.ts')
       const modal = readIfPresent(modalFile)
       if (modal === undefined) return { status: FAIL, detail: `读不到 ${modalFile}` }
-      const modalCssFile = join(PKG('dsh-client-ui-primitives'), 'lib/Modal.module.css')
+      const modalCssFile = join(PKG('dsh-client-ui-primitives'), 'src/client/Modal.module.css')
       const modalCss = readIfPresent(modalCssFile)
       if (modalCss === undefined) return { status: FAIL, detail: `读不到 ${modalCssFile}` }
-      const implFile = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
+      const implFile = join(PKG('dsh-client-ui-primitives'), 'src/client/Modal.tsx')
       const impl = readIfPresent(implFile)
       if (impl === undefined) return { status: FAIL, detail: `读不到 ${implFile}` }
       const props = ['open', 'onClose', 'title', 'closeLabel', 'description', 'footer', 'contentClassName', 'className']
@@ -549,11 +588,11 @@ const probes = [
       // Non-headless usage only needs these string literals: never css$NN hashes.
       const chrome = [
         ['关着时返回 null（35 行「详情」不许各挂一个浮层）', /if \(!open\) return null/, impl, implFile],
-        ['对话框语义仍由 aria-modal 给出（标题走 aria-label，我们只出 title）', /"aria-modal": "true"/, impl, implFile],
-        ['关闭按钮的无障碍名仍取 closeLabel（不给就是颗空按钮）', /"aria-label": closeLabel/, impl, implFile],
-        ['点遮罩仍走 onClose（Esc 归 useModalLayer，我们自己不再写 keydown）', /onClick: onClose/, impl, implFile],
+        ['对话框语义仍由 aria-modal 给出（标题走 aria-label，我们只出 title）', /aria-modal="true"/, impl, implFile],
+        ['关闭按钮的无障碍名仍取 closeLabel（不给就是颗空按钮）', /aria-label=\{closeLabel\}/, impl, implFile],
+        ['点遮罩仍走 onClose（Esc 归 useModalLayer，我们自己不再写 keydown）', /onClick=\{onClose\}/, impl, implFile],
         ['slug 放在 description 上：那句还在', /optional supporting sentence under the title/, modal, modalFile],
-        ['默认宽度仍是 380px 那一档（「详情」的宽度是我们自己覆的，漂了要重看那条）', /width: min\(380px, 100%\)/, modalCss, modalCssFile],
+        ['默认宽度仍是 380px 那一档（「详情」的宽度是我们自己覆的，漂了要重看那条）', /width:\s*min\(380px,\s*100%\)/, modalCss, modalCssFile],
       ]
       const missingChrome = chrome.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , source]) => `${label}（${source}）`)
@@ -602,29 +641,33 @@ const probes = [
     title: '行内「更多」菜单用官方 Menu primitive：props 面（open / anchor / items / children / selectedIds / onSelect / onClose / align / side / portal / listClassName）、条目字段（id / label / icon / danger / disabled）、组件行 MenuItemButton（danger / separatorBefore）、portal 列表压在模态之上、Escape 在 capture 阶段被菜单吃掉',
     why: '自选股工作台每行的「更多」菜单（置顶 / 持仓开关 / 比例步进 / 移除）就是它。这些事都不会抛错、只会用起来不对：① 清单区是 overflow:auto 的滚动容器，非 portal 的就地浮层会被裁掉（最后几行点开什么都看不见）；② 官方 Modal 的 Escape 是 document 上的层栈监听，菜单若不在 capture 阶段 preventDefault，按 Esc 会把整个面板关掉；③ portal 列表的 z-index 掉到模态遮罩之下时，菜单画在遮罩里——看得见影子、点不着；④ 持仓的比例步进行靠的是**组件行排在数据行之后**这一条（官方把 `children` 接在 `items.map(...)` 后面），换成"children 在前"或"不渲染 children"，步进器就会掉到「移除」下面，或者干脆没了座位；⑤ 「移除」靠 `MenuItemButton` 的 `separatorBefore` 发丝线与上方的持仓簇隔开；`selectedIds` + 尾勾是上游能力（2026-10-09 起本仓不再使用，账仍记着：哪天要用得先知道它还在）。',
     run() {
-      const file = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
+      const file = join(PKG('dsh-client-ui-primitives'), 'src/client/Menu.tsx')
       const text = readIfPresent(file)
       if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
-      const menuCss = readIfPresent(join(PKG('dsh-client-ui-primitives'), 'lib/Menu.module.css'))
-      const modalCss = readIfPresent(join(PKG('dsh-client-ui-primitives'), 'lib/Modal.module.css'))
+      const rowFile = join(PKG('dsh-client-ui-primitives'), 'src/client/MenuRow.tsx')
+      const row = readIfPresent(rowFile)
+      if (row === undefined) return { status: FAIL, detail: `读不到 ${rowFile}` }
+      const menuCss = readIfPresent(join(PKG('dsh-client-ui-primitives'), 'src/client/Menu.module.css'))
+      const modalCss = readIfPresent(join(PKG('dsh-client-ui-primitives'), 'src/client/Modal.module.css'))
       if (menuCss === undefined || modalCss === undefined) return { status: FAIL, detail: '读不到 Menu.module.css / Modal.module.css' }
       const menuZ = Number(/\n\.portal \{[^}]*z-index:\s*(\d+)/.exec(menuCss)?.[1])
       const modalZ = Number(/\n\.root \{[^}]*z-index:\s*(\d+)/.exec(modalCss)?.[1])
       const checks = [
-        ['Menu 仍带 open / anchor / items / onSelect / onClose / align / side / portal 这组 props', /function Menu\(\{ open, anchor, items = \[\],[\s\S]{0,400}?align = "start",[\s\S]{0,200}?portal = false/, text],
-        ['数据行仍是 role="menuitem" 的 button（id / label / icon / danger / disabled 由 items 驱动）', /entry\.danger === true && css\$\w+\.danger/, text],
-        ['portal 模式仍把列表挂到 document.body（否则被清单的 overflow 裁掉）', /portal \? list !== false && createPortal\(list, document\.body\)/, text],
-        ['Escape 仍由菜单在 capture 阶段处理（Modal 的层栈检查 event.defaultPrevented）', /document\.addEventListener\("keydown", onEscape, true\)/, text],
-        ['外点收起仍是 pointerdown（点别的行/弹窗内容即关，不用我们补监听）', /document\.addEventListener\("pointerdown", onPointerDown\)/, text],
-        ['条目里的 disabled 仍会禁用整行（第一行的「置顶」与步进到界的 −/+ 靠它置灰）', /disabled: entry\.disabled/, text],
+        ['Menu 仍带 open / anchor / items / onSelect / onClose / align / side / portal 这组 props', /export function Menu\(\{ open, anchor, items = \[\],[\s\S]{0,500}?align = 'start',[\s\S]{0,220}?portal = false/, text],
+        ['数据行仍是 role="menuitem" 的 button（id / label / icon / danger / disabled 由 items 驱动）', /role="menuitem"[\s\S]{0,500}?disabled=\{disabled && !explained\}/, row, rowFile],
+        ['portal 模式仍把列表挂到 document.body（否则被清单的 overflow 裁掉）', /createPortal\(list, document\.body\)/, text],
+        ['Escape 仍由菜单在 capture 阶段处理（Modal 的层栈检查 event.defaultPrevented）', /document\.addEventListener\('keydown', onEscape, true\)/, text],
+        ['外点收起仍是 pointerdown（点别的行/弹窗内容即关，不用我们补监听）', /document\.addEventListener\('pointerdown', onPointerDown\)/, text],
+        ['条目里的 disabled 仍会传给行（第一行的「置顶」与步进到界的 −/+ 靠它置灰）', /disabled=\{entry\.disabled\}/, text],
         // Upstream-only dependencies (repo no longer uses a tail check; the row's state is on the Switch).
-        ['组件行仍排在数据行**之后**（步进行贴着持仓开关、发丝线在「移除」上，靠的就是这一条）', /\[\s*items\.map\(renderEntry\),\s*children\s*\]/, text],
-        ['上游仍支持 selectedIds 点亮多行，选中行仍带尾部那道勾（本仓不用，账仍记着）', /const selected = entry\.id === selectedId \|\| selectedIds\?\.includes\(entry\.id\) === true/, text],
-        ['上游的尾勾仍是渲染 IconCheckOutlineRegular（本仓不用，哪天要用得先知道它还在）', /selected && selection === "check" && jsx\(IconCheckOutlineRegular/, text],
-        ['MenuItemButton 仍导出、仍吃 separatorBefore / danger / onSelect（「移除」那一颗就是它）', /function MenuItemButton\(\{[\s\S]{0,220}?separatorBefore = false[\s\S]{0,80}?\}\)/, text],
-        ['separatorBefore 仍画一条 role="separator" 的发丝线（掉了「移除」就又贴回持仓那一簇）', /role: "separator"/, text],
-        ['方向键走位仍只跳过 disabled（步进键置灰后不该把焦点踢出列表）', /list\.querySelectorAll\("button:not\(:disabled\)"\)/, text],
-        ['listClassName 仍被接受（菜单是 portal 出去的，卡片作用域的选择器够不到它）', /function Menu\(\{[\s\S]{0,900}?listClassName \}\)/, text],
+        ['组件行仍排在数据行**之后**（步进行贴着持仓开关、发丝线在「移除」上，靠的就是这一条）', /items\.map\(entry => renderEntry\(entry, itemColumns\)\)[\s\S]{0,80}?\{children\}/, text],
+        ['上游仍支持 selectedIds 点亮多行（本仓不用，账仍记着）', /entry\.id === selectedId \|\| selectedIds\?\.includes\(entry\.id\) === true/, text],
+        ['上游的尾勾仍是渲染 IconCheckOutlineRegular（本仓不用，哪天要用得先知道它还在）', /selected && selection === 'check' && <IconCheckOutlineRegular/, row, rowFile],
+        ['MenuItemButton 仍导出、仍吃 separatorBefore / danger / onSelect（「移除」那一颗就是它）', /export function MenuItemButton\(\{ onSelect, \.\.\.props \}: MenuItemButtonProps\)/, text],
+        ['MenuItemButton 的 props 仍声明 separatorBefore / danger', /separatorBefore\?: boolean[\s\S]{0,400}?onSelect: \(\) => void/, text],
+        ['separatorBefore 仍画一条 role="separator" 的发丝线（掉了「移除」就又贴回持仓那一簇）', /separatorBefore && <div className=\{css\.separator\} role="separator"/, row, rowFile],
+        ['方向键走位仍只跳过 disabled（步进键置灰后不该把焦点踢出列表）', /querySelectorAll<HTMLButtonElement>\('button:not\(:disabled\)'\)/, text],
+        ['listClassName 仍被接受（菜单是 portal 出去的，卡片作用域的选择器够不到它）', /export function Menu\(\{[\s\S]{0,1000}?listClassName, contextual/, text],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source)).map(([label]) => label)
       if (!Number.isFinite(menuZ) || !Number.isFinite(modalZ)) missing.push('取不到 .portal / .root 的 z-index')
@@ -646,10 +689,13 @@ const probes = [
       const bootFile = join(PKG('dsh-app-boot'), 'lib/index.js')
       const boot = readIfPresent(bootFile)
       if (boot === undefined) return { status: FAIL, detail: `读不到 ${bootFile}` }
-      const pmFile = join(PKG('dsh-plugin-manager'), 'lib/index.js')
-      const pm = readIfPresent(pmFile)
-      if (pm === undefined) return { status: FAIL, detail: `读不到 ${pmFile}` }
-      const pageFile = join(PKG('dsh-client-ui-plugin-manager'), 'lib/client.js')
+      const bootMetaFile = join(PKG('dsh-app-boot'), 'src/package-meta.ts')
+      const bootMeta = readIfPresent(bootMetaFile)
+      if (bootMeta === undefined) return { status: FAIL, detail: `读不到 ${bootMetaFile}` }
+      const pmSourceFile = join(PKG('dsh-plugin-manager'), 'src/index.ts')
+      const pmSource = readIfPresent(pmSourceFile)
+      if (pmSource === undefined) return { status: FAIL, detail: `读不到 ${pmSourceFile}` }
+      const pageFile = join(PKG('dsh-client-ui-plugin-manager'), 'src/client/presentation.ts')
       const page = readIfPresent(pageFile)
       if (page === undefined) return { status: FAIL, detail: `读不到 ${pageFile}` }
       const manifestTypesFile = join(PKG('dsh-package-manifest'), 'lib/types/types.d.ts')
@@ -657,10 +703,10 @@ const probes = [
       if (manifestTypes === undefined) return { status: FAIL, detail: `读不到 ${manifestTypesFile}` }
 
       const checks = [
-        ['locale 入口仍是 `<specifier>/locale/en.json`（en 缺失 = 整个目录都不读）', /optionalResourcePath\(`\$\{specifier\}\/locale\/en\.json`, parentURL\)/, boot, bootFile],
-        ['语言文件里取的仍是 `meta.title` / `meta.description`', /title: textOf\(meta\?\.title/, boot, bootFile],
-        ['bundle 侧按**包名** + 包根 package.json 调用', /readPluginMeta\(info\.name \?\? name, pathToFileURL\(join\(dir, "package\.json"\)\)\.href\)/, pm, pmFile],
-        ['卡片标题的回落链仍是 `meta.title ?? 包名`', /title:\s*pkg\.meta\?\.title\s*===\s*void 0\s*\?\s*pkg\.name\s*:\s*resolveText\(pkg\.meta\.title\)/, page, pageFile],
+        ['locale 入口仍是 `<specifier>/locale/en.json`（en 缺失 = 整个目录都不读）', /optionalResourcePath\(`\$\{specifier\}\/locale\/en\.json`, parentURL\)/, bootMeta, bootMetaFile],
+        ['语言文件里取的仍是 `meta.title` / `meta.description`', /title: textOf\(meta\?\.title/, bootMeta, bootMetaFile],
+        ['bundle 侧按**包名** + 包根 package.json 调用', /const \[metaName, metaBase\] = \[info\.name \?\? name, pathToFileURL\(join\(dir, 'package\.json'\)\)\.href\][\s\S]{0,400}?readPluginMeta\(metaName, metaBase\)/, pmSource, pmSourceFile],
+        ['卡片标题的回落链仍是 `meta.title ?? 包名`', /title:\s*pkg\.meta\?\.title\s*===\s*undefined\s*\?\s*pkg\.name\s*:\s*resolveText\(pkg\.meta\.title\)/, page, pageFile],
         ['`PluginLocalizedMeta.title` 仍是 LocalizedText', /readonly title\?: LocalizedText;/, manifestTypes, manifestTypesFile],
       ]
       const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
@@ -703,10 +749,10 @@ const probes = [
       const slotFile = join(PKG('dsh-client-ui-plugin-manager'), 'lib/types/client/slot-contract.d.ts')
       const slot = readIfPresent(slotFile)
       if (slot === undefined) return { status: FAIL, detail: `读不到 ${slotFile}` }
-      const pageFile = join(PKG('dsh-client-ui-plugin-manager'), 'lib/client.js')
+      const pageFile = join(PKG('dsh-client-ui-plugin-manager'), 'src/client/PluginManagerPage.tsx')
       const page = readIfPresent(pageFile)
       if (page === undefined) return { status: FAIL, detail: `读不到 ${pageFile}` }
-      const slotsImplFile = join(PKG('dsh-client-ui-slots'), 'lib/index.js')
+      const slotsImplFile = join(PKG('dsh-client-ui-slots'), 'src/client/index.ts')
       const slotsImpl = readIfPresent(slotsImplFile)
       if (slotsImpl === undefined) return { status: FAIL, detail: `读不到 ${slotsImplFile}` }
       const checks = [
@@ -714,8 +760,8 @@ const probes = [
         ['owner 送的仍是 subject 一个字段', /readonly subject: PluginsSubject;/, slot, slotFile],
         ['bundle 那一支仍带 pkg，且 pkg 有 name（我们的闸门就读它）', /readonly kind: 'bundle';\s*readonly pkg: PluginPackageRef;/, slot, slotFile],
         ['PluginPackageRef.name 仍是包名', /readonly name: string;/, slot, slotFile],
-        ['包页仍渲染这一格，且拿到的是 { subject }', /renderSlot\("plugins\.detail\.badge", \{ subject \}\)/, page, pageFile],
-        ['这一格画在版本标签之后（不是另起一行）', /versionTag[\s\S]{0,600}renderSlot\("plugins\.detail\.badge"/, page, pageFile],
+        ['包页仍渲染这一格，且拿到的是 { subject }', /renderSlot\('plugins\.detail\.badge', \{ subject \}\)/, page, pageFile],
+        ['这一格画在版本标签之后（不是另起一行）', /versionTag[\s\S]{0,600}renderSlot\('plugins\.detail\.badge'/, page, pageFile],
         ['list 注册仍强制要求 id（缺了当场抛，不是静默）', /list slot "\$\{options\.name\}" requires options\.id/, slotsImpl, slotsImplFile],
       ]
       const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label, , , file]) => `${label}（${file}）`)
@@ -734,22 +780,25 @@ const probes = [
       + '菜单那条 `querySelectorAll("button:not(:disabled)")` 的键盘走位不再包含它，键盘上 Tab 出去就回不来；'
       + '④ 导出名漂出 primitives ⇒ 组件拿到 undefined，那一整行不渲染。',
     run() {
-      const file = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
+      const file = join(PKG('dsh-client-ui-primitives'), 'src/client/Switch.tsx')
       const text = readIfPresent(file)
       if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
-      const cssFile = join(PKG('dsh-client-ui-primitives'), 'lib/Switch.module.css')
+      const indexFile = join(PKG('dsh-client-ui-primitives'), 'src/client/index.ts')
+      const index = readIfPresent(indexFile)
+      if (index === undefined) return { status: FAIL, detail: `读不到 ${indexFile}` }
+      const cssFile = join(PKG('dsh-client-ui-primitives'), 'src/client/Switch.module.css')
       const css = readIfPresent(cssFile)
       if (css === undefined) return { status: FAIL, detail: `读不到 ${cssFile}` }
       const checks = [
-        ['Switch 仍从包根导出（我们 require 的就是包根）', /export \{[^}]*\bSwitch\b[^}]*\}/, file],
-        ['props 面仍是 checked / onChange / label / disabled / title / className 这六个', /function Switch\(\{ checked, onChange, label, disabled = false, title, className \}\)/, file],
-        ['它仍是 button[role="switch"]，可达名走 aria-label（菜单的键盘走位靠 button 这一条）', /jsx\("button", \{\s*type: "button",\s*role: "switch",\s*"aria-checked": checked,\s*"aria-label": label,\s*title,\s*disabled,/, file],
-        ['onChange 收到的仍是**下一个**状态（不是事件、不是当前值）', /onClick: \(\) => \{\s*onChange\(!checked\);/, file],
-        ['开与关的配色仍读 aria-checked（不是平行 class、不是内部 state）', /\.switch\[aria-checked='true'\] \{\s*background: var\(--dsw-alias-brand-primary\)/, cssFile],
-        ['滑块位移同样读 aria-checked：视觉状态与读屏状态同一个来源', /\.switch\[aria-checked='true'\] \.thumb \{\s*transform: translateX\(16px\)/, cssFile],
-        ['焦点环由它自己声明（我们不替它补，也不该再挂一条同名规则）', /\.switch:focus-visible \{\s*outline: var\(--dsw-focus-ring-width\)/, cssFile],
+        ['Switch 仍从包根导出（我们 require 的就是包根）', /export \{[^}]*\bSwitch\b[^}]*\} from '\.\/Switch\.tsx'/, index, indexFile],
+        ['props 面仍是 checked / onChange / label / disabled / title / className 这六个', /export function Switch\(\{ checked, onChange, label, disabled = false, title, className/, text, file],
+        ['它仍是 button[role="switch"]，可达名走 aria-label（菜单的键盘走位靠 button 这一条）', /<button[\s\S]{0,160}?type="button"[\s\S]{0,80}?role="switch"[\s\S]{0,80}?aria-checked=\{checked\}[\s\S]{0,100}?aria-label=\{label\}/, text, file],
+        ['onChange 收到的仍是**下一个**状态（不是事件、不是当前值）', /onClick=\{\(\) => \{ onChange\(!checked\) \}\}/, text, file],
+        ['开与关的配色仍读 aria-checked（不是平行 class、不是内部 state）', /\.switch\[aria-checked='true'\] \{\s*background: var\(--dsw-alias-brand-primary\)/, css, cssFile],
+        ['滑块位移同样读 aria-checked：视觉状态与读屏状态同一个来源', /\.switch\[aria-checked='true'\] \.thumb \{\s*transform: translateX\(16px\)/, css, cssFile],
+        ['焦点环由它自己声明（我们不替它补，也不该再挂一条同名规则）', /\.switch:focus-visible \{\s*outline: var\(--dsw-focus-ring-width\)/, css, cssFile],
       ]
-      const missing = checks.filter(([, pattern, source]) => !pattern.test(readIfPresent(source) ?? '')).map(([label]) => label)
+      const missing = checks.filter(([, pattern, text]) => !pattern.test(text)).map(([label]) => label)
       return missing.length === 0
         ? { status: PASS, detail: 'Switch 的 props 面 / role+aria-checked 驱动视觉 / onChange(next) / 自带焦点环都仍在（36×20 那颗胶囊）' }
         : { status: FAIL, detail: `官方 Switch 契约变了：${missing.join(' / ')}（见账本 L27；capital-watchlist 的「持仓」开关依赖它）` }
@@ -767,24 +816,27 @@ const probes = [
       + '持有），改成自持状态就会与卡片根的 `data-capital-config-tab` 两套真相——那属性正驱动着收起宿主'
       + '「包含的组件」那三条 `:has()` 规则（见 L15）。',
     run() {
-      const file = join(PKG('dsh-client-ui-primitives'), 'lib/index.js')
+      const file = join(PKG('dsh-client-ui-primitives'), 'src/client/SegmentedControl.tsx')
       const text = readIfPresent(file)
       if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
-      const cssFile = join(PKG('dsh-client-ui-primitives'), 'lib/SegmentedControl.module.css')
+      const indexFile = join(PKG('dsh-client-ui-primitives'), 'src/client/index.ts')
+      const index = readIfPresent(indexFile)
+      if (index === undefined) return { status: FAIL, detail: `读不到 ${indexFile}` }
+      const cssFile = join(PKG('dsh-client-ui-primitives'), 'src/client/SegmentedControl.module.css')
       const css = readIfPresent(cssFile)
       if (css === undefined) return { status: FAIL, detail: `读不到 ${cssFile}` }
-      const typesFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/SegmentedControl.d.ts')
+      const typesFile = join(PKG('dsh-client-ui-primitives'), 'lib/types/client/SegmentedControl.d.ts')
       const types = readIfPresent(typesFile)
       if (types === undefined) return { status: FAIL, detail: `读不到 ${typesFile}` }
       const checks = [
-        ['SegmentedControl 仍从包根导出（我们 require 的就是包根）', /export \{[^}]*\bSegmentedControl\b[^}]*\}/, text, file],
-        ['props 面仍是 id / value / options / onChange / label / disabled / className 这七个', /function SegmentedControl\(\{ id, value, options, onChange, label, disabled = false, className \}\)/, text, file],
-        ['它仍是 role="tablist" 且带 aria-label（我们只给名字，不自造 tablist）', /role: "tablist",\s*"aria-label": label/, text, file],
-        ['每格仍是 role="tab" + aria-selected', /role: "tab",\s*"aria-selected": active/, text, file],
-        ['aria-controls 仍是 `<id>-<value>-panel`（三块面板的 id 就是照它写的）', /"aria-controls": `\$\{id\}-\$\{option\.value\}-panel`/, text, file],
-        ['roving tabIndex：只有选中那格进 Tab 序', /tabIndex: active \? 0 : -1/, text, file],
-        ['方向键走位仍在（我们不自带 onKeyDown，两套会打架）', /function isWalkKey\(key\) \{\s*return key === "ArrowLeft" \|\| key === "ArrowRight"/, text, file],
-        ['Home / End 落在**可用**项上（跳过 disabled 的语义）', /if \(key === "Home"\) return enabled\[0\];/, text, file],
+        ['SegmentedControl 仍从包根导出（我们 require 的就是包根）', /export \{[^}]*\bSegmentedControl\b[^}]*\} from '\.\/SegmentedControl\.tsx'/, index, indexFile],
+        ['props 面仍是 id / value / options / onChange / label / disabled / className 这七个', /export function SegmentedControl<Value extends string>\(\{[\s\S]{0,120}?id, value, options, onChange, label, disabled = false, className,/, text, file],
+        ['它仍是 role="tablist" 且带 aria-label（我们只给名字，不自造 tablist）', /role="tablist"[\s\S]{0,60}?aria-label=\{label\}/, text, file],
+        ['每格仍是 role="tab" + aria-selected', /role="tab"[\s\S]{0,80}?aria-selected=\{active\}/, text, file],
+        ['aria-controls 仍是 `<id>-<value>-panel`（三块面板的 id 就是照它写的）', /aria-controls=\{`\$\{id\}-\$\{option\.value\}-panel`\}/, text, file],
+        ['roving tabIndex：只有选中那格进 Tab 序', /tabIndex=\{active \? 0 : -1\}/, text, file],
+        ['方向键走位仍在（我们不自带 onKeyDown，两套会打架）', /function isWalkKey\(key: string\): key is WalkKey \{\s*return key === 'ArrowLeft' \|\| key === 'ArrowRight'/, text, file],
+        ['Home / End 落在**可用**项上（跳过 disabled 的语义）', /if \(key === 'Home'\) return enabled\[0\]/, text, file],
         ['选中态视觉仍读 aria-selected（与读屏同一个来源）', /\.tab\[aria-selected='true'\]/, css, cssFile],
         ['焦点环由它自己声明', /\.tab:focus-visible/, css, cssFile],
         ['id 方案写在 `.d.ts` 的 props 注释里（这条契约是文档化的，不是抄来的）', /<id>-<value>-panel/, types, typesFile],
@@ -830,7 +882,7 @@ const probes = [
   },
   {
     id: 'L30',
-    title: '框架并发池的分类器契约：`ToolDefinition.isConcurrencySafe?(args)` —— **只有严格返回 `true` 才判 parallel**，未声明 / 非 true / 抛错 / 工具不可见一律 exclusive（fail-closed）；0.2.2 起调度器在 `dsh-tools/lib/pipeline.js`，池上限来自 executor（默认 10）',
+    title: '框架并发池的分类器契约：`ToolDefinition.isConcurrencySafe?(args)` —— **只有严格返回 `true` 才判 parallel**，未声明 / 非 true / 抛错 / 工具不可见一律 exclusive（fail-closed）；0.3 起调度器在 `dsh-tools/src/pipeline.ts` + `batch.ts`，池默认 10',
     why: '`docs/dev/data-roles.md` §1.1 把整条"省往返"路线押在这一个判定上：不合并多份结果、不做 digest 与裁剪阶梯，'
       + '而是让模型在同一条消息里发多个调用、由框架放进有界并发池。消费这条的三处都在本仓'
       + '（`describe_dataset`、`list_capabilities`、`describe_capability`），而 `request_data` 刻意**不**声明'
@@ -845,28 +897,31 @@ const probes = [
       + 'call→result 交替、整批 1426 毫秒；混发三条各自独占、整批 2116 毫秒（池在第一颗未声明的调用处断开）。'
       + '0.1.5-rc.1 的 `executionMode` 源码与今天同为 fail-closed，所以默认串行这条不是本版才有的行为。',
     run() {
-      const pipelineFile = join(PKG('dsh-tools'), 'lib/pipeline.js')
+      const pipelineFile = join(PKG('dsh-tools'), 'src/pipeline.ts')
       const pipeline = readIfPresent(pipelineFile)
       if (pipeline === undefined) return { status: FAIL, detail: `读不到 ${pipelineFile}（0.2.2 把调度器拆出了 index.js）` }
+      const batchFile = join(PKG('dsh-tools'), 'src/batch.ts')
+      const batch = readIfPresent(batchFile)
+      if (batch === undefined) return { status: FAIL, detail: `读不到 ${batchFile}` }
       const typesFile = join(PKG('dsh-tools'), 'lib/types/contracts.d.ts')
       const types = readIfPresent(typesFile)
       if (types === undefined) return { status: FAIL, detail: `读不到 ${typesFile}` }
-      const nativeFile = join(PKG('dsh-tool-executor-native'), 'lib/index.js')
+      const nativeFile = join(PKG('dsh-tool-registry-native'), 'src/index.ts')
       const native = readIfPresent(nativeFile)
       if (native === undefined) return { status: FAIL, detail: `读不到 ${nativeFile}` }
-      const ptcFile = join(PKG('dsh-tool-executor-ptc'), 'lib/index.js')
-      const ptc = readIfPresent(ptcFile)
-      if (ptc === undefined) return { status: FAIL, detail: `读不到 ${ptcFile}` }
+      const ptcSourceFile = join(PKG('dsh-tool-registry-ptc'), 'src/config.ts')
+      const ptcSource = readIfPresent(ptcSourceFile)
+      if (ptcSource === undefined) return { status: FAIL, detail: `读不到 ${ptcSourceFile}` }
       const checks = [
         ['ToolDefinition 仍带这条可选并发声明', /isConcurrencySafe\?\(args: unknown\): boolean;/, types, typesFile],
-        ['未声明就是 exclusive（fail-closed 的方向：默认串行）', /if \(!tool\?\.isConcurrencySafe\) return \{ kind: "exclusive" \};/, pipeline, pipelineFile],
-        ['仍然只有严格 === true 才判 parallel', /tool\.isConcurrencySafe\(exec\.arguments\) === true \? \{ kind: "parallel" \} : \{ kind: "exclusive" \}/, pipeline, pipelineFile],
-        ['分类器抛错回落 exclusive（不吞成 parallel）', /catch \{\s*return \{ kind: "exclusive" \};/, pipeline, pipelineFile],
-        ['exclusive 是单条 barrier，parallel 才能凑进并发池', /mode === "parallel" \? planned\.slice\(next\) : \[first\]/, pipeline, pipelineFile],
-        ['池的启动门仍然是 inFlight.size < 上限', /inFlight\.size < maxParallelToolCalls/, pipeline, pipelineFile],
-        ['批量上限未给时读 executor 的当前上限', /maxParallelToolCalls \?\? maxParallel\(\)/, pipeline, pipelineFile],
-        ['native executor 默认上限仍是 10（改成 1 就等于把模型的批量纪律作废）', /maxParallel = \(\) => 10/, native, nativeFile],
-        ['PTC executor 默认上限仍是 10', /maxParallelSubCalls: z\.natural\(\)\.min\(1\)\.default\(10\)/, ptc, ptcFile],
+        ['未声明就是 exclusive（fail-closed 的方向：默认串行）', /if \(!tool\?\.isConcurrencySafe\) return \{ kind: 'exclusive' \}/, pipeline, pipelineFile],
+        ['仍然只有严格 === true 才判 parallel', /return concurrencySafe === true \? \{ kind: 'parallel' \} : \{ kind: 'exclusive' \}/, pipeline, pipelineFile],
+        ['分类器抛错回落 exclusive（不吞成 parallel）', /catch \{[\s\S]{0,180}?return \{ kind: 'exclusive' \}/, pipeline, pipelineFile],
+        ['exclusive 是单条 barrier，parallel 才能凑进并发池', /mode === 'parallel' \? planned\.slice\(next\) : \[first\]/, batch, batchFile],
+        ['池的启动门仍然是 inFlight.size < 上限', /inFlight\.size < maxParallelToolCalls/, batch, batchFile],
+        ['批量上限缺省时回落 DEFAULT_MAX_PARALLEL_TOOL_CALLS（=10）', /maxParallelToolCalls \?\? DEFAULT_MAX_PARALLEL_TOOL_CALLS/, batch, batchFile],
+        ['native root registry 仍通过 ctx.tools.setRoot 安装', /ctx\.tools\.setRoot\(new NativeToolRegistry\(\)\)/, native, nativeFile],
+        ['PTC 根注册表默认并发上限仍是 10', /maxParallelSubCalls: z\.natural\(\)\.min\(1\)\.default\(10\)/, ptcSource, ptcSourceFile],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , , source]) => `${label}（${source}）`)
@@ -985,18 +1040,30 @@ const probes = [
   },
   {
     id: 'L35',
-    title: 'PTC：preset 级 executor 行 + 宿主 ptc-runtime + run_code / SDK 契约',
-    why: 'data_junior 的唯一执行面是 run_code：0.2.2 把 0.2.1 的 presentation 选择器拆成 executor 行，'
-      + 'preset 直接挂 `dsh-tool-executor-ptc`（旧的 `dsh-agent-tool-presentation` 只剩兼容壳）；'
-      + 'executor 行按 preset scope 选最近的一层，runtime 必须由宿主提供。executor 被改成 composition-wide、'
+    title: 'PTC：preset 级根注册表行 + 宿主 ptc-runtime + run_code / SDK 契约',
+    why: 'data_junior 的唯一执行面是 run_code：0.3 把 executor 包改名为 `dsh-tool-registry-ptc`，'
+      + 'preset 直接挂这颗根注册表行（`setExecutor` 已删除，改由 `ctx.tools.setRoot` 选根）；'
+      + '行按 preset scope 安装，runtime 必须由宿主提供。根注册表被改成 composition-wide、'
       + 'runtime 行被移出 dsh-base、run_code 名字/并发池/绑定 agent 任一处漂移，症状都不是报错，'
       + '而是 junior 拿不到 run_code、或嵌套工具调用绕过原有授权与并发语义。'
       + 'tool-skill 的 canonical value 仍必须是对象（PTC 程序拿到的是对象，不是原生 render 出来的 <skill_content>）；'
       + '子 Agent 的具名身份与 send_message 词汇由 L38 单独探测。',
     run() {
-      const ptcFile = join(PKG('dsh-tool-executor-ptc'), 'lib/index.js')
-      const ptc = readIfPresent(ptcFile)
-      if (ptc === undefined) return { status: FAIL, detail: `读不到 ${ptcFile}` }
+      const ptcSourceFile = join(PKG('dsh-tool-registry-ptc'), 'src/index.ts')
+      const ptc = readIfPresent(ptcSourceFile)
+      if (ptc === undefined) return { status: FAIL, detail: `读不到 ${ptcSourceFile}` }
+      const ptcMainFile = join(PKG('dsh-tool-registry-ptc'), 'src/ptc.ts')
+      const ptcMain = readIfPresent(ptcMainFile)
+      if (ptcMain === undefined) return { status: FAIL, detail: `读不到 ${ptcMainFile}` }
+      const ptcConfigFile = join(PKG('dsh-tool-registry-ptc'), 'src/config.ts')
+      const ptcConfig = readIfPresent(ptcConfigFile)
+      if (ptcConfig === undefined) return { status: FAIL, detail: `读不到 ${ptcConfigFile}` }
+      const ptcTypesFile = join(PKG('dsh-tool-registry-ptc'), 'lib/types/index.d.ts')
+      const ptcTypes = readIfPresent(ptcTypesFile)
+      if (ptcTypes === undefined) return { status: FAIL, detail: `读不到 ${ptcTypesFile}` }
+      const tsTypesFile = join(PKG('dsh-tool-registry-ptc'), 'src/ts-types.ts')
+      const tsTypes = readIfPresent(tsTypesFile)
+      if (tsTypes === undefined) return { status: FAIL, detail: `读不到 ${tsTypesFile}` }
       const basePatchFile = join(PKG('dsh-base'), 'cordis.patch.yml')
       const basePatch = readIfPresent(basePatchFile)
       if (basePatch === undefined) return { status: FAIL, detail: `读不到 ${basePatchFile}` }
@@ -1009,32 +1076,29 @@ const probes = [
       const sharedFile = join(PKG('dsh-tools'), 'lib', readdirSync(join(PKG('dsh-tools'), 'lib')).find((name) => /^shared-.*\.js$/.test(name)) ?? 'shared-missing.js')
       const shared = readIfPresent(sharedFile)
       if (shared === undefined) return { status: FAIL, detail: `读不到 dsh-tools 的 shared-*.js（0.2.2 把共享校验拆进带哈希的 chunk）` }
-      const selectorManifestFile = join(PKG('dsh-agent-tool-presentation'), 'package.json')
-      const selectorManifest = readIfPresent(selectorManifestFile)
-      if (selectorManifest === undefined) return { status: FAIL, detail: `读不到 ${selectorManifestFile}` }
       const skillFile = join(PKG('dsh-tool-skill'), 'lib/index.js')
       const skill = readIfPresent(skillFile)
       if (skill === undefined) return { status: FAIL, detail: `读不到 ${skillFile}` }
       const checks = [
-        ['executor 行仍等 tools / systemPrompt / ptcRuntime 三个服务', /const inject = \[\s*"tools",\s*"systemPrompt",\s*"ptcRuntime"\s*\];/, ptc, ptcFile],
-        ['0.2.2 起由 ctx.tools.setExecutor 选执行面', /ctx\.tools\.setExecutor\(new PtcExecutor\(ctx, config\)\)/, ptc, ptcFile],
-        ['PTC 并发池配置默认仍是 10', /maxParallelSubCalls: z\.natural\(\)\.min\(1\)\.default\(10\)/, ptc, ptcFile],
-        ['0.2.1 的 presentation 选择器已标为 Deprecated（不要再回到 mode: ptc）', /Deprecated tool presentation selector/, selectorManifest, selectorManifestFile],
+        ['root registry 仍等 tools / systemPrompt / ptcRuntime 三个服务', /export const inject = \['tools', 'systemPrompt', 'ptcRuntime'\]/, ptc, ptcSourceFile],
+        ['0.3 由 PtcToolRegistry.mountRoot() + ctx.tools.setRoot 选根', /new PtcToolRegistry\(ctx, \{[\s\S]{0,160}?\}\)\.mountRoot\(\)/, ptc, ptcSourceFile],
+        ['PtcToolRegistry 仍导出', /export declare class PtcToolRegistry/, ptcTypes, ptcTypesFile],
+        ['PTC 并发池配置默认仍是 10', /maxParallelSubCalls: z\.natural\(\)\.min\(1\)\.default\(10\)/, ptcConfig, ptcConfigFile],
         ['dsh-base 仍挂宿主 ptc-runtime 行', /- id: ptc-runtime[\s\S]{0,120}name: '@deepseek-ai\/dsh-ptc-runtime-node'/, basePatch, basePatchFile],
-        ['runtime 默认 per-call', /\| `executionMode` \| `per-call` \|/, runtimeReadme, runtimeReadmeFile],
+        ['runtime 默认 executionMode 为 persistent-in-memory', /\| `executionMode` \| `persistent-in-memory` \|/, runtimeReadme, runtimeReadmeFile],
         ['runtime 默认 120s / 上限 600s', /\| `timeoutMs` \| `120,000` \|[\s\S]{0,200}\| `maxTimeoutMs` \| `600,000` \|/, runtimeReadme, runtimeReadmeFile],
         ['run_code 仍是保留传输名', /const RUN_CODE_NAME = "run_code";/, shared, sharedFile],
-        ['registry 仍暴露 setExecutor（executor 按 scope 选择的唯一入口）', /setExecutor\(executor\) \{/, tools, toolsFile],
-        ['嵌套绑定仍带 agent: exec.agent', /agent: exec\.agent,/, ptc, ptcFile],
-        ['SDK 仍渲染工具 description（docLines）', /docLines\$1\(schema\.description, 1\)/, ptc, ptcFile],
-        ['可见 bash 时才注入 tools.bash 示例', /renderBashExample\(sorted, programFormat\)/, ptc, ptcFile],
+        ['registry 仍暴露 setRoot（根注册表安装入口）', /setRoot\(registry\) \{/, tools, toolsFile],
+        ['嵌套绑定仍带 agent: exec.agent', /agent: exec\.agent/, ptcMain, ptcMainFile],
+        ['SDK 仍渲染工具 description（docLines）', /docLines\(schema\.description, 1\)/, tsTypes, tsTypesFile],
+        ['可见 bash 时注入 tools.bash 示例', /renderBashExample\(sorted\)/, tsTypes, tsTypesFile],
         ['skill 的 canonical value 仍有 content', /content: skill\.content/, skill, skillFile],
         ['skill 的 native render 仍是 renderSkillContent', /text: renderSkillContent\(value\)/, skill, skillFile],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , , source]) => `${label}（${source}）`)
       return missing.length === 0
-        ? { status: PASS, detail: 'executor 行按 preset、runtime 在宿主、run_code/SDK/skill 契约未变' }
+        ? { status: PASS, detail: '根注册表行按 preset、runtime 在宿主、run_code/SDK/skill 契约未变' }
         : { status: FAIL, detail: `PTC 契约漂移：${missing.join(' / ')}（见账本 L35；先重判 junior 的执行面，再动 preset）` }
     },
   },
@@ -1195,10 +1259,10 @@ const probes = [
   {
     id: 'L40',
     title: '插件兼容闸门：manifest 的 `engines.dsh` 单独决定（有则忽略 peer），预发布参与比较，窗口外拒载',
-    why: '2.29.0 起支持窗口只写在 `engines.dsh`（同一 minor：>=0.2.2-rc.5 <0.2.3-0），peer 用同一区间只为'
+    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.3 基线：>=0.3.0-rc.2 <0.3.1-0），peer 用同一区间只为'
       + ' 安装期解析。宿主若改成"engines 与 peer 都查"、或去掉 includePrerelease、或改成窗口外只警告，'
-      + ' 症状都不是报错：rc.6 / 0.2.2 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
-      + ' 0.2.3 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
+      + ' 症状都不是报错：0.3.0 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
+      + ' 0.3.1 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
     async run() {
       const file = join(PKG('dsh-app-boot'), 'lib', 'index.js')
       const text = readIfPresent(file)
@@ -1227,21 +1291,21 @@ const probes = [
         return { status: FAIL, detail: `${file} 不再导出 evaluatePluginCompatibility` }
       }
       const verdict = (host, candidate = manifest) => evaluatePluginCompatibility(candidate, {}, host) === undefined
-      const table = [['0.2.2-rc.5', true], ['0.2.2-rc.6', true], ['0.2.2', true], ['0.2.3-rc.1', false], ['0.3.0-rc.1', false]]
+      const table = [['0.3.0-rc.2', true], ['0.3.0-rc.3', true], ['0.3.0', true], ['0.3.1-rc.1', false], ['0.4.0-rc.1', false]]
       const wrong = table.filter(([host, want]) => verdict(host) !== want).map(([host, want]) => `${host}（应${want ? '放行' : '拒绝'}）`)
       if (wrong.length > 0) {
         return { status: FAIL, detail: `支持窗口判定不对：${wrong.join(' / ')}（engines.dsh = ${range}）` }
       }
       // Engines must win over peers, and peers must still gate when engines is absent: both directions.
       const enginesOnly = { name: 'probe', version: '1.0.0', engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh-skill': '0.0.1' } }
-      if (!verdict('0.2.2-rc.6', enginesOnly)) {
+      if (!verdict('0.3.0-rc.3', enginesOnly)) {
         return { status: FAIL, detail: '声明 engines.dsh 后 peer 仍参与判定：宿主升级与本次策略相反' }
       }
       const peersOnly = { name: 'probe', version: '1.0.0', peerDependencies: { '@deepseek-ai/dsh-skill': '0.0.1' } }
-      if (verdict('0.2.2-rc.6', peersOnly)) {
+      if (verdict('0.3.0-rc.3', peersOnly)) {
         return { status: FAIL, detail: '没有 engines.dsh 时 peer 不再拦：宿主闸门的兜底方向变了' }
       }
-      return { status: PASS, detail: `engines.dsh = ${range}：rc.6 / 0.2.2 放行，0.2.3 / 0.3.0 拒绝，peer 仅在无 engines 时生效` }
+      return { status: PASS, detail: `engines.dsh = ${range}：rc.2 / rc.3 / 0.3.0 放行，0.3.1 / 0.4.0 拒绝，peer 仅在无 engines 时生效` }
     },
   },
 ]

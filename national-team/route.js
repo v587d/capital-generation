@@ -1,8 +1,6 @@
 /**
- * HTTP surface of the national-team desk: auth fence first, then query parsing.
- *
- * `authorize` is `connection.requestRejection`; it runs before the path is parsed and before any
- * body is read, so an unauthenticated caller cannot distinguish a valid route from an invalid one.
+ * HTTP surface of the national-team desk. The host WebServer enforces `auth: 'required'` before
+ * dispatch, so unauthenticated callers never reach parsing or body reads.
  */
 
 export const ROUTE_PATH = '/capital-national-team'
@@ -60,26 +58,8 @@ async function readBody(req) {
  *   GET /holders
  *   POST /sync
  */
-export function createRouteHandler(service, sync, options = {}) {
-  const { authorize } = options
-
+export function createRouteHandler(service, sync) {
   async function route(req, res) {
-    if (typeof authorize === 'function') {
-      let rejection
-      try {
-        rejection = authorize(req)
-      } catch {
-        rejection = 401
-      }
-      if (rejection !== undefined && rejection !== null) {
-        res.statusCode = rejection
-        res.setHeader('content-type', 'text/plain; charset=utf-8')
-        res.setHeader('cache-control', 'no-store')
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-        return
-      }
-    }
-
     const method = String(req.method ?? 'GET').toUpperCase()
     let url
     try {

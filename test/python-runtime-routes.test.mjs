@@ -15,7 +15,7 @@ function response() {
   }
 }
 
-async function call(handler, { method = 'GET', url = '/python-runtime/status', body, authorize } = {}) {
+async function call(handler, { method = 'GET', url = '/python-runtime/status', body } = {}) {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
   req.method = method
   req.url = url
@@ -35,9 +35,9 @@ function fakeManager(calls) {
   }
 }
 
-test('python-runtime routes: status and prepare are bounded and authenticated', async () => {
+test('python-runtime routes: status and prepare are bounded', async () => {
   const calls = []
-  const handler = createPythonRuntimeHandler(fakeManager(calls), () => undefined)
+  const handler = createPythonRuntimeHandler(fakeManager(calls))
   const status = await call(handler)
   assert.equal(status.statusCode, 200)
   assert.equal(status.json().supported, true)
@@ -46,13 +46,10 @@ test('python-runtime routes: status and prepare are bounded and authenticated', 
   assert.equal(prepared.statusCode, 202)
   assert.deepEqual(prepared.json().job.packs, ['base', 'parquet'])
   assert.deepEqual(calls.at(-1), ['prepare', ['base', 'parquet']])
-
-  const unauthorized = await call(createPythonRuntimeHandler(fakeManager([]), () => 401))
-  assert.equal(unauthorized.statusCode, 401)
 })
 
 test('python-runtime routes: invalid bodies and unknown jobs fail loudly', async () => {
-  const handler = createPythonRuntimeHandler(fakeManager([]), () => undefined)
+  const handler = createPythonRuntimeHandler(fakeManager([]))
   const invalid = await call(handler, { method: 'POST', url: '/python-runtime/prepare', body: { packs: ['nope'] } })
   assert.equal(invalid.statusCode, 400)
   assert.equal(invalid.json().error.code, 'invalid-request')
@@ -68,7 +65,7 @@ test('python-runtime routes: invalid bodies and unknown jobs fail loudly', async
 })
 
 test('python-runtime routes: only the prefix is served and GET/POST methods are enforced', async () => {
-  const handler = createPythonRuntimeHandler(fakeManager([]), () => undefined)
+  const handler = createPythonRuntimeHandler(fakeManager([]))
   const outside = await call(handler, { url: '/other' })
   assert.equal(outside.statusCode, 404)
   const wrong = await call(handler, { method: 'POST', url: '/python-runtime/status' })

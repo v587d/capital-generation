@@ -1,6 +1,6 @@
 {
   "name": "@v587d/capital-generation",
-  "version": "2.40.0",
+  "version": "2.41.0",
   "description": "Capital Generation：面向中国散户的 AI 投资助手插件",
   "icon": "assets/cg-icon.png",
   "author": "v587d",
@@ -182,19 +182,20 @@
     "build:national-team-client": "node scripts/build-national-team-client.mjs"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.2.3-0"
+    "dsh": ">=0.3.0-rc.2 <0.3.1-0",
+    "node": "^24.22.3 || >=26.13.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-skill": ">=0.2.2-rc.5 <0.2.3-0",
-    "@deepseek-ai/dsh-skill-filesystem": ">=0.2.2-rc.5 <0.2.3-0"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.2 <0.3.1-0",
+    "@deepseek-ai/dsh-skill-filesystem": ">=0.3.0-rc.2 <0.3.1-0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-skill": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-skill-filesystem": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-system-prompt": "^0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "^3.19.0",
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-skill": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-skill-filesystem": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "^3.20.0",
     "@types/node": "^24.19.2",
     "esbuild": "^0.28.2",
     "js-yaml": "^5.4.1",
@@ -202,7 +203,7 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.19.0",
+    "@deepseek-ai/schemastery": "^3.20.0",
     "@joplin/turndown-plugin-gfm": "^1.0.68",
     "turndown": "^7.2.4",
     "zod": "^4.5.4"

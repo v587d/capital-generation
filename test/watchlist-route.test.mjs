@@ -1,7 +1,6 @@
 /**
- * `/capital-watchlist/*` route gates. Auth is the precondition for this package existing:
- * `webServer.register({kind:'prefix'})` performs no authentication, so without
- * `connection.requestRejection` any local process could read and write the user's watchlist by path.
+ * `/capital-watchlist/*` route gates. The host WebServer enforces `auth: 'required'` on the
+ * registered prefix route before this handler runs.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,7 +18,7 @@ function harness(options = {}) {
     now: () => 1_790_586_000_000,
     ...(options.service ?? {}),
   })
-  const handler = createRouteHandler(service, { authorize: options.authorize, readRelated: options.readRelated, logger: options.logger })
+  const handler = createRouteHandler(service, { readRelated: options.readRelated, logger: options.logger })
   return { service, fake, handler }
 }
 
@@ -29,42 +28,12 @@ async function call(handler, input) {
   return res
 }
 
-test('⛔ 缺 cookie（401）时绝不落到数据面：服务一次都没被调用', async () => {
+test('service 数据面自动护住 route handler：没有认证层时 handler 不负责鉴权', async () => {
   const stub = stubFuyao()
-  let touched = 0
-  const { handler } = harness({ authorize: () => 401 })
-  const guarded = createRouteHandler({ list: async () => { touched += 1; return { ok: true, items: [] } } }, { authorize: () => 401 })
-  try {
-    const res = await call(guarded, { method: 'GET', url: '/capital-watchlist/list' })
-    assert.equal(res.statusCode, 401)
-    assert.equal(res.body, 'unauthorized')
-    assert.equal(touched, 0, '被拒的请求不许读注册表，也不许泄露 thscode 是否存在')
-    await call(handler, { method: 'POST', url: '/capital-watchlist/add', body: { thscode: '300750.SZ' } })
-    assert.equal(stub.calls.length, 0)
-  } finally {
-    stub.restore()
-  }
-})
-
-test('非受信 Host / Origin（403）与 authorizer 抛错都拒绝；抛错按 401 收口', async () => {
-  const cases = [
-    { authorize: () => 403, expected: 403, body: 'forbidden' },
-    { authorize: () => { throw new Error('context destroyed') }, expected: 401, body: 'unauthorized' },
-  ]
-  for (const item of cases) {
-    const handler = createRouteHandler({ list: async () => ({ ok: true, items: [{ thscode: '000001.SH' }] }) }, { authorize: item.authorize })
-    const res = await call(handler, { method: 'GET', url: '/capital-watchlist/list' })
-    assert.equal(res.statusCode, item.expected)
-    assert.equal(res.body, item.body)
-  }
-})
-
-test('没有认证面的载体（Electron / file://）不加围栏也不假装存在', async () => {
-  const stub = stubFuyao()
-  const { handler } = harness({ authorize: undefined })
+  const { handler } = harness()
   try {
     const res = await call(handler, { method: 'GET', url: '/capital-watchlist/list' })
-    assert.equal(res.statusCode, 200, 'connection 缺席时按旧行为放行（host 侧本地进程本来就是可信边界）')
+    assert.equal(res.statusCode, 200)
     assert.equal(res.json().items.length, SEED_ITEMS.length)
   } finally {
     stub.restore()
@@ -354,54 +323,23 @@ test('apply()：webServer 已就绪的载体（桌面端形状）当场挂上路
   assert.equal(routes.length, 1, '依赖已就绪时 inject 立刻起子 fiber，路由当场挂上')
   assert.equal(routes[0].kind, 'prefix')
   assert.equal(routes[0].path, ROUTE_PATH)
+  assert.equal(routes[0].auth, 'required', '认证由宿主 WebServer 路由策略强制执行')
 })
 
-test('⛔ apply()：认证围栏必须真的接到注册出去的那颗 handler 上', async () => {
-  // The fence cases above build their own `authorize`, so dropping the two apply() lines that pass
-  // `connection.requestRejection` in would keep the suite green while the real route becomes unauthenticated.
-  const routes = []
-  const fake = createFakeDomain()
-  const asked = []
-  const harness = fakeCtx({
-    webServer: { register: (route) => { routes.push(route); return () => {} } },
-    connection: { requestRejection: (req) => { asked.push(req.url); return 401 } },
-    services: { storageDomain: { open: () => fake.domain } },
-  })
-  apply(harness.ctx)
-  assert.equal(routes.length, 1, 'webServer 就绪 ⇒ 路由当场挂上')
-
-  const { req, res } = httpFixture({ method: 'GET', url: '/capital-watchlist/list' })
-  await routes[0].handler(req, res)
-  assert.deepEqual(asked, ['/capital-watchlist/list'], '每个请求都必须过 connection.requestRejection')
-  assert.equal(res.statusCode, 401, '⛔ connection 判 401 却不生效 = 围栏没接上，这是个无认证端点')
-  assert.equal(res.body, 'unauthorized')
-  assert.equal(res.headers['cache-control'], 'no-store')
-
-  // Write paths need one call too: `/holding` mutates the same cell `get_watchlist` reads to the main Agent.
-  // The row must be holdable — an index would be refused by the type gate first, so the assertion would pass for the wrong reason.
-  await fake.table.put('300750.SZ', { thscode: '300750.SZ', ticker: '300750', name: '宁德时代', exchange: 'SZ', asset_type: 'a-share', added_at: 1, source: 'user', quote: null })
-  const write = httpFixture({ method: 'POST', url: '/capital-watchlist/holding', body: { thscode: '300750.SZ', weight_pct: 50 } })
-  await routes[0].handler(write.req, write.res)
-  assert.deepEqual(asked, ['/capital-watchlist/list', '/capital-watchlist/holding'], 'POST 也要过围栏')
-  assert.equal(write.res.statusCode, 401)
-  assert.equal(fake.records.get('300750.SZ')?.holding, undefined, '被拒的请求不许改动持仓那一格')
-})
-
-test('apply()：connection 判可放行时，围栏不许自己把请求拦死', async () => {
+test('apply()：路由对业务 handler 透明，已认证请求正常落到服务路径', async () => {
   const routes = []
   const fake = createFakeDomain()
   const stub = stubFuyao()
   const harness = fakeCtx({
     webServer: { register: (route) => { routes.push(route); return () => {} } },
-    connection: { requestRejection: () => undefined },
     services: { storageDomain: { open: () => fake.domain } },
   })
   apply(harness.ctx)
   try {
     const { req, res } = httpFixture({ method: 'GET', url: '/capital-watchlist/list' })
     await routes[0].handler(req, res)
-    assert.equal(res.statusCode, 200, 'requestRejection 回 undefined 就是放行')
-    assert.equal(res.json().items.length, SEED_ITEMS.length, '放行之后走的还是同一条服务路径')
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.json().items.length, SEED_ITEMS.length, '认证通过后走的还是同一条服务路径')
   } finally {
     stub.restore()
   }
@@ -576,19 +514,9 @@ test('/trend：代码格式与上游故障各有稳定错误码，不把整条�
   }
 })
 
-test('投研切片 GET /related：认证先于读取，取不到时回不可用而不是空数据', async () => {
-  let touched = 0
-  const guarded = createRouteHandler({ list: async () => ({ ok: true, items: [] }) }, {
-    authorize: () => 401,
-    readRelated: async () => { touched += 1; return { ok: true } },
-  })
-  const denied = await call(guarded, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ' })
-  assert.equal(denied.statusCode, 401)
-  assert.equal(touched, 0, '被拒的请求不许读投研切片')
-
+test('投研切片 GET /related：取不到时回不可用而不是空数据', async () => {
   let seen
   const { handler } = harness({
-    authorize: () => undefined,
     readRelated: async (input) => {
       seen = input
       return { ok: true, symbolKey: '300803.SZ', stock: null, todos: [], sources: [] }
@@ -600,14 +528,13 @@ test('投研切片 GET /related：认证先于读取，取不到时回不可用�
   assert.deepEqual(seen, { thscode: '300803.SZ', tz: 'Asia/Shanghai' })
 
   const failing = createRouteHandler({ list: async () => ({ ok: true, items: [] }) }, {
-    authorize: () => undefined,
     readRelated: async () => { throw Object.assign(new Error('boom'), { code: 'board_unavailable' }) },
   })
   const fallback = await call(failing, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ' })
   assert.equal(fallback.statusCode, 200)
   assert.deepEqual(fallback.json(), { ok: false, code: 'board_unavailable' })
 
-  const unwired = createRouteHandler({ list: async () => ({ ok: true, items: [] }) }, { authorize: () => undefined })
+  const unwired = createRouteHandler({ list: async () => ({ ok: true, items: [] }) })
   const missing = await call(unwired, { method: 'GET', url: '/capital-watchlist/related?thscode=300803.SZ' })
   assert.deepEqual(missing.json(), { ok: false, code: 'related_unavailable' })
 })

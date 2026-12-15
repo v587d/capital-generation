@@ -92,8 +92,8 @@
   import 不到那一层 ⇒ `test/capital-config-skill-docs.test.mjs` 对着两侧产物比；漂移 = 点名字永远读不到且
   零报错）。失败文案分**两句**：回包里有我们那份 `{ error }` ⇒ 路由活着、这条快照读不到；回包不是我们的形状
   ⇒ **宿主进程里就没有这条路由**（点名"重启 DSH，刷新页面没有用"——客户端 bundle 每次开页换新，host 半边要重启才重新 import）。
-- **⛔ `/capital-skills/<名>.md` 是文件读旁路，三条底线**：① 认证围栏接 `connection.requestRejection`
-  （与 `/capital-charts`、`/capital-watchlist` 同一写法，§6.1 那条），被拒时**连一次读盘都不许发生**；
+- **⛔ `/capital-skills/<名>.md` 是文件读旁路，三条底线**：① 路由注册声明 `auth: 'required'`
+  （与 `/capital-charts`、`/capital-watchlist` 同一写法，§6.1 那条），由宿主 WebServer 在进入 handler 前认证，被拒时**连一次读盘都不会发生**；
   ② **闭集**——请求里的名字只当 `SKILL_DOCS` 这张表的键用，路径按 catalog × `SELECTED_SKILL_SKILL_DIRS`
   在模块加载时现算成 `Map<名, file: URL>`，不参与任何拼接，所以 `%2F..%2F` 只会落到"表里没这个名字"，且这张表**只到 `SKILL.md` 一份**（分层条目的 `references/` 分册不接进来，卡片看原文只看入口册）；
   ③ 超限（`MAX_SKILL_DOC_BYTES`）**整份 413 拒绝、绝不截断**，且 `cache-control: no-store`——快照会随

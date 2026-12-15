@@ -2,7 +2,7 @@
  * Host half of `@v587d/watchlist`. The list is a host-level user asset in the
  * official `storage-domain` domain `capital_watchlist`, reached by the browser
  * half through `/capital-watchlist/*`. Network is user-triggered only (no polling,
- * timers or retries); auth uses `connection.requestRejection`; quote fetching
+ * timers or retries); auth uses the host WebServer required-route policy; quote fetching
  * reuses the shared source cores rather than a second parser.
  */
 import z from 'zod'
@@ -1127,29 +1127,11 @@ const FAILURE_STATUS = {
 }
 
 /**
- * GET uses query params, POST a JSON body. `authorize` is
- * `connection.requestRejection` and runs before any service call.
+ * GET uses query params, POST a JSON body. Authentication is enforced by the host WebServer route
+ * policy (`auth: 'required'`) before any service call.
  */
 export function createRouteHandler(service, options = {}) {
-  const { authorize } = options
-
   return async function handler(req, res) {
-    if (typeof authorize === 'function') {
-      let rejection
-      try {
-        rejection = authorize(req)
-      } catch {
-        rejection = 401
-      }
-      if (rejection !== undefined && rejection !== null) {
-        res.statusCode = rejection
-        res.setHeader('content-type', 'text/plain; charset=utf-8')
-        res.setHeader('cache-control', 'no-store')
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
-        return
-      }
-    }
-
     const method = req?.method ?? 'GET'
     if (method !== 'GET' && method !== 'POST') {
       send(res, 405, { ok: false, code: 'method_not_allowed', message: '只支持 GET / POST' })
@@ -1308,28 +1290,14 @@ export function apply(ctx) {
     ctx.logger?.error?.(`capital-watchlist: 域预热失败，下一次动作会重试（${storeCause(error)}）`)
   })
 
-  /**
-   * Resolve `connection` lazily; absent = no auth plane, throwing = fail closed 401.
-   */
-  const authorize = (req) => {
-    let connection
-    try {
-      connection = ctx.get('connection')
-    } catch {
-      return 401
-    }
-    if (connection === undefined || connection === null) return undefined
-    if (typeof connection.requestRejection !== 'function') return undefined
-    return connection.requestRejection(req)
-  }
-
   const registerRoute = (webCtx) => {
     webCtx.effect(
       () => {
         const dispose = webCtx.webServer.register({
           kind: 'prefix',
           path: ROUTE_PATH,
-          handler: createRouteHandler(service, { authorize, readRelated, logger: ctx.logger }),
+          auth: 'required',
+          handler: createRouteHandler(service, { readRelated, logger: ctx.logger }),
         })
         return () => {
           if (typeof dispose === 'function') dispose()

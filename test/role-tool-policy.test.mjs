@@ -28,7 +28,7 @@ function fakeTools(known = null, globals = known) {
   const restrictable = globals === null ? new Set() : new Set(globals)
   return {
     calls,
-    view: () => ({ restrictableNames: restrictable }),
+    names: () => ({ restrictable }),
     restrict(filter) {
       const names = [...(filter.allow ?? []), ...(filter.deny ?? [])]
       if (known !== null && names.some((name) => !known.has(name))) throw new Error(`unknown global tool: ${names.join(', ')}`)

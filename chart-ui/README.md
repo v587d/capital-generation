@@ -68,20 +68,16 @@ HTML 逐字节同源）以字符串形式在构建期落成真实模块，**不�
 把**已解析好的绝对路径**登记到 `capitalCharts` 服务；浏览器半边按回执里的 `chart_url`
 取数。路由只读登记过的文件，URL 里没有用户可控的路径成分。
 
-**认证围栏（2026-09 review 修复）**：DSH 的 `webServer` 路由分发**不做认证**——认证由
-route owner 自己负责，平台自己的 `/api` 与首页分别走 `connection.requestRejection()` 与
-`authorizeIndex()`，上游 deliverables 的注释也写着 "inside Connection's authentication fence"。
-本路由以前直接 `webServer.register(...)`，等于开了一个无认证端点：任何本机进程或页面只要
-拿到 `chart_id` 就能读 `series.json`（`chart_id` 随机只降低命中率，不是访问控制）。
-现在 `apply()` 把 `ctx.get('connection').requestRejection(req)` 接进 handler：
+**认证围栏（2026-09 review 修复，0.3 起改用宿主路由策略）**：0.3 的 `WebServer` 按路由
+`auth` 策略统一鉴权：缺省即 `'required'`，经 `webserver/authorize` 与 `connection.admit` 校验
+Host/Origin 与浏览器 cookie / API credential，未认证在进入 handler 前就返回 401/403，且带
+`cache-control: no-store`。本路由注册时显式声明 `auth: 'required'`：
 
-- 未认证 → 401，Host/Origin 不受信 → 403，且**认证先于方法与路径判定**（与 `/api` 一致，
-  未认证探测拿不到"路由存在 / chart_id 是否存在"的信息）；
-- `authorize` 抛错时 fail closed（401），不退化放行；
-- 没有 `connection` 服务的组合（Electron/file:// 这类没有浏览器认证面的载体）才退回旧行为。
+- 未认证 / Host 或 Origin 不受信由宿主在 handler 之前拒绝，不读登记表、不触碰任何文件；
+- 没有认证面的旧 `connection.requestRejection` 接口已在 0.3 删除，桌面/Web 统一走 WebServer 路由策略。
 
 上游接口账本见 `docs/reference/dsh-surface-ledger.md` 的 **L13**，探针 `npm run check:dsh`；
-本仓回归在 `test/chart-host.test.mjs`。
+本仓回归在 `test/chart-host.test.mjs`（路由声明）与 `scripts/smoke-boot.mjs`（真 401/200 围栏）。
 
 **已知遗留**：登记表是进程级 500 条 LRU，而 standing composition 进程内只有一个实例
 （所有 Capital 会话共享），因此会话 B 大量出图会淘汰会话 A 的 URL（A 的图仍在盘上但卡片 404）。

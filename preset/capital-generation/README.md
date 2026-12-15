@@ -23,7 +23,7 @@
 
 ## 2. 人设（persona）承载与官方语义
 
-实测 `dsh 0.2.2-rc.5`（`test/persona.test.mjs` 对着本机 dsh 核对字段名），两层载体注册的是
+实测 `dsh 0.3.0-rc.2`（`test/persona.test.mjs` 对着本机 dsh 核对字段名），两层载体注册的是
 **同一个 system-prompt 节名**：
 
 | 载体 | 位置 | 字段 | 生效范围 |
@@ -160,28 +160,29 @@
 
 ### 5.1.1 PTC：只给 data_junior，主 Agent 仍是 native
 
-- **一行怎么落**：junior preset 挂 `tool-presentation` 行，0.2.2 起行里直接是
-  `@deepseek-ai/dsh-tool-executor-ptc`（`maxParallelSubCalls: 10`；旧的
-  `dsh-agent-tool-presentation` + `mode: ptc` 只剩兼容壳），同时删掉 `tool-bash` / `tool-pwsh`。
-  宿主 `ptc-runtime` 由 `dsh-base` 提供，preset 写不进去；`smoke:boot` 同时断言 executor 行
-  `fiberState=2` 与 `ctx.get('ptcRuntime')` 在场。
+- **一行怎么落**：junior preset 挂 `tool-presentation` 行，0.3 起行里直接是
+  `@deepseek-ai/dsh-tool-registry-ptc`（`maxParallelSubCalls: 10`；旧的
+  `dsh-tool-executor-ptc` 包已改名，`setExecutor` 也改为根注册表 `setRoot`），同时删掉
+  `tool-bash` / `tool-pwsh`。宿主 `ptc-runtime` 由 `dsh-base` 提供，preset 写不进去；
+  `smoke:boot` 同时断言根注册表行 `fiberState=2` 与 `ctx.get('ptcRuntime')` 在场。
 - **为什么删 shell 而不是并存**：PTC SDK 在可见 `bash` 时会主动塞一条 `tools.bash({command:'pwd'})`
   示例，并存等于官方提示词把模型往 shell 引；junior 只需要一个执行面。主 Agent 仍是 native，
-  继承部署级宿主 `dsh-tool-executor-native`，拿到的是原生 shell；根侧 `restrict()` 不能点名保留名
-  `run_code`（只有 PTC executor 才会把它放进模型面，本仓只挂在 junior 的 preset 行）。
+  继承部署级宿主 `dsh-tool-registry-native`，拿到的是原生 shell；根侧 `restrict()` 不能点名保留名
+  `run_code`（只有 PTC 根注册表才会把它放进模型面，本仓只挂在 junior 的 preset 行）。
 - **省的是回合与抄写，不是安全升级**：`run_code` 里的 Node 仍能 `import('node:fs/promises')` /
   `fetch` / `child_process`；宿主沙箱只拦写。`# PROGRAM DISCIPLINE` 与
   `capital-data-query` §3.3 是纪律，不是边界；要硬隔离只能换容器 / VM / 远端 runtime。
 - **结果体积不变**：describe 仍是 7000 码点小回执 + hint；`run_code` 外层只过宿主 pruner（8192），
-  本仓不新设第二道闸门。per-call（每次新进程）是默认，不使用 `persistent-in-memory`。
+  本仓不新设第二道闸门。宿主 0.3 的 PTC runtime 默认 `persistent-in-memory`（每 Agent 保留受沙箱约束的 REPL）；本仓不改 runtime 配置。
 - **回滚**：整颗改动（composition 行 + persona + 三册 skill + guard）是一个 commit；回滚后
   junior 回到 bash + native，恢复两行 YAML 与 `# BASH DISCIPLINE` 即可。
 - **文件写口不开，但"不开"靠的是调用级闸门，不是行配置**：根 preset 那行 `read: true /
-  write: false / edit: false` 只决定**本层变体**——2026-10-19 实测手开 Capital 里 `write` 仍在工具表
-  中且真的落盘，缺席不等于移除（`ScopedLayers.merge` 用 global 打底，账本 L33）。所以拦下写口的只有一颗：全局 `tools.guard()`
+  write: false / edit: false / applyPatch: false` 只决定**本层变体**——宿主其他组合仍可能从 global
+  层带出写口工具（2026-10-19 实测手开 Capital 里 `write` 仍在工具表中且真的落盘，缺席不等于移除；
+  0.3 起 `apply_patch` 默认跟随 `edit`）。所以拦下写口的只有一颗：全局 `tools.guard()`
   （`registerFsWriteGuard`，判据 = 调用期 `composedPreset` ∈ 本插件任一 preset，fail-open，细节见
-  `docs/dev/bash-gate.md` §1.6）。`ROOT_AGENT_DENIED_TOOLS` 里的 `write` / `edit` 只在**被委派**
-  那一支减得到可见面，且生产装配以 `deny: false` 注册、不提交名单。理由：主 Agent 唯一对用户说话、
+  `docs/dev/bash-gate.md` §1.6）。`ROOT_AGENT_DENIED_TOOLS` 里的 `write` / `edit` / `apply_patch`
+  只在**被委派**那一支减得到可见面，且生产装配以 `deny: false` 注册、不提交名单。理由：主 Agent 唯一对用户说话、
   又会读到子 Agent 回传（含网页材料），写文件等于给"注入 → 落盘 → 被别的环节读回"开口；业务落盘
   本来就有正路（`store.writeContext` 等工具实现）。角色一侧同一条判据：本插件的六颗 preset 一律
   不许直接写文件，原始 rows 也永不出工具层。

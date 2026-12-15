@@ -4,12 +4,12 @@
  * and delivery silently disappears. Forward each method with the original ctx as receiver.
  * One assembly path serves both the monolith plugin and the tools/chart entry.
  */
+import { rootContextOf } from '../context-root.js'
 import type { ChartEventContext } from './events.js'
 
 interface RawChartContext {
   get: (name: string) => unknown
   on?: (event: string, listener: (...args: unknown[]) => unknown) => unknown
-  root?: unknown
   effect?: unknown
 }
 
@@ -31,12 +31,11 @@ export function chartEventContextOf(ctx: unknown): ChartEventContext {
       }
     },
   }
-  // root/effect are cordis getters: forward only when present.
-  try {
-    if (raw.root !== undefined) {
-      Object.defineProperty(context, 'root', { get: () => raw.root as ChartEventContext, enumerable: true })
-    }
-  } catch { /* root unavailable: events.ts falls back to self */ }
+  // Resolve through the 0.3 root symbol; events.ts falls back to self when absent.
+  const root = rootContextOf(raw)
+  if (root !== raw) {
+    Object.defineProperty(context, 'root', { get: () => root as unknown as ChartEventContext, enumerable: true })
+  }
   try {
     if (typeof raw.effect === 'function') {
       Object.defineProperty(context, 'effect', {

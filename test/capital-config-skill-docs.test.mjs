@@ -1,8 +1,6 @@
 /**
  * `/capital-skills/<name>.md` side channel: serves the exact SKILL.md snapshot shown in settings.
- *  - Auth fence: `webServer.register` does no auth; without `connection.requestRejection` any local
- *    process could read plugin files by path (same rule as `/capital-charts`). A rejected request
- *    must not touch the filesystem at all.
+ *  - Auth: the host WebServer enforces `auth: 'required'` on the registered prefix route.
  *  - Closed set: request names are only table keys, never path fragments.
  *  - Oversize is refused whole, never truncated (a half "original" misleads more than an error).
  */
@@ -63,25 +61,10 @@ test('闭集：catalog 每一条都排得出自己的快照，且排出来的就
   assert.equal(SKILL_DOCS.get('../../etc/passwd'), undefined)
 })
 
-test('⛔ 缺 cookie（401）/ 非受信 Origin（403）时一次盘都不读；围栏自己抛错按 401 收口', async () => {
-  for (const [name, authorize, expected] of [
-    ['缺 cookie', () => 401, 401],
-    ['非受信 Host', () => 403, 403],
-    ['围栏抛错', () => { throw new Error('context destroyed') }, 401],
-  ]) {
-    const fs = fakeFs()
-    const handler = createSkillDocHandler({ ...fs, authorize })
-    const res = await call(handler, { method: 'GET', url: `${SKILL_DOC_ROUTE}/buffett-investment-framework.md` })
-    assert.equal(res.statusCode, expected, `${name} 必须拒掉`)
-    assert.deepEqual(fs.readCalls, [], `${name} 的请求不许落到文件系统`)
-    assert.deepEqual(fs.statCalls, [], `${name} 的请求连存在性都不试探`)
-  }
-})
-
-test('没有认证面的载体（Electron / file://）不加围栏也不假装存在', async () => {
+test('正常路径：读得到快照；认证由宿主 WebServer 在进入 handler 前负责', async () => {
   const fs = fakeFs()
   const res = await call(createSkillDocHandler(fs), { method: 'GET', url: `${SKILL_DOC_ROUTE}/bear-case.md` })
-  assert.equal(res.statusCode, 200, 'connection 缺席时按本地载体的旧行为放行')
+  assert.equal(res.statusCode, 200)
 })
 
 test('只放行 GET；其余 405', async () => {
@@ -161,13 +144,13 @@ test('apply：原文旁路只经 inject 挂到 webServer 上（探测式写法�
   const registered = []
   const { ctx, injected } = fakeCtx({
     webServer: { register: (route) => { registered.push(route); return () => {} } },
-    connection: { requestRejection: () => undefined },
   })
   hostApply(ctx)
   assert.deepEqual(injected.map((item) => item.deps), [['webServer']])
   assert.equal(registered.length, 1)
   assert.equal(registered[0].kind, 'prefix')
   assert.equal(registered[0].path, SKILL_DOC_ROUTE)
+  assert.equal(registered[0].auth, 'required')
   assert.equal(typeof registered[0].handler, 'function')
 
   // Route string is a two-ended literal: the client bundle must match host byte for byte.

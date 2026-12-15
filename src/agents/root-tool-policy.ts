@@ -1,8 +1,9 @@
 /**
  * Root Agent tool convergence on the root's own scope: preset-level deny would also hit
- * children. Listeners must live on `ctx.root`; tagged standing-scope listeners miss agent/created.
+ * children. Listeners must live on the root context; tagged standing-scope listeners miss agent/created.
  */
 
+import { rootContextOf } from '../context-root.js'
 import { CAPITAL_PRESET_IDS, ROOT_PRESET_ID } from '../preset-ids.js'
 import { readPresetClaim } from '../preset-claim.js'
 
@@ -71,19 +72,41 @@ export const ROOT_AGENT_DENIED_TOOLS = [
   /** Not a boundary (the host global layer registers them); the call-level fs guard is the real block. */
   'write',
   'edit',
+  'apply_patch',
 ] as const
 // ⛔ `run_code` belongs nowhere in this list: it is a reserved PTC transport name, so `restrict()`
 // throws on it. The root stays native; deployment-level `dsh-tools.mode` must not be set to ptc.
 
 export const CAPITAL_PRESET_ID = ROOT_PRESET_ID
-interface ToolRestriction { allow?: readonly string[]; deny?: readonly string[] }
+export interface ToolRestriction { allow?: readonly string[]; deny?: readonly string[] }
+interface ToolNamesLike { readonly restrictable?: ReadonlySet<string> }
 interface ToolViewLike { readonly restrictableNames?: ReadonlySet<string> }
 /** `guard` only returns a deny string, so listener order can never turn a deny into an allow. */
-interface RestrictedToolRuntime {
+export interface RestrictedToolRuntime {
   restrict?(filter: ToolRestriction): unknown
   guard?(guard: (execution: GuardedExecution) => string | undefined): unknown
-  /** Runtime view of inherited global/ancestor tools; used to skip names absent from this scope. */
+  /** 0.3 runtime view of inherited global/ancestor tools (private in d.ts). */
+  names?(scope?: unknown): ToolNamesLike | undefined
+  /** Legacy 0.2 runtime view; kept for test doubles and rollback. */
   view?(scope?: unknown): ToolViewLike | undefined
+}
+
+/** Inherited names a scope may restrict: 0.3 `names(scope).restrictable`, else legacy `view()`. */
+export function restrictableNamesOf(
+  tools: RestrictedToolRuntime | undefined,
+  agent: AgentLike | undefined,
+): ReadonlySet<string> | undefined {
+  try {
+    const names = tools?.names?.(agent)?.restrictable
+    if (names !== undefined) return names
+  } catch {
+    // Fall through to the legacy view so a throwing probe does not hide a working runtime.
+  }
+  try {
+    return tools?.view?.(agent)?.restrictableNames
+  } catch {
+    return undefined
+  }
 }
 
 export interface GuardedExecution {
@@ -102,7 +125,6 @@ export interface PolicyContext {
   effect?(callback: () => unknown, label?: string): unknown
   get?(name: string): unknown
   logger?: { warn(message: string): void }
-  readonly root?: PolicyContext
   readonly [key: string]: unknown
 }
 
@@ -188,13 +210,8 @@ export function restrictRootAgentTools(agent: AgentLike | undefined, record?: { 
     return 'unavailable'
   }
   if (tools === undefined || typeof tools.restrict !== 'function') return 'unavailable'
-  let restrictable: Set<string> | undefined
-  try {
-    const names = tools.view?.(agent)?.restrictableNames
-    if (names !== undefined) restrictable = new Set<string>(names)
-  } catch {
-    restrictable = undefined
-  }
+  const names = restrictableNamesOf(tools, agent)
+  const restrictable = names === undefined ? undefined : new Set<string>(names)
   for (const name of ROOT_AGENT_DENIED_TOOLS) {
     // Family-row tools live in another scope; only inherited names are restrictable here.
     if (restrictable !== undefined && !restrictable.has(name)) continue
@@ -210,7 +227,7 @@ export function restrictRootAgentTools(agent: AgentLike | undefined, record?: { 
 
 /** Install globally once; created-time identity misses manually opened modes. */
 export function registerRootOcrGuard(ctx: PolicyContext): void {
-  const ref = ctx.root ?? ctx
+  const ref = rootContextOf(ctx)
   if (installedOcrGuardRoots.has(ref)) return
   installedOcrGuardRoots.add(ref)
   const reason = ocrFormGuardReasonFor(ctx)
@@ -249,13 +266,13 @@ export function registerRootOcrGuard(ctx: PolicyContext): void {
   install()
 }
 
-export const FS_WRITE_TOOL_NAMES = ['write', 'edit'] as const
+export const FS_WRITE_TOOL_NAMES = ['write', 'edit', 'apply_patch'] as const
 
 const fsWriteNames: ReadonlySet<string> = new Set(FS_WRITE_TOOL_NAMES)
 
 /** Points at the allowed paths (read, tool returns) instead of leaving the caller stuck. */
 export const FS_WRITE_READ_ONLY
-  = 'write / edit 不开放（主 Agent 与子会话都不直接写文件）：读文件用 read；'
+  = 'write / edit / apply_patch 不开放（主 Agent 与子会话都不直接写文件）：读文件用 read；'
     + '数据与产物走工具回传（DatasetRef / chart_ref / send_message），需要落盘的由工具实现完成。'
     + '若你判断确需写文件，用 send_message 把 data_gap 与已有证据发回主 Agent 协调。'
 
@@ -274,7 +291,7 @@ export function fsWriteGuardReasonFor(ctx: PolicyContext): (execution: GuardedEx
 }
 
 export function registerFsWriteGuard(ctx: PolicyContext): void {
-  const ref = ctx.root ?? ctx
+  const ref = rootContextOf(ctx)
   if (installedFsGuardRoots.has(ref)) return
   installedFsGuardRoots.add(ref)
   const reason = fsWriteGuardReasonFor(ctx)
@@ -288,7 +305,7 @@ export function registerFsWriteGuard(ctx: PolicyContext): void {
       return undefined
     }
     if (tools === undefined || typeof tools.guard !== 'function') {
-      ctx.logger?.warn('capital-generation: fs 写口闸门没装上（guard 面不可用）：`write` / `edit` 只剩 `tool-fs` 那行的行级开关在拦')
+      ctx.logger?.warn('capital-generation: fs 写口闸门没装上（guard 面不可用）：`write` / `edit` / `apply_patch` 只剩 `tool-fs` 那行的行级开关在拦')
       return undefined
     }
     try {
@@ -323,7 +340,7 @@ export interface RootToolPolicyOptions {
 }
 
 export function registerRootToolPolicy(ctx: PolicyContext, options: RootToolPolicyOptions = {}): void {
-  const listenCtx = ctx.root ?? ctx
+  const listenCtx = rootContextOf(ctx)
   if (typeof listenCtx.on !== 'function') return
   if (installedPolicyRoots.has(listenCtx)) return
   installedPolicyRoots.add(listenCtx)

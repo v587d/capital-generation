@@ -39,7 +39,7 @@ function harness(options = {}) {
     loadWatchlist: options.loadWatchlist,
     now: () => NOW,
   })
-  const handler = createAutomationRouteHandler(service, { authorize: options.authorize ?? (() => undefined) })
+  const handler = createAutomationRouteHandler(service)
   return { fake, store, service, handler }
 }
 
@@ -48,38 +48,6 @@ async function call(handler, input) {
   await handler(req, res)
   return res
 }
-
-test('⛔ 认证先于业务：401 时不读 body、不碰 storage、不解析任务 id', async () => {
-  let touched = 0
-  const handler = createAutomationRouteHandler(new Proxy({}, {
-    get() {
-      return async () => { touched += 1; return {} }
-    },
-  }), { authorize: () => 401 })
-  const res = await call(handler, { method: 'POST', url: '/capital-automation/tasks', body: { title: 'x' } })
-  assert.equal(res.statusCode, 401)
-  assert.equal(res.body, 'unauthorized')
-  assert.equal(touched, 0)
-})
-
-test('缺少 authorizer 时 route fail closed', async () => {
-  const handler = createAutomationRouteHandler({})
-  const res = await call(handler, { method: 'GET', url: '/capital-automation/meta' })
-  assert.equal(res.statusCode, 401)
-  assert.equal(res.body, 'unauthorized')
-})
-
-test('authorizer 抛错按 401 收口；403 原样返回', async () => {
-  for (const [authorize, status, body] of [
-    [() => { throw new Error('gone') }, 401, 'unauthorized'],
-    [() => 403, 403, 'forbidden'],
-  ]) {
-    const handler = createAutomationRouteHandler({}, { authorize })
-    const res = await call(handler, { method: 'GET', url: '/capital-automation/meta' })
-    assert.equal(res.statusCode, status)
-    assert.equal(res.body, body)
-  }
-})
 
 test('CRUD：创建、列表、详情、补丁、删除；所有响应 no-store', async () => {
   const { handler } = harness()
@@ -774,18 +742,4 @@ test('存储：活动运行存在时 409，且 storage.clear 一次都不调用'
   assert.equal(response.statusCode, 409)
   assert.equal(response.json().code, 'run_in_progress')
   assert.equal(calls, 0)
-})
-
-test('存储：未认证请求在读取 body 与存储前 401', async () => {
-  let touched = 0
-  const storage = {
-    async stats() { touched += 1; return {} },
-    async clear() { touched += 1; return {} },
-  }
-  const { handler } = harness({ storage, authorize: () => 401 })
-  const get = await call(handler, { method: 'GET', url: '/capital-automation/storage' })
-  assert.equal(get.statusCode, 401)
-  const post = await call(handler, { method: 'POST', url: '/capital-automation/storage/clear', body: { confirm: true } })
-  assert.equal(post.statusCode, 401)
-  assert.equal(touched, 0)
 })

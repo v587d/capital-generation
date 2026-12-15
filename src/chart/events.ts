@@ -4,6 +4,7 @@
  * makes the whole log unreadable on cold load, and append() cannot set it.
  * Only `deliverables/presented` is safe; attribution and the owner-keyed queue are the invariants.
  */
+import { rootContextOf } from '../context-root.js'
 import { chartSessionScopeId } from './artifact-ref.js'
 import type { SessionLike } from '../data-collector/store.js'
 
@@ -24,8 +25,8 @@ interface SessionsService {
   get(id: string): unknown
 }
 
-interface ProjectionsService {
-  stateOf(session: unknown, key: string): unknown
+interface AgentsService {
+  turnBoundaryOf(session: unknown): { openTurnStartSeq?: unknown; lastTurn?: unknown } | undefined
 }
 
 /** Subset of host ctx used here; structural so tests can inject fakes. */
@@ -147,12 +148,12 @@ export function resetChartEventPending(): void {
   pending.clear()
 }
 
-/** Process-wide singleton (queue, listeners, per-turn counts) keyed by `ctx.root ?? ctx`;
+/** Process-wide singleton (queue, listeners, per-turn counts) keyed by the root context;
  * never cache a failed build so later-mounting host services can be picked up. */
 let cachedPublisher: { ref: unknown; publisher: ChartEventPublisher } | undefined
 
 export function createChartEventPublisher(ctx: ChartEventContext): ChartEventPublisher | undefined {
-  const ref = ctx.root ?? ctx
+  const ref = rootContextOf(ctx)
   if (cachedPublisher !== undefined && cachedPublisher.ref === ref) return cachedPublisher.publisher
   const publisher = buildChartEventPublisher(ctx)
   if (publisher !== undefined) cachedPublisher = { ref, publisher }
@@ -167,8 +168,8 @@ export function resetChartEventPublisher(): void {
 function buildChartEventPublisher(ctx: ChartEventContext): ChartEventPublisher | undefined {
   const sessions = ctx.get('sessions') as SessionsService | undefined
   if (sessions === undefined || typeof sessions.get !== 'function') return undefined
-  const projections = ctx.get('sessionProjections') as ProjectionsService | undefined
-  if (projections === undefined || typeof projections.stateOf !== 'function') return undefined
+  const agents = ctx.get('agents') as AgentsService | undefined
+  if (agents === undefined || typeof agents.turnBoundaryOf !== 'function') return undefined
 
   const perTurn = new Map<string, number>()
   let warned = false
@@ -204,7 +205,7 @@ function buildChartEventPublisher(ctx: ChartEventContext): ChartEventPublisher |
 
   const boundaryOf = (owner: AppendableSession): { openTurnStartSeq?: unknown; lastTurn?: unknown } | undefined => {
     try {
-      return projections.stateOf(owner, 'turnBoundary') as { openTurnStartSeq?: unknown; lastTurn?: unknown } | undefined
+      return agents.turnBoundaryOf(owner)
     } catch {
       return undefined
     }
@@ -278,7 +279,7 @@ function buildChartEventPublisher(ctx: ChartEventContext): ChartEventPublisher |
     })
   }
 
-  const listenCtx = ctx.root ?? ctx
+  const listenCtx = rootContextOf(ctx)
   if (typeof listenCtx.on === 'function') {
     const sessionEventDispose = listenCtx.on('session/event', (...args: unknown[]) => {
       try {

@@ -1,7 +1,7 @@
 /**
  * Role tool surfaces by mounted role preset. Family rows define scoped tools; host-global tools
  * are intersected with an explicit allow-list so a new dsh-base tool cannot leak into a leaf.
- * Identity is the preset id, not root/child. Listeners live on `ctx.root`.
+ * Identity is the preset id, not root/child. Listeners live on the application root context.
  */
 import type { AgentLike, GuardedExecution, PolicyContext } from './root-tool-policy.js';
 import { type RolePresetId } from '../preset-ids.js';

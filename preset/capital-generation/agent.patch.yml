@@ -191,11 +191,11 @@
             config:
               role: data_junior
 
-          # PTC executor is preset-scoped; the host runtime (dsh-base) stays per-call. 0.2.2 replaced
-          # the presentation selector with the executor row itself; `maxParallelSubCalls` is pinned
-          # to the documented 10 instead of inheriting the executor default.
+          # PTC root registry is preset-scoped; the host runtime (dsh-base) stays per-call. 0.3 renamed
+          # the executor package to tool-registry-ptc; `maxParallelSubCalls` stays pinned to the
+          # documented 10 instead of inheriting the default.
           - id: tool-presentation
-            name: '@deepseek-ai/dsh-tool-executor-ptc'
+            name: '@deepseek-ai/dsh-tool-registry-ptc'
             config:
               maxParallelSubCalls: 10
 
@@ -636,13 +636,14 @@
             config:
               enableRunInBackground: false
 
-          # ⛔ Cannot remove dsh-base's global write/edit (ledger L33); capital-policy's tools.guard() blocks writes.
+          # ⛔ Other compositions may expose global fs writes; capital-policy's guard blocks write/edit/apply_patch.
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
               read: true
               write: false
               edit: false
+              applyPatch: false
 
           - id: tool-subagent-data-collector
             name: '@deepseek-ai/dsh-tool-subagent'

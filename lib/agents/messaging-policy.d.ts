@@ -1,13 +1,3 @@
-/**
- * Call-level `send_message` target guard. The host lets any two members of one subagent tree message
- * each other; this plugin keeps the adjacency table from design §5.2: root -> direct child only,
- * peer edges only where listed, specialist -> none. Targets match fixed tree names because the guard
- * is synchronous and sees raw strings only (a session id is shaped like a name), so this is routing
- * discipline, not a security boundary. Non-Capital presets fail open.
- *
- * The analyst's outgoing peer sends also carry the §5.6 round-trip budget: the send edge stops the
- * fourth request, and `validateArtifact` re-checks the recorded exchanges per `task_id`.
- */
 import type { GuardedExecution, PolicyContext } from './root-tool-policy.js';
 export declare const MESSAGE_TOOL_NAME = "send_message";
 /** Fixed tree names from the delegation prompt; peer edges match these strings, never session ids. */

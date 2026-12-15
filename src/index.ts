@@ -181,7 +181,7 @@ export function apply(ctx: Context, config: Config) {
   // Read-only watchlist is root-only; no role preset mounts tools/watchlist.
   registerWatchlistTool(ctx)
   // Root policy denies render_chart; delivery must use first-party `deliverables/presented` (custom types break cold load).
-  // chart_source_ref is a short-lived capability token shared across presets via ctx.root.
+  // chart_source_ref is a short-lived capability token shared across presets via the root context.
   const { sourceTokens: chartSourceTokens, artifacts: chartArtifacts } = capitalSharedRuntime(ctx as unknown as RuntimeContext)
   registerChartSourceTool(ctx, { store, tokens: chartSourceTokens })
   // Host-plane capitalCharts resolves lazily per render; absent means the tool returns the chart file path.

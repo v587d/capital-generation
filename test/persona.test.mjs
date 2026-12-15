@@ -867,7 +867,7 @@ test('委派出口只有专用角色：没有通用 subagent，也没有谁自�
   // Host framework rows (fs / ask-user / todo) are row-decided too: roles mount none of them.
   for (const presetId of SURFACE_GATE_PRESETS) {
     for (const [rowName, names] of [
-      ['@deepseek-ai/dsh-tool-fs', ['read', 'write', 'edit']],
+      ['@deepseek-ai/dsh-tool-fs', ['read', 'write', 'edit', 'apply_patch']],
       ['@deepseek-ai/dsh-tool-ask-user', ['ask_user_question']],
       ['@deepseek-ai/dsh-tool-todo', ['todo_write']],
     ]) {
@@ -922,7 +922,7 @@ test('tool-fs 行：本层变体只开 read；写口真正的拦阻住在全局 
   assert.equal(fsRow.name, '@deepseek-ai/dsh-tool-fs')
   // ⛔ This config only replaces the same-named variant: the host's global dsh-tool-fs still registers inherited
   // write/edit, and registerFsWriteGuard is what actually blocks those writes.
-  assert.deepEqual(fsRow.config, { read: true, write: false, edit: false }, 'tool-fs 的本层变体只开 read；改动要有设计决策')
+  assert.deepEqual(fsRow.config, { read: true, write: false, edit: false, applyPatch: false }, 'tool-fs 的本层变体只开 read；改动要有设计决策')
 })
 
 test('data_junior persona：program discipline——值从工具返回对象取，程序只调度与算术', () => {
@@ -1085,8 +1085,8 @@ test('subagent_data_junior 行：选对角色 preset，工具面只含只读 Dat
   // Execution comes from PTC, not a shell row: only `run_code` may be called directly.
   assert.ok(!mountsRow(ROLE_PRESET_IDS.junior, '@deepseek-ai/dsh-tool-bash') && !mountsRow(ROLE_PRESET_IDS.junior, '@deepseek-ai/dsh-tool-pwsh'),
     'data_junior 不挂 shell：程序面是唯一执行入口（否则 SDK 会主动塞 tools.bash 示例）')
-  assert.ok(mountsRow(ROLE_PRESET_IDS.junior, '@deepseek-ai/dsh-tool-executor-ptc'),
-    'data_junior 必须挂 PTC executor 行：只有它能让 SDK 成为 junior 的工具面')
+  assert.ok(mountsRow(ROLE_PRESET_IDS.junior, '@deepseek-ai/dsh-tool-registry-ptc'),
+    'data_junior 必须挂 PTC 根注册表行：只有它能让 SDK 成为 junior 的工具面')
   assert.ok(mountsRow(ROLE_PRESET_IDS.junior, '@deepseek-ai/dsh-tool-skill') && mountsRow(ROLE_PRESET_IDS.junior, '@deepseek-ai/dsh-tool-subagent-control'),
     'junior 要能按需加载协议册子并 send_message 回传：skill 行与 control 行都得挂')
 })
@@ -1270,11 +1270,11 @@ test('data_collector preset：hub / store 仍住 isolate realm，realm 里只有
     'realm 里只许挂 tools/collect：hub 与 135 个数据源只能由它建，别挂进来就会跨 preset 重名')
 })
 
-test('data_junior preset：PTC executor 与出图委派仍是 YAML 框架行，不靠运行期名单', () => {
+test('data_junior preset：PTC 根注册表与出图委派仍是 YAML 框架行，不靠运行期名单', () => {
   const plugins = allRowsOf(ROLE_PRESET_IDS.junior)
   assert.ok(!plugins.some((row) => row?.id === 'capital-generation-scope'), 'junior 不建 hub，也就不需要 collector 的 isolate 组')
-  assert.ok(plugins.some((row) => row?.name === '@deepseek-ai/dsh-tool-executor-ptc' && row?.config?.maxParallelSubCalls === 10),
-    'junior 的执行面由 preset 自己的 tool-presentation 行声明（直接挂 PTC executor）')
+  assert.ok(plugins.some((row) => row?.name === '@deepseek-ai/dsh-tool-registry-ptc' && row?.config?.maxParallelSubCalls === 10),
+    'junior 的执行面由 preset 自己的 tool-presentation 行声明（直接挂 PTC 根注册表）')
   assert.ok(!plugins.some((row) => /^@deepseek-ai\/dsh-tool-(bash|pwsh)$/.test(row?.name ?? '')), 'junior 不挂 shell 行')
   assert.ok(plugins.some((row) => row?.name === '@deepseek-ai/dsh-tool-subagent' && row?.config?.toolName === 'subagent_visualization_specialist'),
     'specialist 委派行仍由 YAML 提供')
@@ -1326,7 +1326,7 @@ test('capital-generation preset：组合面只有时间 / 本地文档 / 自选�
   assert.ok(!plugins.some((row) => row?.id === 'capital-generation-scope'), '根 preset 不再需要 collector 的 hub/store isolate 组')
   const fsRow = plugins.find((row) => row?.id === 'tool-fs')
   assert.ok(fsRow, '根 preset 仍保留只读文件口')
-  assert.deepEqual(fsRow.config, { read: true, write: false, edit: false }, 'write / edit 必须在组合期就不注册')
+  assert.deepEqual(fsRow.config, { read: true, write: false, edit: false, applyPatch: false }, 'write / edit / apply_patch 必须在组合期就不注册')
 })
 
 test('subagent_senior_analyst 行：Phase 3 已启用——preset 与委派行去掉 disabled，四册 skill 各有 duty 点名', () => {

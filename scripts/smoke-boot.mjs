@@ -107,8 +107,8 @@ async function fetchIndex(url) {
 }
 
 /**
- * Live fence check for the watchlist prefix route (anonymous 401, cookie 200) — the only runtime
- * proof that the route wires requestRejection; unit tests use a fake authorize.
+ * Live fence check for the watchlist prefix route (anonymous 401, cookie 200) — proves the host
+ * WebServer's required-auth policy covers the registered prefix route.
  */
 async function watchlistFenceProbe(url, cookie) {
   const signal = AbortSignal.timeout(15_000)
@@ -411,10 +411,10 @@ function probeSource() {
     `      const guards = tools?.guards?.global ? [...tools.guards.global.guards.values()] : []`,
     `      result.identityGuards = guards.filter((guard) => /recordGuardDecision/.test(String(guard))).length`,
     `      if (result.identityGuards < 4) result.problems.push('宿主 global guard 层里只有 ' + result.identityGuards + '/4 颗本仓身份闸门（fs 写口 / ocr 形态 / 兄弟名字 / send_message 目标）：guard 面没拿到，闸门静默不装')`,
-    `      // 角色/根的宿主白名单依赖 tools.view(scope).restrictableNames（d.ts 私有，JS runtime 可读）。`,
-    `      const view = tools?.view?.()`,
-    `      result.hostView = typeof view?.restrictableNames?.size === 'number' ? view.restrictableNames.size : null`,
-    `      if (!result.hostView) result.problems.push('tools.view().restrictableNames 读不到：角色宿主白名单无法求交集，叶子会重新混入宿主全局工具')`,
+    `      // 角色/根的宿主白名单依赖 0.3 runtime 的 tools.names(scope).restrictable（d.ts 私有，JS runtime 可读）。`,
+    `      const names = tools?.names?.(undefined)`,
+    `      result.hostView = typeof names?.restrictable?.size === 'number' ? names.restrictable.size : null`,
+    `      if (!result.hostView) result.problems.push('tools.names(scope).restrictable 读不到：角色宿主白名单无法求交集，叶子会重新混入宿主全局工具')`,
     `    } catch (error) {`,
     `      result.problems.push('读不到 tools.guards.global.guards：' + String(error && error.message || error))`,
     `    }`,
@@ -712,7 +712,7 @@ try {
       console.log(`smoke-boot: ${probe.pythonRuntime === true ? '✅' : '❌'} host runtime pythonRuntime（${probe.pythonRuntime === true ? 'present' : 'absent'}）`)
       console.log(`smoke-boot: ${probe.ptcRow === 2 && probe.ptcRuntime === true ? '✅' : '❌'} data_junior PTC：tool-presentation fiberState=${probe.ptcRow ?? '读不到'}，ptcRuntime=${probe.ptcRuntime === true ? 'present' : 'absent'}`)
       console.log(`smoke-boot: ${probe.identityGuards === 4 ? '✅' : '❌'} 身份闸门在宿主 global guard 层：${probe.identityGuards ?? '读不到'} / 4 颗（fs 写口 + ocr 形态 + 兄弟名字 + send_message 目标）`)
-      console.log(`smoke-boot: ${typeof probe.hostView === 'number' && probe.hostView > 0 ? '✅' : '❌'} 宿主 tools.view() 可读：global restrictableNames=${probe.hostView ?? '读不到'}（角色在 agent scope 上取同一属性）`)
+      console.log(`smoke-boot: ${typeof probe.hostView === 'number' && probe.hostView > 0 ? '✅' : '❌'} 宿主 tools.names(scope).restrictable 可读：global restrictable=${probe.hostView ?? '读不到'}（角色在 agent scope 上取同一属性）`)
       console.log(`smoke-boot: ${probe.presetRows?.every((row) => row.state === 2) ? '✅' : '❌'} 关键预设行：${JSON.stringify(probe.presetRows ?? [])}`)
       console.log(`smoke-boot: ${probe.entry === 'present' && typeof probe.localFetchEnabled === 'boolean' ? '✅' : '❌'} settings 条目 ${SETTINGS_ENTRY_ID}：${probe.entry}，retriever.localFetch.enabled=${probe.localFetchEnabled}`)
       // The card sits on its bundle's own page; the row count equals the card's "contained components".
@@ -760,7 +760,7 @@ const positiveOk = result.ok
   && (result.probeProblems?.length ?? 1) === 0
   && (bundles?.fetched !== true || CLIENT_BUNDLES.every((bundle) => bundles.hasBundles[bundle.id] === true))
   // ⛔ The watchlist route must reject anonymous and serve with cookie: a prefix route without
-  // requestRejection lets any local process read/write the user's watchlist
+  // host route auth (`auth: 'required'`) lets any local process read/write the user's watchlist
   // (docs/dev/chart-presentation.md §6.1).
   && (bundles?.fetched !== true || fence?.ok === true)
   && (bundles?.fetched !== true || relatedFence?.ok === true)

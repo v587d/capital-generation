@@ -1,10 +1,12 @@
+import { rootContextOf } from '../lib/context-root.js'
+
 /**
  * Hard call-level policy for unattended runs. Identity is the session id registered by the
  * runner: a tool call is constrained only when its exact Agent session belongs to a live run.
  * Role composition already closes each child's tool surface; this layer removes the two
  * interactions that composition cannot express (asking the user and writing files/privilege).
  */
-export const BLOCKED_TOOL_NAMES = ['ask_user_question', 'write', 'edit']
+export const BLOCKED_TOOL_NAMES = ['ask_user_question', 'write', 'edit', 'apply_patch']
 export const SHELL_TOOL_NAMES = ['bash', 'pwsh', 'run_code']
 
 const INSTALLED = new WeakMap()
@@ -46,7 +48,7 @@ export function automationGuardReason(exec, runner) {
 }
 
 export function installAutomationPolicy({ ctx, runner, logger }) {
-  const root = ctx.root ?? ctx
+  const root = rootContextOf(ctx)
   if (root === null || (typeof root !== 'object' && typeof root !== 'function')) return
   const existing = INSTALLED.get(root)
   if (existing !== undefined) {
@@ -82,7 +84,7 @@ export function installAutomationPolicy({ ctx, runner, logger }) {
     try {
       record.disposeGuard = tools.guard((exec) => automationGuardReason(exec, record.runner))
       INSTALLED.set(root, record)
-      logger?.info?.('capital-automation: 无人值守工具闸门已安装（ask_user_question / write / edit / shell 提权）')
+      logger?.info?.('capital-automation: 无人值守工具闸门已安装（ask_user_question / write / edit / apply_patch / shell 提权）')
     } catch (error) {
       logger?.warn?.(`capital-automation: 无人值守工具闸门安装失败：${String(error)}`)
       return undefined

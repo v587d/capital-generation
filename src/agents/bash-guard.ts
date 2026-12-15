@@ -5,6 +5,7 @@
  * (`store.writeContext` needs workspace-write). `tools.guard` is monotonic; pre-execute is a
  * rewritable waterfall. */
 
+import { rootContextOf } from '../context-root.js'
 import { agentSessionId, isCapitalPresetAgent, SHELL_TOOL_NAMES, type AgentLike, type GuardedExecution, type PolicyContext } from './root-tool-policy.js'
 
 /** Both shell names on every platform plus the PTC transport: the preset mounts one shell pair for
@@ -57,10 +58,10 @@ function installAgentGuard(agent: AgentLike | undefined): (() => void) | undefin
   }
 }
 
-/** Installs on every Capital preset agent. Must listen on `ctx.root`: agent/created routes by
+/** Installs on every Capital preset agent. Must listen on the root context: agent/created routes by
  * the agent object, so tagged standing-scope listeners never fire. Failures only warn. */
 export function registerBashGuard(ctx: PolicyContext): void {
-  const listenCtx = ctx.root ?? ctx
+  const listenCtx = rootContextOf(ctx)
   if (typeof listenCtx.on !== 'function') return
   if (installedRoots.has(listenCtx)) return
   installedRoots.add(listenCtx)

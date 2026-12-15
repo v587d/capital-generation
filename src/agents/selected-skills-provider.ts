@@ -4,6 +4,7 @@ import { FileSystemSkillProvider } from '@deepseek-ai/dsh-skill-filesystem'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { rootContextOf } from '../context-root.js'
 import { readPresetClaim } from '../preset-claim.js'
 import { ROLE_PRESET_IDS, ROOT_PRESET_ID } from '../preset-ids.js'
 import { agentSessionId, isRootAgent, type AgentLike, type PolicyContext } from './root-tool-policy.js'
@@ -281,7 +282,7 @@ export function registerSelectedSkills(
   if (staticAccess !== undefined && readSelectedSkillsMode(staticAccess) === 'manual'
     && availableSelectedSkillNames(role, staticAccess).size === 0) return
 
-  const listenCtx = ctx.root ?? ctx
+  const listenCtx = rootContextOf(ctx)
   if (typeof listenCtx.on !== 'function') return
 
   // One registration per Agent: both event paths can observe the same Agent.

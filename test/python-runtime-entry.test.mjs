@@ -13,7 +13,6 @@ function fakeCtx(home) {
   const ctx = {
     get(name) {
       if (name === 'profileContext') return { home, dir: home }
-      if (name === 'connection') return { requestRejection: () => undefined }
       return undefined
     },
     provide(name, value) { provided.push({ name, value }) },
@@ -41,5 +40,6 @@ test('python-runtime entry: provides the service and registers the authenticated
   assert.equal(routes.length, 1)
   assert.equal(routes[0].kind, 'prefix')
   assert.equal(routes[0].path, '/python-runtime')
+  assert.equal(routes[0].auth, 'required')
   await service.value.dispose()
 })

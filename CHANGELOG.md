@@ -7,6 +7,31 @@
 - **第三位（patch）**：不破坏既有工具 / 配置 / 会话的新增与修复（如 2.1.1、2.1.2）。
 - **第二位（minor）**：有需要用户知晓的行为变更，且段内附迁移说明（如 2.1.0 的图表呈现通道重做、2.2.0 的数据源与检索来源扩容、2.4.0 的**必须换宿主版本**、2.9.0 的选择器收敛与质检前置——本插件自己的工具与数据契约没变，所以只抬第二位）。
 
+## [2.41.0] - 2026-12-15
+
+宿主升级适配：从 DSH 0.2.2 系列迁到 0.3.0-rc.2 单基线，不改变插件对外工具、数据与界面契约。
+
+### Changed
+
+- **DSH 基线升级到 `0.3.0-rc.2`**：`engines.dsh` 与两个 dsh peer 改为 `>=0.3.0-rc.2 <0.3.1-0`；Cordis 对齐 `~4.2.0`，Schemastery 对齐 `^3.20.0`；`VERIFIED_DSH_VERSION` 与接口账本同步。宿主 Node.js 要求 `^24.22.3 || >=26.13.1`，CI 固定 24.22.3 / 26.13.1。
+- **Cordis 4.2 根上下文**：根收敛与跨 preset 单例改读 `Context.root`（`Symbol.for('cordis.root')`）统一 helper，不再读取已删除的 `ctx.root` 属性。
+- **工具根注册表与权限面**：junior 的 PTC 行改挂 `@deepseek-ai/dsh-tool-registry-ptc`（配置字段不变）；工具白名单求交读取 `tools.names(scope).restrictable`；如需防止其他组合带出 `apply_patch`，根 deny、fs 写口 guard 与无人值守 guard 全部补上该名字。
+- **宿主统一路由认证**：`/capital-charts`、`/capital-watchlist`、`/capital-skills`、`/capital-national-team`、`/capital-automation`、`/python-runtime` 均声明 `auth: 'required'`，移除对已删除 `connection.requestRejection` 的依赖；未认证请求由 WebServer 在进入 handler 前拒绝。
+- **Session 投影读取**：`turnBoundary` 改读 `ctx.agents.turnBoundaryOf(session)`，`inbox` 改读 `getProjections(session, ['inbox']).values.inbox`，不再触发 `sessionProjections.stateOf` 废弃告警。
+- **客户端细节**：配置卡片错误状态背景为 0.3 主题 token 增加 fallback；五个客户端 bundle 重新构建；同步 `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 与五个嵌套包版本号至 2.41.0。
+
+### Fixed
+
+- **0.3 下 `capital-runtime` / 策略与图表交付行无法激活**：根上下文属性改符号后按新契约读取。
+- **0.3 下角色宿主全局工具白名单静默失效**：改读 `tools.names(scope).restrictable`，并在真实 0.3 宿主冒烟里复核。
+- **0.3 下 `data_junior` 拿不到 `run_code`**：PTC 行切到新的根注册表包。
+- **0.3 下自动化路由已认证请求被误判 401**：移除旧认证方法缺失时返回 401 的兜底。
+
+### Notes
+
+- **迁移说明（必读）**：本版只支持 DSH `>=0.3.0-rc.2 <0.3.1-0`，不再支持 0.2.2 系列。升级顺序：先把宿主升到 `0.3.0-rc.2` 或更新的 0.3.0 系列，再更新插件，最后重启宿主进程并刷新页面；命令行宿主同时需 Node.js `24.22.3+`（24.x）或 `26.13.1+`。工具、配置、存储 schema、会话格式与对外使用方式不变，无需数据迁移。
+- **账本与验证**：接口账本探针按 0.3 包布局与契约更新（`check:dsh` 36 条对 `0.3.0-rc.2` 全部通过，无跳过）；`smoke:boot` 真启动通过（预设与角色 `broken=null`、23/23 族行、PTC 行与 runtime、4 颗身份闸门、watchlist / automation / national-team / skills 自注册路由匿名 401 / cookie 200、settings 与插件页行清单、反向对照）；`npm test` 全量 **2194 条（2193 pass / 0 fail / 1 skip）**，1 条 skip 为本地未要求私有 Python runtime 的哨兵用例（CI 用 `CG_REQUIRE_PYTHON=1` 禁止跳过）。
+
 ## [2.40.0] - 2026-12-15
 
 投研自动化体验升级：TODO 可以记录你确认的事实并作为后续任务的已知条件，支持七天跟踪；计划跳过不再静默；看板状态提醒收进工具栏并可关闭。
