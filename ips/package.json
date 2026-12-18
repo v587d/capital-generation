@@ -1,6 +1,6 @@
 {
   "name": "@v587d/ips",
-  "version": "2.42.1",
+  "version": "2.42.2",
   "description": "投资纪律：用户与 AI 共管的条款正文、投资逻辑附表、验证指标与待确认建议；宿主级模块 + /capital-ips 路由与左侧栏页面。",
   "license": "MIT",
   "type": "module",

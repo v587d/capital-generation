@@ -393,7 +393,12 @@ test('排队上限：两个槽位被占满时第三个调用超时，且入账�
   const running = snapshots.slice(0, 2).map((snapshot) => runModuleOnSnapshot({
     writer: store, runtime: blockingRuntime, session: SESSION, snapshot, module, params: {},
   }))
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  // Wait for the two slots to actually be held instead of assuming 50ms is enough on a busy runner;
+  // a fixed sleep made this case flaky on Windows CI while the assertion itself stayed correct.
+  const deadline = Date.now() + 5_000
+  while (releases.length < 2 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
   assert.equal(releases.length, 2, '两个进程槽位都应被占住')
 
   const startedAt = Date.now()
