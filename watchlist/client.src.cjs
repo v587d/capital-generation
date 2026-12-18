@@ -162,7 +162,7 @@ const zh = {
   'desk.logicTitle': '持有逻辑',
   'desk.logicUpdates': '逻辑相关动态',
   'desk.logicView': '查看完整逻辑',
-  'desk.logicHint': '从左栏「投资政策书」查看完整逻辑',
+  'desk.logicHint': '从左栏的投资纪律页面查看完整逻辑',
   'desk.logicPending': '待确认 {n}',
   'desk.logicNextReview': '下次复核',
   'desk.logicOverdue': '已过期',
@@ -2612,7 +2612,21 @@ function WatchlistDeskPage({ t, useModel, model, openSession, openLogicPanel }) 
       ? h('div', { className: 'cwd-logicempty' }, logicData.watchlist.anchored === false ? '该标的已不在自选股，逻辑仍在跟踪中' : '')
       : null,
     typeof openLogicPanel === 'function'
-      ? h('button', { type: 'button', className: 'cwd-textbtn cwd-logicview', onClick: () => { try { openLogicPanel('capital-ips:ips') } catch { /* optional panel switch */ } } }, t('desk.logicView'))
+      ? h('button', {
+        type: 'button', className: 'cwd-textbtn cwd-logicview',
+        onClick: () => {
+          try {
+            const thscode = logicData?.thscode ?? current?.thscode
+            if (typeof thscode === 'string' && thscode.length > 0) {
+              const store = globalThis.sessionStorage
+              if (store && typeof store.setItem === 'function') {
+                store.setItem('capital-ips:pending-focus', JSON.stringify({ thscode, at: Date.now() }))
+              }
+            }
+            openLogicPanel('capital-ips:ips')
+          } catch { /* optional panel switch */ }
+        },
+      }, t('desk.logicView'))
       : h('div', { className: 'cwd-logicempty' }, t('desk.logicHint')))
 
   const detail = current === null

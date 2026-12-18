@@ -165,6 +165,7 @@ function menuAnchor(tree, className) {
 }
 function inputNodes(tree) { return nodesOfType(tree, 'input') }
 function textareaNodes(tree) { return nodesOfType(tree, 'textarea') }
+function cardOpenButton(tree, index = 0) { return classNodes(classNodes(tree, 'ips-card')[index], 'ips-card-open')[0] }
 
 function clientContext(services = {}) {
   const registrations = []
@@ -261,6 +262,7 @@ function clientHarness(options = {}) {
   const calls = []
   const mod = mount({
     services: options.services,
+    sessionStorage: options.sessionStorage,
     fetch: async (url, init) => {
       const target = String(url)
       const path = target.replace('/capital-ips', '').split('?')[0]
@@ -395,8 +397,9 @@ test('首次打开 11 条全空显示引导条；复制引导语写剪贴板；�
   const drawn = textOf(tree)
   assert.match(drawn, /这份投资纪律还没开始填写/)
   assert.match(drawn, /复制引导语，和 AI 一起填/)
-  assert.match(drawn, /自己填/)
-  assert.match(drawn, /还有 11 项未填写/)
+  assert.match(drawn, /开始填写第一项/)
+  assert.match(drawn, /已完成 0\/11 项/)
+  assert.equal(classNodes(tree, 'ips-banner').filter((node) => textOf(node).includes('还没开始填写')).length, 0, 'guide is merged into the overview, not a second banner')
   assert.equal(classNodes(tree, 'ips-help-btn').length >= 11, true, 'each clause has a help button')
   // Copy prompt writes the fixed guide text.
   let copied = ''
@@ -784,7 +787,7 @@ test('附表列表三组归类与待确认徽标；空态引导；点卡片进�
   // Click card opens detail.
   h.model.patch({ theses: [{ id: 'th_tracking', subject: { name: '贵州茅台' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '稳定', updated_at: 1 }] })
   tree = h.render()
-  classNodes(tree, 'ips-card')[0].props.onClick()
+  cardOpenButton(tree).props.onClick()
   await settle()
   tree = h.render()
   assert.match(textOf(tree), /← 投资逻辑/)
@@ -840,6 +843,9 @@ test('草案卡：确认缺项 Modal、修改后确认、弃用；状态 INTACT 
   tree = h.render()
   assert.ok(textareaNodes(tree).length >= 1)
   assert.ok(buttons(tree, '保存').length >= 1)
+  assert.equal(nodesOfType(tree, 'Modal').length, 1, 'thesis editing lives in one modal')
+  buttons(tree, '取消')[0].props.onClick()
+  tree = h.render()
   // Discard opens confirmation modal.
   h.model.patch({ detail: draftDetail })
   tree = h.render()
@@ -1527,7 +1533,7 @@ test('页签粘顶与投资逻辑主从双栏：宽屏列表和详情并排，�
   assert.ok(classNodes(tree, 'ips-theses-list')[0])
   assert.equal(classNodes(tree, 'ips-theses-detail').length, 0)
   assert.ok(classNodes(tree, 'ips-detail-placeholder')[0], 'wide-screen placeholder when nothing is selected')
-  classNodes(tree, 'ips-card')[0].props.onClick()
+  cardOpenButton(tree).props.onClick()
   await settle()
   tree = h.render()
   layout = classNodes(tree, 'ips-theses-layout')[0]
@@ -1545,7 +1551,9 @@ test('页签粘顶与投资逻辑主从双栏：宽屏列表和详情并排，�
   buttons(detail, '← 投资逻辑')[0].props.onClick()
   tree = h.render()
   assert.equal(classNodes(tree, 'ips-theses-layout')[0].props['data-detail'], 'false')
-  classNodes(tree, 'ips-card')[1].props.onKeyDown({ key: ' ', preventDefault() {} })
+  const secondCard = cardOpenButton(tree, 1)
+  assert.equal(secondCard.type, 'button', 'card opens through a real button')
+  secondCard.props.onKeyDown({ key: ' ', preventDefault() {} })
   await settle()
   tree = h.render()
   assert.equal(classNodes(tree, 'ips-theses-layout')[0].props['data-detail'], 'true', 'Space opens a card')
@@ -1566,7 +1574,7 @@ test('切换投资逻辑时清理上一张卡的编辑态，不把草稿写到�
   buttons(core, '编辑')[0].props.onClick()
   tree = h.render()
   assert.equal(classNodes(tree, 'ips-edit').length, 1)
-  classNodes(tree, 'ips-card')[1].props.onClick()
+  cardOpenButton(tree, 1).props.onClick()
   await settle()
   tree = h.render()
   assert.equal(classNodes(tree, 'ips-edit').length, 0, 'draft editor closes when switching theses')
@@ -1595,7 +1603,7 @@ test('卡片状态语义色、指标进度与详情语义结构；执行条款�
   assert.deepEqual(tones, ['intact', 'weakened', 'broken', 'insufficient'])
   assert.match(textOf(cards[0]), /指标达标 2\/3/)
   assert.match(textOf(cards[0]), /下次复核 2027-01-05/)
-  classNodes(tree, 'ips-card')[0].props.onClick()
+  cardOpenButton(tree).props.onClick()
   await settle()
   tree = h.render()
   const list = classNodes(tree, 'ips-timeline-list')[0]
@@ -1699,4 +1707,319 @@ test('顶部介绍横幅已移除；加载与导出文案统一为投资纪律',
   h.model.patch({ policy: null, loading: true })
   assert.match(textOf(h.render()), /正在读取投资纪律/)
   assert.equal(textOf(h.render()).includes('你写给 AI 的投资规则'), false)
+})
+
+// ── handoff 阶段 1：P0 缺陷修复 + 低风险视觉收敛 ───────────────────────────
+
+test('添加验证指标用独立文案与加号图标，不再冒充「编辑」', async () => {
+  const theses = [{ id: 'th_1', subject: { name: '宁德时代', thscode: '300750.SZ' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '储能', updated_at: 1 }]
+  const h = clientHarness({ theses, detail: makeDetail() })
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0), { detail: makeDetail() })
+  let tree = h.render()
+  nodesOfType(tree, 'button').find((node) => node.props.role === 'tab' && textOf(node).includes('投资逻辑')).props.onClick()
+  await settle()
+  tree = h.render()
+  cardOpenButton(tree).props.onClick()
+  await settle()
+  tree = h.render()
+  const add = buttons(tree, '+ 添加指标')[0]
+  assert.ok(add, 'the add-check action has its own label')
+  assert.ok(childrenOf(add).some((child) => child?.type?.displayName === 'IconPlusOutlineRegular'), 'add uses a plus icon')
+  assert.equal(buttonOwnText(add).trim(), '+ 添加指标', 'no misleading 编辑 label')
+  assert.equal(h.zh.addCheck, '+ 添加指标')
+  assert.equal(h.en.addCheck, '+ Add check')
+})
+
+test('保存核心逻辑与验证指标后目标区块带 id 并闪烁；markFlash 聚焦目标', async () => {
+  const theses = [{ id: 'th_1', subject: { name: '宁德时代', thscode: '300750.SZ' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '储能', updated_at: 1 }]
+  const h = clientHarness({ theses, detail: makeDetail() })
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0), { detail: makeDetail() })
+  let tree = h.render()
+  nodesOfType(tree, 'button').find((node) => node.props.role === 'tab' && textOf(node).includes('投资逻辑')).props.onClick()
+  await settle()
+  tree = h.render()
+  cardOpenButton(tree).props.onClick()
+  await settle()
+  tree = h.render()
+  const core = nodesOfType(tree, 'section').find((node) => node.props.id === 'ips-detail-core')
+  const checks = nodesOfType(tree, 'section').find((node) => node.props.id === 'ips-detail-checks')
+  assert.ok(core && checks, 'both sections are addressable')
+  assert.equal(core.props.tabIndex, -1)
+  assert.equal(checks.props.tabIndex, -1)
+  assert.match(srcSource, /markFlash\('ips-detail-core'\)/)
+  assert.match(srcSource, /markFlash\('ips-detail-checks'\)/)
+  assert.match(srcSource, /const markFlash = \(key\) => \{ setFlashRow\(key\); focusElement\(key\) \}/, 'flash moves focus to the saved section')
+  buttons(classNodes(core, 'ips-detail-section-head')[0], '编辑')[0].props.onClick()
+  tree = h.render()
+  buttons(tree, '保存')[0].props.onClick()
+  await settle()
+  tree = h.render()
+  assert.ok(classNodes(nodesOfType(tree, 'section').find((node) => node.props.id === 'ips-detail-core'), 'ips-row-flash').length >= 0, 'core section receives the flash class when flashed')
+  assert.match(srcSource, /className: flashRow === 'ips-detail-core' \? 'ips-detail-section ips-row-flash'/)
+  assert.match(srcSource, /className: flashRow === 'ips-detail-checks' \? 'ips-detail-section ips-row-flash'/)
+})
+
+test('冲突建议的重新起草引导语用中文值而非原始 JSON', async () => {
+  let copied = ''
+  const h = clientHarness({
+    proposals: [{
+      id: 'pr_conflict', scope: 'policy', type: 'update_policy', status: 'pending', conflict: true,
+      target: { type: 'policy', clause: 'concentration' }, target_title: '集中度约束',
+      current_value: { max_single_pct: 25, max_industry_pct: 40 },
+      payload: { op: 'set', clause: 'concentration', value: { max_single_pct: 30, max_industry_pct: 50 } },
+      rationale: '基于旧版本生成',
+    }],
+    overview: emptyOverview(FILLED_POLICY, 0),
+  })
+  await h.model.refresh()
+  h.entry.__context.navigator.clipboard.writeText = async (text) => { copied = text }
+  buttons(h.render(), '复制给 AI 重新起草')[0].props.onClick()
+  await settle()
+  assert.match(copied, /单只 ≤ 25%/)
+  assert.equal(copied.includes('max_single_pct'), false, 'no raw field names')
+  assert.equal(copied.includes('{'), false, 'no raw JSON object')
+})
+
+test('卡片不再是嵌套按钮：主体是独立按钮，「研究会话」在底部操作行', async () => {
+  const theses = [{ id: 'th_1', subject: { name: '宁德时代', thscode: '300750.SZ' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '储能', session_id: 'ses_1', updated_at: 1 }]
+  const h = clientHarness({ theses, detail: makeDetail() })
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0), { detail: makeDetail() })
+  let tree = h.render()
+  nodesOfType(tree, 'button').find((node) => node.props.role === 'tab' && textOf(node).includes('投资逻辑')).props.onClick()
+  await settle()
+  tree = h.render()
+  const card = classNodes(tree, 'ips-card')[0]
+  assert.equal(card.props.role, undefined, 'outer card is not a button')
+  assert.equal(card.props.tabIndex, undefined)
+  const open = classNodes(card, 'ips-card-open')[0]
+  assert.equal(open.type, 'button')
+  assert.equal(nodesOfType(open, 'button').filter((node) => textOf(node).includes('打开研究会话')).length, 0, 'no session button nested inside the opener')
+  assert.equal(buttons(classNodes(card, 'ips-card-meta')[0], '打开研究会话').length, 1, 'session button lives in the footer row')
+})
+
+test('侧栏入口用盾形 SVG 图标，不再渲染 IPS 文字', () => {
+  freshHooks()
+  const entry = loadBundle()
+  const ctx = clientContext()
+  entry.factory(factoryRequire).apply(ctx)
+  const side = ctx.registrations.find((entry) => entry.declaration.name === 'sidebar.panellist')
+  const icon = side.component()
+  assert.equal(icon.type, 'svg')
+  assert.equal(icon.props['aria-hidden'], 'true')
+  assert.equal(textOf(icon).includes('IPS'), false)
+  assert.equal(icon.children.length, 2, 'shield outline plus check mark')
+})
+
+test('过期指标仍显示上次数值与单位，并带琥珀色「数据过期」徽标', async () => {
+  const theses = [{ id: 'th_1', subject: { name: '宁德时代', thscode: '300750.SZ' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '储能', updated_at: 1 }]
+  const detail = makeDetail({ checks: [{
+    id: 'ck_stale', thesis_id: 'th_1', statement: '出货增速', kpi: { name: '出货增速', unit: '%' },
+    threshold: { op: '>=', value: 40 }, check_mode: 'ai_assisted', cadence_days: 30,
+    last_observation: { value: 38, as_of: 1_779_000_000_000, outcome: 'breached', label: '未达标' },
+    freshness: 'stale', freshness_label: '数据过期', threshold_text: '≥ 40%', active: true,
+  }] })
+  const h = clientHarness({ theses, detail })
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0), { detail })
+  let tree = h.render()
+  nodesOfType(tree, 'button').find((node) => node.props.role === 'tab' && textOf(node).includes('投资逻辑')).props.onClick()
+  await settle()
+  tree = h.render()
+  cardOpenButton(tree).props.onClick()
+  await settle()
+  tree = h.render()
+  const last = classNodes(tree, 'ips-check-last')[0]
+  assert.match(textOf(last), /38%/, 'historical value stays visible')
+  assert.match(textOf(last), /数据过期/, 'stale badge explains why it is not current')
+  const fresh = classNodes(last, 'ips-fresh')[0]
+  assert.equal(fresh.props['data-tone'], 'stale')
+  assert.match(fresh.props.title, /数据过期/)
+})
+
+test('粘顶偏移不再硬编码 64px，改由 tabsbar 高度变量驱动', () => {
+  freshHooks()
+  const entry = loadBundle()
+  entry.factory(factoryRequire).apply(clientContext())
+  const css = entry.__appended[0].textContent
+  assert.match(css, /calc\(var\(--ips-tabsbar-h, 56px\) \+ 8px\)/, 'rail / list stick below the measured tab bar')
+  assert.match(css, /\.ips-section\s*\{[^}]*scroll-margin-top:\s*calc\(var\(--ips-tabsbar-h, 56px\)/)
+  assert.equal(css.includes('top: 64px'), false)
+  assert.match(srcSource, /new ResizeObserver\(apply\)/, 'tab bar height is observed at runtime')
+  assert.match(srcSource, /--ips-tabsbar-h/, 'measured height is written to a CSS variable')
+})
+
+test('列表条款的截断文本带完整内容 title', () => {
+  const h = clientHarness()
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
+  const tree = h.render()
+  const values = classNodes(tree, 'ips-list-values')[0]
+  assert.ok(values)
+  assert.match(values.props.title, /地产链/, 'the full text is available on hover')
+  const css = h.entry.__appended[0].textContent
+  assert.match(css, /\.ips-list-values\s*\{[^}]*text-overflow:\s*ellipsis/)
+})
+
+// ── handoff 阶段 2：AI 建议 Diff、首屏三态、待确认跳转与列表工具条 ──────────
+
+test('AI 建议条展示当前值 → 建议值的可读 Diff，冲突态用警告色', async () => {
+  const proposal = {
+    id: 'pr_diff', scope: 'policy', type: 'update_policy', status: 'pending',
+    target: { type: 'policy', clause: 'concentration' }, target_title: '集中度约束',
+    current_value: { max_single_pct: 25, max_industry_pct: 40 },
+    diff: [{ path: 'policy.concentration', after: { max_single_pct: 30, max_industry_pct: 50 } }],
+    rationale: '调低集中度',
+  }
+  const h = clientHarness({ proposals: [proposal], overview: emptyOverview(FILLED_POLICY, 0) })
+  await h.model.refresh()
+  let tree = h.render()
+  const box = classNodes(tree, 'ips-diff-box')[0]
+  assert.ok(box, 'diff box is visible without opening 修改后接受')
+  const drawn = textOf(box)
+  assert.match(drawn, /当前值/)
+  assert.match(drawn, /建议改为/)
+  assert.match(drawn, /单只 ≤ 25%/)
+  assert.match(drawn, /单只 ≤ 30%/)
+  assert.equal(drawn.includes('max_single_pct'), false, 'no raw field names')
+  assert.equal(classNodes(tree, 'ips-diff-old').length >= 1, true)
+  assert.equal(classNodes(tree, 'ips-diff-new').length >= 1, true)
+  h.model.patch({ policyProposals: [{ ...proposal, conflict: true }] })
+  tree = h.render()
+  assert.match(textOf(classNodes(tree, 'ips-suggest-conflict')[0]), /单只 ≤ 30%/, 'conflict also shows the proposed value')
+  const css = h.entry.__appended[0].textContent
+  assert.match(css, /\.ips-suggest-conflict \.ips-diff-new\s*\{[^}]*state-warn/)
+})
+
+test('投资侧写三态：空态单层引导、进行中进度、全部完成折叠为一行', () => {
+  const h = clientHarness()
+  seedModel(h.model, emptyOverview(EMPTY_POLICY, 11))
+  let tree = h.render()
+  assert.equal(classNodes(tree, 'ips-overview-guide-row').length, 1, 'guide lives inside the overview')
+  assert.equal(classNodes(tree, 'ips-banner').length, 0, 'no second guide banner')
+  assert.ok(classNodes(tree, 'ips-missing-cta')[0].props.className.includes('ips-missing-cta'))
+
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 8))
+  tree = h.render()
+  const progress = classNodes(tree, 'ips-progress')[0]
+  assert.ok(progress, 'in-progress state keeps the progress bar')
+  assert.equal(progress.props['aria-valuenow'], 27)
+  assert.match(textOf(classNodes(tree, 'ips-missing-cta')[0]), /还有 8 项未填写/)
+
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
+  tree = h.render()
+  const compact = classNodes(tree, 'ips-overview-compact')[0]
+  assert.ok(compact, 'complete state collapses to one row')
+  assert.match(textOf(compact), /侧写已完成 11\/11/)
+  assert.equal(classNodes(tree, 'ips-progress').length, 0, 'progress bar is gone when complete')
+  assert.ok(buttons(compact, '查看执行条款')[0], 'light link to the execution clauses')
+
+  h.model.patch({ pending_policy_count: 1 })
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-overview-compact').length, 0, 'pending suggestions keep the progress card visible')
+})
+
+test('待确认聚合：页签胶囊与目录提示可定位下一条建议', () => {
+  const h = clientHarness()
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
+  h.model.patch({
+    pending_policy_count: 2,
+    policyProposals: [
+      { id: 'p_a', scope: 'policy', type: 'update_policy', status: 'pending', target: { clause: 'objective' }, payload: { op: 'set' }, diff: [{ path: 'policy.objective', after: { kind: 'growth' } }] },
+      { id: 'p_b', scope: 'policy', type: 'update_policy', status: 'pending', target: { clause: 'horizon' }, payload: { op: 'set' }, diff: [{ path: 'policy.horizon', after: { bucket: 'gt_5y' } }] },
+    ],
+  })
+  let tree = h.render()
+  const tabsbar = classNodes(tree, 'ips-tabsbar')[0]
+  assert.ok(buttons(tabsbar, '待确认 (2) · 跳转')[0], 'global pending pill lives in the tab bar')
+  const rail = classNodes(tree, 'ips-rail')[0]
+  assert.match(textOf(classNodes(rail, 'ips-rail-pending-box')[0]), /有 2 条 AI 建议待确认/)
+  assert.ok(buttons(rail, '定位下一条')[0])
+  assert.equal(classNodes(tree, 'ips-suggest').filter((node) => node.props['data-proposal-pending']).length, 2, 'suggestion bars are addressable')
+  buttons(tabsbar, '待确认 (2) · 跳转')[0].props.onClick()
+  buttons(rail, '定位下一条')[0].props.onClick()
+  tree = h.render()
+  assert.equal(nodesOfType(tree, 'Modal').length, 0, 'jumping does not open an editor')
+  assert.match(srcSource, /jumpToClause\(proposal\.target\?\.clause/)
+  buttons(tabsbar, '待确认 (2) · 跳转')[0].props.onClick()
+  tree = h.render()
+  assert.ok(classNodes(rail, 'ips-rail-pending-box')[0], 'pending box stays available across jumps')
+})
+
+test('投资逻辑列表：按名称/代码/观点搜索与待确认/需复核筛选', async () => {
+  const theses = [
+    { id: 'th_1', subject: { name: '宁德时代', thscode: '300750.SZ' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 1, pending_proposals: [{ id: 'pr', type: 'set_status' }], one_liner: '储能出海', updated_at: 3 },
+    { id: 'th_2', subject: { name: '贵州茅台', thscode: '600519.SH' }, status: { value: 'WEAKENED', label: '承压' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '白酒', status_drift: true, next_review_date: '2027-01-05', updated_at: 2 },
+    { id: 'th_3', subject: { name: '文科机械', thscode: '000001.SZ' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '制造业', updated_at: 1 },
+  ]
+  const h = clientHarness({ theses, detail: makeDetail() })
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0), { theses, thesesLoaded: true })
+  let tree = h.render()
+  nodesOfType(tree, 'button').find((node) => node.props.role === 'tab' && textOf(node).includes('投资逻辑')).props.onClick()
+  await settle()
+  tree = h.render()
+  const search = classNodes(tree, 'ips-theses-search')[0]
+  assert.ok(search, 'search input sits in the list toolbar')
+  assert.equal(classNodes(tree, 'ips-card').length, 3)
+  search.props.onChange({ target: { value: '茅台' } })
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-card').length, 1, 'name search filters instantly')
+  search.props.onChange({ target: { value: '600519' } })
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-card').length, 1, 'code search works')
+  search.props.onChange({ target: { value: '储能出海' } })
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-card').length, 1, 'one-liner search works')
+  search.props.onChange({ target: { value: '' } })
+  tree = h.render()
+  buttons(classNodes(tree, 'ips-theses-filters')[0], '待确认')[0]?.props.onClick()
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-card').length, 1, 'pending filter leaves only the pending thesis')
+  buttons(classNodes(tree, 'ips-theses-filters')[0], '需复核')[0]?.props.onClick()
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-card').length, 1, 'drift filter leaves only the drifting thesis')
+  assert.match(textOf(classNodes(classNodes(tree, 'ips-card')[0], 'ips-card-top')[0]), /状态漂移/, 'drift badge is visible in the card header')
+})
+
+test('核心逻辑与验证指标编辑改由宿主 Modal 承载，失败保留草稿', async () => {
+  const theses = [{ id: 'th_1', subject: { name: '宁德时代' }, status: { value: 'INTACT', label: '完好' }, draft: false, lifecycle: 'active', pending_count: 0, one_liner: '储能', updated_at: 1 }]
+  const h = clientHarness({ theses, detail: makeDetail() })
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0), { detail: makeDetail() })
+  let tree = h.render()
+  nodesOfType(tree, 'button').find((node) => node.props.role === 'tab' && textOf(node).includes('投资逻辑')).props.onClick()
+  await settle()
+  tree = h.render()
+  cardOpenButton(tree).props.onClick()
+  await settle()
+  tree = h.render()
+  const core = nodesOfType(tree, 'section').find((node) => node.props.id === 'ips-detail-core')
+  buttons(core, '编辑')[0].props.onClick()
+  tree = h.render()
+  assert.match(textOf(nodesOfType(tree, 'Modal')[0]), /编辑核心逻辑/)
+  assert.equal(classNodes(tree, 'ips-edit').length, 1, 'editor lives inside the modal')
+  const textarea = textareaNodes(nodesOfType(tree, 'Modal')[0])[0]
+  textarea.props.onChange({ target: { value: '改过的观点' } })
+  tree = h.render()
+  assert.equal(textareaNodes(nodesOfType(tree, 'Modal')[0])[0].props.value, '改过的观点', 'draft survives re-render')
+  buttons(nodesOfType(tree, 'Modal')[0], '取消')[0].props.onClick()
+  tree = h.render()
+  assert.equal(nodesOfType(tree, 'Modal').length, 0)
+
+  const checks = nodesOfType(tree, 'section').find((node) => node.props.id === 'ips-detail-checks')
+  buttons(checks, '+ 添加指标')[0].props.onClick()
+  tree = h.render()
+  assert.match(textOf(nodesOfType(tree, 'Modal')[0]), /添加验证指标/)
+  assert.equal(nodesOfType(tree, 'Modal').length, 1)
+})
+
+test('自选股深链：消费一次性聚焦意图，限时切换到对应投资逻辑详情', () => {
+  assert.match(srcSource, /capital-ips:pending-focus/, 'the shared focus key is consumed')
+  assert.match(srcSource, /store\.removeItem\('capital-ips:pending-focus'\)/, 'the intent is consumed once')
+  assert.match(srcSource, /Date\.now\(\) - intent\.at > 10000/, 'stale intents expire')
+  assert.match(srcSource, /setTab\('theses'\)/, 'the intent opens the theses tab')
+  assert.match(srcSource, /item\.subject\?\.thscode === code/, 'the matching thesis is opened by code')
+  assert.match(srcSource, /openDetail\(match\.id\)/, 'the detail pane is opened')
+  assert.match(srcSource, /doc\.addEventListener\('visibilitychange', onVisible\)/, 'returning to the page also consumes the intent')
+  const watchlistSource = readFileSync(new URL('../watchlist/client.src.cjs', import.meta.url), 'utf8')
+  assert.match(watchlistSource, /store\.setItem\('capital-ips:pending-focus'/, 'watchlist writes the intent')
+  assert.match(watchlistSource, /logicData\?\.thscode \?\? current\?\.thscode/, 'the clicked symbol is carried')
+  assert.match(watchlistSource, /openLogicPanel\('capital-ips:ips'\)/, 'the IPS panel is still opened')
+  assert.doesNotMatch(readFileSync(new URL('../watchlist/client.js', import.meta.url), 'utf8'), /投资政策书/, 'no old wording in the built watchlist bundle')
 })

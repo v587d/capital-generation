@@ -8,6 +8,7 @@ const { createSnapshotStore } = require('@deepseek-ai/dsh-client-store')
 const {
   Modal, Menu, IconEditOutlineRegular, IconCloseOutlineRegular,
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconEllipsisOutlineRegular,
+  IconPlusOutlineRegular,
 } = require('@deepseek-ai/dsh-client-ui-primitives')
 
 const ENTRY_NAME = 'capital-ips'
@@ -23,12 +24,23 @@ const DICTIONARY = [
   ['tabPolicy', '投资侧写', 'Profile'],
   ['tabTheses', '投资逻辑', 'Theses'],
   ['tabPendingAria', '有 {n} 条待确认建议', '{n} pending suggestions'],
+  ['pendingJump', '待确认 ({n}) · 跳转', 'Pending ({n}) · Jump'],
+  ['railPending', '有 {n} 条 AI 建议待确认', '{n} AI suggestions pending'],
+  ['locateNext', '定位下一条', 'Find next'],
   ['navLabel', '侧写章节', 'Profile sections'],
   ['detailPlaceholder', '从左侧选择一条投资逻辑查看详情', 'Select a thesis on the left to see its details'],
+  ['thesesSearchPlaceholder', '搜索名称 / 代码 / 观点', 'Search name / code / view'],
+  ['filterAll', '全部', 'All'],
+  ['filterPending', '有待确认', 'Pending'],
+  ['filterDrift', '需复核', 'Needs review'],
+  ['driftBadge', '状态漂移', 'Status drift'],
   ['checksProgress', '指标达标 {fresh}/{active}', 'Checks on target {fresh}/{active}'],
   ['checkLastHead', '最近核验', 'Latest check'],
   ['completion', '侧写完成度', 'Profile completion'],
   ['clausesDone', '已完成 {n}/11 项', '{n}/11 clauses complete'],
+  ['startFirst', '开始填写第一项', 'Start with the first'],
+  ['profileComplete', '侧写已完成 {n}/{total} · 所有条款均已生效', 'Profile complete {n}/{total} · all clauses are in effect'],
+  ['viewExecution', '查看执行条款', 'View execution clauses'],
   ['versionLabel', '版本', 'Version'],
   ['updatedLabel', '更新于', 'updated'],
   ['loading', '正在读取投资纪律…', 'Loading investment discipline…'],
@@ -37,6 +49,7 @@ const DICTIONARY = [
   ['unavailableBanner', '暂时无法保存，稍后再试', 'Saving is temporarily unavailable — try again later'],
   ['backToTheses', '← 投资逻辑', '← Theses'],
   ['wantToWrite', '+ 自己写一条', '+ Write one'],
+  ['addCheck', '+ 添加指标', '+ Add check'],
   ['edit', '编辑', 'Edit'],
   ['save', '保存', 'Save'],
   ['cancel', '取消', 'Cancel'],
@@ -186,6 +199,9 @@ const DICTIONARY = [
   ['conflictDiscard', '放弃我的修改', 'Discard my changes'],
   ['aiSuggestion', 'AI 建议：{title}', 'AI suggestion: {title}'],
   ['aiReason', '理由：{text}', 'Reason: {text}'],
+  ['diffCurrent', '当前值', 'Current'],
+  ['diffProposed', '建议改为', 'Proposed'],
+  ['diffChange', '变更', 'Change'],
   ['aiConflict', '条款已变化，这条建议已失效', 'The clause has changed; this suggestion is no longer valid'],
   ['suggestNew', '新增「{name}」', 'Add "{name}"'],
   ['suggestRemove', '移除条目', 'Remove item'],
@@ -1057,6 +1073,44 @@ function proposalTitle(t, proposal) {
   return t('badgeProposal')
 }
 
+function thesisDiffLabel(t, path) {
+  if (!path) return t('diffChange')
+  if (path === 'status.value') return t('statusLabel')
+  if (path === 'core.one_liner') return t('oneLiner')
+  if (path === 'core.next_review_date') return t('nextReview')
+  if (path.includes('threshold')) return t('thresholdLabel')
+  if (path.includes('check')) return t('checksTitle')
+  if (path.includes('assumption')) return t('assumptions')
+  if (path.includes('invalidation')) return t('invalidationTriggers')
+  if (path.includes('catalyst')) return t('catalysts')
+  return t('diffChange')
+}
+
+function thesisDiffValue(t, path, value) {
+  if (value === null || value === undefined || value === '') return t('notFilled')
+  if (path === 'status.value') return t(`opt.status.${value}`)
+  if (Array.isArray(value)) return value.map((entry) => typeof entry === 'string' ? entry : entry.text ?? entry.value ?? entry.title ?? '').join(' · ')
+  if (typeof value === 'object') return value.text ?? value.label ?? value.name ?? value.value ?? t('notFilled')
+  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : value
+}
+
+function proposalDiffRows(t, proposal, clause) {
+  const diff = Array.isArray(proposal.diff) ? proposal.diff : []
+  if (proposal.scope === 'policy') {
+    const policyClause = clause ?? proposal.target?.clause ?? proposal.payload?.clause
+    const before = diff[0]?.before ?? proposal.current_value
+    const after = diff[0]?.after ?? proposal.payload?.value
+    if (before === undefined && after === undefined) return []
+    return [{ label: policyClause ? clauseLabel(t, policyClause) : t('diffChange'), before: valueTextOf(t, before, policyClause), after: valueTextOf(t, after, policyClause) }]
+  }
+  if (diff.length === 0) return []
+  return diff.slice(0, 3).map((entry) => ({
+    label: thesisDiffLabel(t, entry.path ?? entry.label),
+    before: thesisDiffValue(t, entry.path, entry.before),
+    after: thesisDiffValue(t, entry.path, entry.after),
+  }))
+}
+
 function proposalBadgeLabel(t, proposal) {
   if (!proposal) return ''
   if (proposal.type === 'set_status') return t('badgeStatus')
@@ -1290,7 +1344,12 @@ const CSS = `
 .ips-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; margin: 0 0 16px; }
 .ips-title { font-size: 26px; line-height: 32px; font-weight: 650; margin: 0; letter-spacing: -.2px; }
 .ips-headmeta { display: flex; align-items: center; gap: 10px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; padding-top: 4px; }
-.ips-tabsbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 6px; padding: 8px 0 10px; background: var(--dsw-alias-bg-base); }
+.ips-tabsbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 6px; padding: 8px 0 10px; background: var(--dsw-alias-bg-base); }
+.ips-tabs-pending-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-module-platform)); color: var(--dsw-alias-state-business-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ips-tabs-pending-pill:hover { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-bg-module-platform)); }
+.ips-rail-pending-box { display: none; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-module-platform)); flex-direction: column; gap: 6px; }
+.ips-rail-pending-text { color: var(--dsw-alias-state-business-primary); font-size: 11.5px; font-weight: 600; }
+.ips-rail-next { min-height: 30px; font-size: 12px; }
 .ips-tabs { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 10px; background: var(--dsw-alias-interactive-bg-hover); }
 .ips-tab { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); padding: 6px 14px; cursor: pointer; font-size: 12.5px; line-height: 20px; border-radius: 8px; transition: color .15s, background .15s; }
 .ips-tab:hover { color: var(--dsw-alias-label-primary); }
@@ -1321,8 +1380,13 @@ const CSS = `
 .ips-progress span { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary); transition: width .25s ease; }
 .ips-overview-note { margin-top: 7px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; }
 .ips-overview-action { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
-.ips-missing-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l1)); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, transparent); color: var(--dsw-alias-state-business-primary); font: inherit; font-weight: 600; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+.ips-missing-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--dsw-alias-state-business-primary); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-module-platform)); color: var(--dsw-alias-state-business-primary); font: inherit; font-weight: 600; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
 .ips-missing-cta:hover { border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent); }
+.ips-overview-guide-row { width: 100%; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--dsw-alias-label-secondary); }
+.ips-overview-compact { padding: 10px 16px; border-radius: 12px; border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-module-platform)); gap: 10px 16px; }
+.ips-compact-row { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-state-success-primary); font-weight: 600; }
+.ips-compact-check { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--dsw-alias-state-success-primary); font-size: 11px; line-height: 1; }
+.ips-linkbtn-accent { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
 .ips-banner { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); padding: 12px 14px; margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .ips-error { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l1)); color: var(--dsw-alias-state-error-primary); }
 .ips-warn { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }
@@ -1335,7 +1399,7 @@ const CSS = `
 .ips-rail-count { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .ips-rail-item[aria-current="true"] .ips-rail-count { color: inherit; }
 .ips-rail-dot { color: var(--dsw-alias-state-business-primary); font-size: 8px; line-height: 1; }
-.ips-section { margin: 0 0 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); padding: 16px 18px 10px; scroll-margin-top: 96px; }
+.ips-section { margin: 0 0 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); padding: 16px 18px 10px; scroll-margin-top: calc(var(--ips-tabsbar-h, 56px) + 16px); }
 .ips-section:focus { outline: none; }
 .ips-section:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .ips-section h2 { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-primary); margin: 0 0 8px; padding-bottom: 10px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
@@ -1366,6 +1430,7 @@ div[role="dialog"].ips-clause-dialog { width: min(420px, calc(100vw - 48px)); ga
 div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; font-weight: 600; }
 .ips-clause-modal .ips-input, .ips-clause-modal .ips-btn, .ips-clause-modal .ips-linkbtn { font-size: 13px; }
 .ips-clause-modal { width: 100%; }
+div[role="dialog"].ips-thesis-dialog, div[role="dialog"].ips-check-dialog { width: min(560px, calc(100vw - 48px)); gap: 12px; }
 .ips-edit-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; }
 .ips-input, .ips-textarea { width: 100%; box-sizing: border-box; min-height: 34px; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); font: inherit; padding: 6px 10px; }
 .ips-input-emphasis { border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-interactive-bg-hover)); }
@@ -1421,6 +1486,14 @@ div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; fo
 @keyframes ips-flash { from { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent); } to { background: transparent; } }
 .ips-suggest { border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, var(--dsw-alias-border-l1)); border-radius: 10px; padding: 12px 14px; margin: 10px 4px; display: flex; flex-direction: column; gap: 8px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 5%, var(--dsw-alias-bg-module-platform)); box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary); }
 .ips-suggest-head { font-weight: 600; color: var(--dsw-alias-state-business-primary); }
+.ips-diff-box { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); }
+.ips-diff-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.ips-diff-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ips-diff-label { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
+.ips-diff-old { color: var(--dsw-alias-label-tertiary); text-decoration: line-through; overflow-wrap: anywhere; }
+.ips-diff-new { color: var(--dsw-alias-state-business-primary); font-weight: 600; overflow-wrap: anywhere; }
+.ips-suggest-conflict .ips-diff-new { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }
+.ips-diff-arrow { color: var(--dsw-alias-label-tertiary); font-weight: 600; }
 .ips-suggest-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ips-suggest-conflict { border-color: var(--dsw-alias-border-l1); color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-module-platform); box-shadow: inset 2px 0 0 var(--dsw-alias-border-l2); }
 .ips-suggest-conflict .ips-suggest-head { color: var(--dsw-alias-label-tertiary); }
@@ -1433,15 +1506,21 @@ div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; fo
 .ips-toast { position: fixed; right: 20px; bottom: 20px; z-index: 20; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; padding: 10px 14px; display: flex; gap: 10px; align-items: center; box-shadow: 0 8px 28px var(--dsw-alias-shadow); }
 .ips-theses-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .ips-theses-list { min-width: 0; }
+.ips-theses-toolbar { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px; background: var(--dsw-alias-bg-base); }
+.ips-theses-search { min-height: 34px; }
+.ips-theses-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.ips-theses-filters .ips-chip { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.ips-filter-active { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-module-platform)); font-weight: 600; }
 .ips-theses-detail { min-width: 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); padding: 14px 16px 16px; }
 .ips-theses-empty-detail { display: none; }
 .ips-detail-placeholder { display: flex; align-items: center; justify-content: center; min-height: 160px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); padding: 24px; text-align: center; }
 .ips-group { margin: 0 0 14px; }
 .ips-group-title { font-size: 12px; line-height: 18px; font-weight: 600; color: var(--dsw-alias-label-tertiary); margin: 0 0 8px; }
 .ips-cards { display: flex; flex-direction: column; gap: 8px; }
-.ips-card { border: 1px solid var(--dsw-alias-border-l1); border-left: 2px solid var(--dsw-alias-border-l2); border-radius: 12px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; text-align: left; background: var(--dsw-alias-bg-module-platform); color: inherit; width: 100%; box-sizing: border-box; transition: background .15s, border-color .15s; }
+.ips-card { border: 1px solid var(--dsw-alias-border-l1); border-left: 2px solid var(--dsw-alias-border-l2); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--dsw-alias-bg-module-platform); color: inherit; width: 100%; box-sizing: border-box; transition: background .15s, border-color .15s; }
 .ips-card:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.ips-card:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.ips-card-open { display: flex; flex-direction: column; gap: 6px; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; }
+.ips-card-open:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; border-radius: 8px; }
 .ips-card[data-active="true"] { border-left-color: var(--dsw-alias-state-business-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .ips-card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ips-card-name { font-weight: 600; font-size: 13px; line-height: 20px; }
@@ -1455,6 +1534,7 @@ div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; fo
 .ips-card-oneline { color: var(--dsw-alias-label-secondary); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 19px; }
 .ips-card-meta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; }
 .ips-tag { border-radius: 999px; padding: 1px 8px; font-size: 11px; line-height: 16px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+.ips-tag-warn { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent); }
 .ips-detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; margin: 4px 0 10px; }
 .ips-detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 220px; }
 .ips-detail-name { font-size: 20px; line-height: 28px; font-weight: 650; letter-spacing: -.01em; }
@@ -1478,7 +1558,8 @@ div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; fo
 .ips-fresh { display: inline-block; margin-left: 6px; border-radius: 999px; padding: 0 6px; font-size: 11px; line-height: 16px; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); white-space: nowrap; }
 .ips-fresh[data-tone="fresh"] { color: var(--dsw-alias-state-success-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, var(--dsw-alias-border-l1)); }
 .ips-fresh[data-tone="breached_fresh"] { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, var(--dsw-alias-border-l1)); }
-.ips-fresh[data-tone="stale"], .ips-fresh[data-tone="never"] { color: var(--dsw-alias-label-tertiary); }
+.ips-fresh[data-tone="stale"] { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent); }
+.ips-fresh[data-tone="never"] { color: var(--dsw-alias-label-tertiary); }
 .ips-timeline-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .ips-timeline-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); flex-wrap: wrap; }
 .ips-timeline-date { color: var(--dsw-alias-label-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1497,7 +1578,8 @@ div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; fo
 .ips-archive-toggle[aria-expanded="true"] > .ips-disclosure-icon, .ips-revisions-toggle[aria-expanded="true"] > .ips-disclosure-icon { transform: rotate(90deg); }
 @media (min-width: 1000px) {
   .ips-policy-layout { grid-template-columns: 196px minmax(0, 1fr); gap: 24px; }
-  .ips-rail { position: sticky; top: 64px; flex-direction: column; gap: 2px; overflow: visible; padding: 0; }
+  .ips-rail { position: sticky; top: calc(var(--ips-tabsbar-h, 56px) + 8px); flex-direction: column; gap: 2px; overflow: visible; padding: 0; }
+  .ips-rail-pending-box { display: flex; }
   .ips-rail-item { width: 100%; min-height: 32px; padding: 0 10px; border-color: transparent; border-radius: 8px; background: transparent; justify-content: flex-start; text-align: left; }
   .ips-rail-item:hover { background: var(--dsw-alias-interactive-bg-hover); border-color: transparent; }
   .ips-rail-item[aria-current="true"] { background: var(--dsw-alias-interactive-bg-hover); border-color: transparent; color: var(--dsw-alias-label-primary); font-weight: 600; }
@@ -1505,7 +1587,7 @@ div[role="dialog"].ips-clause-dialog h2 { font-size: 13px; line-height: 20px; fo
 }
 @media (min-width: 960px) {
   .ips-theses-layout { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 24px; }
-  .ips-theses-list { position: sticky; top: 64px; max-height: calc(100vh - 88px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+  .ips-theses-list { position: sticky; top: calc(var(--ips-tabsbar-h, 56px) + 8px); max-height: calc(100vh - 88px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   .ips-theses-layout[data-empty="true"] { grid-template-columns: minmax(0, 1fr); }
   .ips-theses-layout[data-detail="false"] > .ips-theses-detail { display: none; }
   .ips-theses-layout[data-detail="false"] > .ips-theses-empty-detail { display: block; }
@@ -1584,11 +1666,16 @@ function IpsPage({ t, useModel, model, openSession }) {
   const [customDays, setCustomDaysState] = useState({})
   const [flashRow, setFlashRow] = useState(null)
   const [activeSection, setActiveSection] = useState(null)
+  const [thesisSearch, setThesisSearch] = useState('')
+  const [thesisFilter, setThesisFilter] = useState('all')
   const autoFocusRef = useRef(null)
   const focusKeyRef = useRef(null)
   const returnFocusRef = useRef(null)
   const tabRefs = useRef({})
   const pageRef = useRef(null)
+  const tabsbarRef = useRef(null)
+  const pendingCursorRef = useRef(0)
+  const pendingFocusRef = useRef(null)
 
   const now = typeof state.as_of_date === 'string' ? Date.parse(`${state.as_of_date}T12:00:00`) : Date.now()
   const policy = state.policy
@@ -1604,7 +1691,7 @@ function IpsPage({ t, useModel, model, openSession }) {
     catch (error) { model.report(scope, error) }
   }
   const saveFocus = () => { returnFocusRef.current?.focus?.() }
-  const markFlash = (key) => { setFlashRow(key); saveFocus() }
+  const markFlash = (key) => { setFlashRow(key); focusElement(key) }
   const resetScroll = () => { const node = pageRef.current; if (node && typeof node === 'object') node.scrollTop = 0 }
   const jumpToSection = (id) => {
     setActiveSection(id)
@@ -1613,6 +1700,24 @@ function IpsPage({ t, useModel, model, openSession }) {
     if (!node) return
     node.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
     node.focus?.({ preventScroll: true })
+  }
+  const jumpToClause = (clause) => {
+    if (!clause) return
+    setTab('policy')
+    const doc = globalThis.document
+    const node = typeof doc?.getElementById === 'function' ? doc.getElementById(`ips-clause-${clause}`) : null
+    node?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    node?.focus?.({ preventScroll: true })
+    setFlashRow(`ips-clause-${clause}`)
+  }
+  const jumpToNextPending = () => {
+    const pending = (state.policyProposals ?? []).filter((proposal) => proposal.conflict !== true)
+    const source = pending.length > 0 ? pending : (state.policyProposals ?? [])
+    if (source.length === 0) return
+    const index = pendingCursorRef.current % source.length
+    pendingCursorRef.current = index + 1
+    const proposal = source[index]
+    jumpToClause(proposal.target?.clause ?? proposal.payload?.clause ?? proposal.target_clause)
   }
 
   useEffect(() => {
@@ -1631,6 +1736,21 @@ function IpsPage({ t, useModel, model, openSession }) {
     const timer = setTimeout(() => setFlashRow(null), 1200)
     return () => clearTimeout(timer)
   }, [flashRow])
+  useEffect(() => {
+    const node = tabsbarRef.current
+    if (!node || typeof ResizeObserver !== 'function') return undefined
+    const apply = () => {
+      const height = Math.round(node.getBoundingClientRect?.().height ?? 56)
+      const value = `${height}px`
+      const doc = globalThis.document
+      if (doc?.documentElement?.style?.setProperty) doc.documentElement.style.setProperty('--ips-tabsbar-h', value)
+      if (pageRef.current?.style?.setProperty) pageRef.current.style.setProperty('--ips-tabsbar-h', value)
+    }
+    const observer = new ResizeObserver(apply)
+    observer.observe(node)
+    apply()
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => {
     const doc = globalThis.document
     if (!doc || typeof setInterval !== 'function') return undefined
@@ -1714,6 +1834,40 @@ function IpsPage({ t, useModel, model, openSession }) {
     if (isNarrowViewport()) resetScroll()
     if (!state.thesesLoaded) attempt('load:theses', () => model.loadTheses())
   }
+
+  const applyPendingFocus = () => {
+    const code = pendingFocusRef.current
+    if (!code) return
+    const match = (state.theses ?? []).find((item) => item.subject?.thscode === code)
+    pendingFocusRef.current = null
+    if (match) openDetail(match.id)
+  }
+  const consumeFocusIntent = () => {
+    const store = globalThis.sessionStorage
+    if (!store || typeof store.getItem !== 'function') return
+    let raw = null
+    try { raw = store.getItem('capital-ips:pending-focus') } catch { return }
+    if (!raw) return
+    try { store.removeItem('capital-ips:pending-focus') } catch { /* best effort */ }
+    let intent = null
+    try { intent = JSON.parse(raw) } catch { return }
+    if (!intent || typeof intent.thscode !== 'string' || !Number.isFinite(intent.at) || Date.now() - intent.at > 10000) return
+    pendingFocusRef.current = intent.thscode
+    setTab('theses')
+    if (state.thesesLoaded) applyPendingFocus()
+    else attempt('load:theses', () => model.loadTheses())
+  }
+  useEffect(() => { consumeFocusIntent() }, [])
+  useEffect(() => {
+    if (pendingFocusRef.current && state.thesesLoaded) applyPendingFocus()
+  }, [state.theses, state.thesesLoaded])
+  useEffect(() => {
+    const doc = globalThis.document
+    if (!doc || typeof doc.addEventListener !== 'function') return undefined
+    const onVisible = () => { if (doc.visibilityState === 'visible') consumeFocusIntent() }
+    doc.addEventListener('visibilitychange', onVisible)
+    return () => doc.removeEventListener?.('visibilitychange', onVisible)
+  }, [])
 
   const saveEditing = async (overrideValue) => {
     if (!editing) return
@@ -1838,8 +1992,21 @@ function IpsPage({ t, useModel, model, openSession }) {
     const isRejecting = rejecting?.id === proposal.id
     const showEvidence = evidenceOpen === proposal.id
     const evidence = Array.isArray(proposal.evidence) ? proposal.evidence : []
-    return h('div', { key: proposal.id, className: conflictP ? 'ips-suggest ips-suggest-conflict' : 'ips-suggest' },
+    const diffRows = proposalDiffRows(t, proposal, clause ?? proposal.target?.clause)
+    return h('div', {
+      key: proposal.id, 'data-proposal-pending': proposal.id,
+      className: conflictP ? 'ips-suggest ips-suggest-conflict' : 'ips-suggest',
+    },
       h('div', { className: 'ips-suggest-head' }, conflictP ? t('aiConflict') : t('aiSuggestion').replace('{title}', proposalTitle(t, proposal))),
+      diffRows.length > 0 ? h('div', { className: 'ips-diff-box', 'aria-label': t('diffChange') },
+        ...diffRows.map((row, index) => h('div', { key: index, className: 'ips-diff-row' },
+          h('div', { className: 'ips-diff-col' },
+            h('span', { className: 'ips-diff-label' }, row.label && row.label !== t('diffChange') ? `${row.label} · ${t('diffCurrent')}` : t('diffCurrent')),
+            h('span', { className: 'ips-diff-old' }, row.before)),
+          h('span', { className: 'ips-diff-arrow', 'aria-hidden': 'true' }, '→'),
+          h('div', { className: 'ips-diff-col' },
+            h('span', { className: 'ips-diff-label' }, t('diffProposed')),
+            h('span', { className: 'ips-diff-new' }, row.after))))) : null,
       h('div', null, t('aiReason').replace('{text}', proposal.rationale ?? '')),
       errorFor(`proposal:${proposal.id}`) ? h(ErrorLine, { error: errorFor(`proposal:${proposal.id}`), t, onDismiss: () => model.clear(`proposal:${proposal.id}`) }) : null,
       h('div', { className: 'ips-suggest-actions' },
@@ -1866,7 +2033,7 @@ function IpsPage({ t, useModel, model, openSession }) {
         ...(conflictP ? [
           h('button', {
             key: 'copy', type: 'button', className: 'ips-btn',
-            onClick: () => { void copyText(`请重新起草这条建议：${proposal.target_title ?? ''}\n当前值：${JSON.stringify(proposal.current_value ?? '')}\n旧建议：${proposal.rationale ?? ''}`).then((ok) => model.showToast(ok ? 'copied' : 'copyFailed')) },
+            onClick: () => { void copyText(`请重新起草这条建议：${proposal.target_title ?? ''}\n当前值：${valueTextOf(t, proposal.current_value, clause ?? proposal.target?.clause)}\n旧建议：${proposal.rationale ?? ''}`).then((ok) => model.showToast(ok ? 'copied' : 'copyFailed')) },
           }, t('copyRerunGuide')),
         ] : []),
       ),
@@ -2054,9 +2221,10 @@ function IpsPage({ t, useModel, model, openSession }) {
   const renderListValues = (clause) => {
     const items = Array.isArray(policy?.[clause]) ? policy[clause] : []
     if (items.length === 0) return null
-    return h('div', { key: `${clause}-values`, className: 'ips-list-values' },
+    const itemTextOf = (item) => clause === 'exclusions' ? `${t(`opt.exclusion.${item.kind}`)} · ${item.value}` : item.text
+    return h('div', { key: `${clause}-values`, className: 'ips-list-values', title: items.map(itemTextOf).join('；') },
       ...items.map((item) => {
-        const itemText = clause === 'exclusions' ? `${t(`opt.exclusion.${item.kind}`)} · ${item.value}` : item.text
+        const itemText = itemTextOf(item)
         const isDup = duplicate?.clause === clause && duplicate?.item_id === item.id
         return h('span', {
           key: item.id,
@@ -2249,11 +2417,22 @@ function IpsPage({ t, useModel, model, openSession }) {
        ...proposals.map((proposal) => renderProposalBar(proposal, { clause })))
   }
 
-  const allPolicyEmpty = CLAUSE_IDS.every((clause) => clauseEmpty(clause, policy?.[clause]))
-
   const renderOverview = () => {
+    const filled = Number(state.filled_count ?? 0)
     const missingCount = state.missing_clauses.length
-    const completion = Math.round((Number(state.filled_count ?? 0) / 11) * 100)
+    const completion = Math.round((filled / 11) * 100)
+    const pendingCount = Number(state.pending_policy_count ?? 0)
+    if (filled === 11 && missingCount === 0 && pendingCount === 0) {
+      return h('div', { className: 'ips-overview ips-overview-compact', role: 'status' },
+        h('div', { className: 'ips-compact-row' },
+          h('span', { className: 'ips-compact-check', 'aria-hidden': 'true' }, '✓'),
+          h('span', null, formatText(t, 'profileComplete', { n: filled, total: 11 }))),
+        h('button', {
+          type: 'button', className: 'ips-linkbtn ips-linkbtn-accent',
+          onClick: () => jumpToSection('ips-section-5'),
+        }, t('viewExecution')))
+    }
+    const isAllEmpty = filled === 0
     return h('div', { className: 'ips-overview', role: 'status' },
       h('div', { className: 'ips-overview-main' },
         h('div', { className: 'ips-overview-kicker' }, t('completion')),
@@ -2262,12 +2441,18 @@ function IpsPage({ t, useModel, model, openSession }) {
           className: 'ips-progress', role: 'progressbar', 'aria-label': t('completion'),
           'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': completion,
         }, h('span', { style: { width: `${completion}%` } })),
-        h('div', { className: 'ips-overview-note' }, formatText(t, 'clausesDone', { n: state.filled_count ?? 0 }))),
+        h('div', { className: 'ips-overview-note' }, formatText(t, 'clausesDone', { n: filled }))),
       missingCount > 0 ? h('div', { className: 'ips-overview-action' },
         h('button', {
           type: 'button', className: 'ips-missing-cta',
           onClick: () => { const first = state.missing_clauses[0]?.clause; if (first) openClauseEdit(first) },
-        }, formatText(t, 'missingHint', { n: missingCount }))) : null)
+        }, isAllEmpty ? t('startFirst') : formatText(t, 'missingHint', { n: missingCount }))) : null,
+      isAllEmpty ? h('div', { className: 'ips-overview-guide-row' },
+        h('span', null, t('emptyGuide')),
+        h('button', {
+          type: 'button', className: 'ips-btn',
+          onClick: () => { void copyText(t('fillGuideText')).then((ok) => model.showToast(ok ? 'copied' : 'copyFailed')) },
+        }, t('copyFillGuide'))) : null)
   }
 
   const renderSectionRail = () => {
@@ -2287,29 +2472,19 @@ function IpsPage({ t, useModel, model, openSession }) {
         entry.total !== null ? h('span', { className: 'ips-rail-count' }, `${entry.done}/${entry.total}`) : null,
         entry.pending > 0
           ? h('span', { className: 'ips-rail-dot', 'aria-label': formatText(t, 'tabPendingAria', { n: entry.pending }) }, '●')
-          : null)))
+          : null)),
+      state.pending_policy_count > 0 ? h('div', { className: 'ips-rail-pending-box' },
+        h('span', { className: 'ips-rail-pending-text' }, formatText(t, 'railPending', { n: state.pending_policy_count })),
+        h('button', {
+          type: 'button', className: 'ips-btn ips-btn-primary ips-rail-next', onClick: jumpToNextPending,
+        }, t('locateNext'))) : null)
   }
 
-  const renderPolicyTab = () => {
-    const showGuide = allPolicyEmpty &&
-      (state.filled_count === 0 || state.missing_clauses.length === 0 || state.missing_clauses.length === 11)
-    return h('div', null,
-      renderOverview(),
-      showGuide ? h('div', { className: 'ips-banner' },
-        h('span', null, t('emptyGuide')),
-        h('span', { className: 'ips-inline' },
-          h('button', {
-            type: 'button', className: 'ips-btn',
-            onClick: () => { void copyText(t('fillGuideText')).then((ok) => model.showToast(ok ? 'copied' : 'copyFailed')) },
-          }, t('copyFillGuide')),
-          h('button', {
-            type: 'button', className: 'ips-btn ips-btn-primary',
-            onClick: () => openClauseEdit('objective'),
-          }, t('fillMyself')))) : null,
-      h('div', { className: 'ips-policy-layout' },
-        renderSectionRail(),
-        h('div', { className: 'ips-policy-body' }, ...renderPolicySections())))
-  }
+  const renderPolicyTab = () => h('div', null,
+    renderOverview(),
+    h('div', { className: 'ips-policy-layout' },
+      renderSectionRail(),
+      h('div', { className: 'ips-policy-body' }, ...renderPolicySections())))
 
   const renderPolicySections = () => {
     const out = []
@@ -2386,28 +2561,28 @@ function IpsPage({ t, useModel, model, openSession }) {
     else if (item.draft === true) badge = t('draftBadge')
     else if (pending) badge = proposalBadgeLabel(t, pending)
     return h('div', {
-      key: item.id, className: 'ips-card', role: 'button', tabIndex: 0,
+      key: item.id, className: 'ips-card',
       'data-thesis-id': item.id,
       'data-active': active ? 'true' : undefined,
-      onClick: () => openDetail(item.id),
-      onKeyDown: (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault?.()
-        openDetail(item.id)
-      },
     },
-      h('div', { className: 'ips-card-top' },
-        h('span', { className: 'ips-card-name' }, item.subject?.name ?? ''),
-        item.subject?.thscode ? h('span', { className: 'ips-card-code' }, item.subject.thscode) : null,
-        h('span', { className: 'ips-status', 'data-tone': statusTone(item.status?.value) },
-          item.status?.label ?? t(`opt.status.${item.status?.value ?? 'INSUFFICIENT_EVIDENCE'}`)),
-        badge ? h('span', { className: 'ips-tag' }, badge) : null,
-        item.session_id ? h('button', {
-          type: 'button', className: 'ips-linkbtn', disabled: typeof openSession !== 'function',
-          onClick: (event) => { event.stopPropagation?.(); if (typeof openSession === 'function') openSession(item.session_id) },
-        }, t('researchSession')) : null,
-        h('span', { className: 'ips-card-chevron', 'aria-hidden': 'true' }, h(IconChevronRightOutlineRegular, { size: 14 }))),
-      h('div', { className: 'ips-card-oneline' }, item.one_liner ?? ''),
+      h('button', {
+        type: 'button', className: 'ips-card-open', 'aria-label': item.subject?.name ?? t('tabTheses'),
+        onClick: () => openDetail(item.id),
+        onKeyDown: (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault?.()
+          openDetail(item.id)
+        },
+      },
+        h('div', { className: 'ips-card-top' },
+          h('span', { className: 'ips-card-name' }, item.subject?.name ?? ''),
+          item.subject?.thscode ? h('span', { className: 'ips-card-code' }, item.subject.thscode) : null,
+          h('span', { className: 'ips-status', 'data-tone': statusTone(item.status?.value) },
+            item.status?.label ?? t(`opt.status.${item.status?.value ?? 'INSUFFICIENT_EVIDENCE'}`)),
+          item.status_drift === true ? h('span', { className: 'ips-tag ips-tag-warn' }, t('driftBadge')) : null,
+          badge ? h('span', { className: 'ips-tag' }, badge) : null,
+          h('span', { className: 'ips-card-chevron', 'aria-hidden': 'true' }, h(IconChevronRightOutlineRegular, { size: 14 }))),
+        h('div', { className: 'ips-card-oneline' }, item.one_liner ?? '')),
       h('div', { className: 'ips-card-meta' },
         group === 'tracking' && item.next_review_date
           ? h('span', { className: item.review_overdue ? 'ips-warn' : '' }, `${t('nextReviewLabel')} ${item.next_review_date}${item.review_overdue ? ` · ${t('reviewOverdue')}` : ''}`)
@@ -2416,7 +2591,11 @@ function IpsPage({ t, useModel, model, openSession }) {
           ? h('span', null, formatText(t, 'checksProgress', {
             fresh: item.checks_summary.fresh ?? 0, active: item.checks_summary.active ?? 0,
           }))
-          : null))
+          : null,
+        item.session_id ? h('button', {
+          type: 'button', className: 'ips-linkbtn', disabled: typeof openSession !== 'function',
+          onClick: () => { if (typeof openSession === 'function') openSession(item.session_id) },
+        }, t('researchSession')) : null))
   }
 
   const renderThesesList = () => {
@@ -2426,12 +2605,35 @@ function IpsPage({ t, useModel, model, openSession }) {
     if (state.thesesLoading && !state.thesesLoaded) {
       return h('div', null, h('div', { className: 'ips-skeleton' }), h('div', { className: 'ips-skeleton' }))
     }
-    const items = state.theses ?? []
+    const all = state.theses ?? []
+    const query = thesisSearch.trim().toLowerCase()
+    const matches = (item) => {
+      if (query && ![item.subject?.name, item.subject?.thscode, item.one_liner]
+        .some((value) => String(value ?? '').toLowerCase().includes(query))) return false
+      if (thesisFilter === 'pending') return thesisGroup(item) === 'pending'
+      if (thesisFilter === 'drift') return item.status_drift === true || item.review_overdue === true
+      return true
+    }
+    const items = all.filter(matches)
     const pending = items.filter((item) => thesisGroup(item) === 'pending')
     const tracking = items.filter((item) => thesisGroup(item) === 'tracking')
-    const archived = state.archivedTheses ?? []
-    const empty = items.length === 0 && archived.length === 0
+    const archived = (state.archivedTheses ?? []).filter(matches)
+    const empty = all.length === 0 && (state.archivedTheses ?? []).length === 0
+    const toolbar = h('div', { className: 'ips-theses-toolbar' },
+      h('input', {
+        type: 'text', className: 'ips-input ips-theses-search', value: thesisSearch,
+        placeholder: t('thesesSearchPlaceholder'), 'aria-label': t('thesesSearchPlaceholder'),
+        onChange: (event) => setThesisSearch(event.target.value),
+      }),
+      h('div', { className: 'ips-theses-filters', role: 'group', 'aria-label': t('filterAll') },
+        ...[['all', 'filterAll'], ['pending', 'filterPending'], ['drift', 'filterDrift']].map(([id, key]) => h('button', {
+          key: id, type: 'button',
+          className: thesisFilter === id ? 'ips-chip ips-filter-active' : 'ips-chip',
+          'aria-pressed': thesisFilter === id,
+          onClick: () => setThesisFilter(id),
+        }, t(key)))))
     return h('div', null,
+      toolbar,
       empty ? h('div', { className: 'ips-empty' },
         h('div', null, t('thesesEmpty')),
         h('div', { className: 'ips-inline' },
@@ -2439,6 +2641,8 @@ function IpsPage({ t, useModel, model, openSession }) {
             type: 'button', className: 'ips-btn',
             onClick: () => { void copyText(t('firstThesisGuideText')).then((ok) => model.showToast(ok ? 'emptyThesisGuideCopied' : 'copyFailed')) },
           }, t('firstThesisGuide')))) : null,
+      !empty && items.length === 0 && archived.length === 0
+        ? h('div', { className: 'ips-field-hint' }, t('list.empty')) : null,
       pending.length > 0 ? h('section', { className: 'ips-group' },
         h('h3', { className: 'ips-group-title' }, formatText(t, 'pendingGroup', { n: pending.length })),
         h('div', { className: 'ips-cards' }, ...pending.map(renderCard))) : null,
@@ -2583,7 +2787,10 @@ function IpsPage({ t, useModel, model, openSession }) {
           h('button', { type: 'button', className: 'ips-btn', disabled: disabled || state.busy, onClick: () => setThesisEdit({ patch: corePatchFields(thesis) }) }, h(IconEditOutlineRegular, { size: 14 }), t('editConfirm')),
           h('button', { type: 'button', className: 'ips-btn', disabled: disabled || state.busy, onClick: () => setModal({ type: 'rejectDraft', thesisId: thesis.id }) }, t('discard')))) : null,
       ...pendingProposals.map((proposal) => renderProposalBar(proposal, { thesisId: thesis.id })),
-      h('section', { className: 'ips-detail-section' },
+      h('section', {
+        id: 'ips-detail-core', tabIndex: -1,
+        className: flashRow === 'ips-detail-core' ? 'ips-detail-section ips-row-flash' : 'ips-detail-section',
+      },
         h('div', { className: 'ips-detail-section-head' },
           h('div', { className: 'ips-detail-section-title' }, h('span', null, t('coreLogic')), renderHelp('core_logic', t('coreLogic'))),
           h('button', { type: 'button', className: 'ips-btn', disabled: disabled || isArchived || state.busy, onClick: () => setThesisEdit({ patch: corePatchFields(thesis) }) }, h(IconEditOutlineRegular, { size: 14 }), t('edit'))),
@@ -2595,49 +2802,16 @@ function IpsPage({ t, useModel, model, openSession }) {
         h('div', { className: 'ips-field-row' }, h('span', { className: 'ips-field-label' }, t('invalidationTriggers')),
           h('ul', { className: 'ips-bullet-list' }, ...(thesis.core?.invalidation_triggers ?? []).map((entry) => h('li', { key: entry.id }, entry.text)))),
         h('div', { className: 'ips-field-row' }, h('span', { className: 'ips-field-label' }, t('nextReview')), h('span', null, thesis.core?.next_review_date ?? t('notFilled')))),
-      thesisEdit !== null ? h('div', { className: 'ips-edit' },
-        h('div', { className: 'ips-detail-section-title' }, t('editThesisTitle')),
-        h('label', { className: 'ips-field' }, t('oneLiner'),
-          h('textarea', { ref: autoFocusRef, className: 'ips-textarea', value: thesisEdit.patch.one_liner, onChange: (event) => setThesisEdit({ patch: { ...thesisEdit.patch, one_liner: event.target.value } }) })),
-        h('label', { className: 'ips-field' }, t('assumptions'),
-          h('textarea', { className: 'ips-textarea', value: thesisEdit.patch.assumptionsText, placeholder: t('assumptionsHint'), onChange: (event) => setThesisEdit({ patch: { ...thesisEdit.patch, assumptionsText: event.target.value } }) })),
-        h('label', { className: 'ips-field' }, t('catalysts'),
-          h('textarea', { className: 'ips-textarea', value: thesisEdit.patch.catalystsText, placeholder: t('catalystsHint'), onChange: (event) => setThesisEdit({ patch: { ...thesisEdit.patch, catalystsText: event.target.value } }) })),
-        h('label', { className: 'ips-field' }, t('invalidationTriggers'),
-          h('textarea', { className: 'ips-textarea', value: thesisEdit.patch.triggersText, placeholder: t('triggersHint'), onChange: (event) => setThesisEdit({ patch: { ...thesisEdit.patch, triggersText: event.target.value } }) })),
-        h('label', { className: 'ips-field' }, t('nextReview'),
-          h(NextReviewPicker, {
-            t, label: t('nextReview'), value: thesisEdit.patch.next_review_date, menuKey: 'thesis-next',
-            open: menuOpen, setOpen: setMenuOpen, disabled: disabled || state.busy,
-            cadence: policy?.review_cadence,
-            customDays: customDays['thesis-next'] ?? null,
-            setCustomDays: (value) => setCustomDays('thesis-next', value),
-            onChange: (value) => setThesisEdit({ patch: { ...thesisEdit.patch, next_review_date: value } }),
-          })),
-        h('div', { className: 'ips-inline' },
-          h('button', {
-            type: 'button', className: 'ips-btn ips-btn-primary', disabled: disabled || state.busy,
-            onClick: () => {
-              const patch = patchFromCoreFields(thesisEdit.patch)
-              void (async () => {
-                try {
-                  await model.updateThesis(thesis.id, patch, thesis.version)
-                  setThesisEdit(null)
-                  markFlash('ips-detail-core')
-                  if (isDraft) setModal({ type: 'confirmDraft', thesisId: thesis.id })
-                } catch (error) { setThesisEdit({ ...thesisEdit, error }) }
-              })()
-            },
-          }, t('save')),
-          thesisEdit.error ? h(ErrorLine, { error: thesisEdit.error, t }) : null,
-          h('button', { type: 'button', className: 'ips-btn', onClick: () => { setThesisEdit(null); saveFocus() } }, t('cancel')))) : null,
-      h('section', { className: 'ips-detail-section' },
+      h('section', {
+        id: 'ips-detail-checks', tabIndex: -1,
+        className: flashRow === 'ips-detail-checks' ? 'ips-detail-section ips-row-flash' : 'ips-detail-section',
+      },
         h('div', { className: 'ips-detail-section-head' },
           h('div', { className: 'ips-detail-section-title' }, h('span', null, t('checksTitle')), renderHelp('checks', t('checksTitle'))),
           h('button', {
             type: 'button', className: 'ips-btn', disabled: disabled || isArchived || activeChecks.length >= 5 || state.busy,
             onClick: () => setCheckEdit({ mode: 'add', thesisId: thesis.id, statement: '', kpiName: '', unit: '', op: '>=', value: '', value2: '', cadence_days: 30, check_mode: 'ai_assisted' }),
-          }, h(IconEditOutlineRegular, { size: 13 }), t('edit'))),
+          }, h(IconPlusOutlineRegular, { size: 13 }), t('addCheck'))),
         activeChecks.length >= 5 ? h('div', { className: 'ips-field-hint' }, t('checkMaxHint')) : null,
         checks.length === 0 ? h('div', { className: 'ips-field-hint' }, t('checksEmpty')) : null,
         checks.length > 0 ? h('div', { className: 'ips-check-row ips-check-head', 'aria-hidden': 'true' },
@@ -2650,12 +2824,13 @@ function IpsPage({ t, useModel, model, openSession }) {
           h('div', null, check.threshold_text),
           h('div', { className: 'ips-check-last' },
             check.last_observation
-              ? (check.freshness === 'stale'
-                ? formatText(t, 'dataStale', { date: formatDate(check.last_observation.as_of, now) })
-                : h('span', null,
-                  formatText(t, 'lastObserved', { value: numberText(check.last_observation.value), unit: check.kpi?.unit ?? '', date: formatDate(check.last_observation.as_of, now) }),
-                  ' ',
-                  h('span', { className: 'ips-fresh', 'data-tone': check.freshness }, t(`opt.freshness.${check.freshness}`))))
+              ? h('span', null,
+                formatText(t, 'lastObserved', { value: numberText(check.last_observation.value), unit: check.kpi?.unit ?? '', date: formatDate(check.last_observation.as_of, now) }),
+                ' ',
+                h('span', {
+                  className: 'ips-fresh', 'data-tone': check.freshness,
+                  title: check.freshness === 'stale' ? formatText(t, 'dataStale', { date: formatDate(check.last_observation.as_of, now) }) : undefined,
+                }, t(`opt.freshness.${check.freshness}`)))
               : t('checkNever')),
           check.active === false || isArchived ? null : h('div', { className: 'ips-check-actions' },
             h('button', {
@@ -2670,69 +2845,7 @@ function IpsPage({ t, useModel, model, openSession }) {
             h('button', {
               type: 'button', className: 'ips-linkbtn', disabled: disabled || state.busy,
               onClick: () => attempt('check:' + check.id, () => model.retireCheck(check.id, thesis.id)),
-            }, t('retireCheck'))))),
-        checkEdit !== null ? h('div', { className: 'ips-edit' },
-          h('div', { className: 'ips-detail-section-title' }, t(checkEdit.mode === 'add' ? 'checkAddTitle' : 'checkEditTitle')),
-          h('label', { className: 'ips-field' }, t('checkStatement'),
-            h('input', { ref: autoFocusRef, type: 'text', className: 'ips-input', value: checkEdit.statement, onChange: (event) => setCheckEdit({ ...checkEdit, statement: event.target.value }) })),
-          h('label', { className: 'ips-field' }, t('kpiName'),
-            h('input', { type: 'text', className: 'ips-input', value: checkEdit.kpiName, onChange: (event) => setCheckEdit({ ...checkEdit, kpiName: event.target.value }) })),
-          h('label', { className: 'ips-field' }, t('unitLabel'),
-            h('input', { type: 'text', className: 'ips-input', value: checkEdit.unit, onChange: (event) => setCheckEdit({ ...checkEdit, unit: event.target.value }) })),
-          h('div', { className: 'ips-inline' },
-            h(Menu, {
-              open: menuOpen === 'check-op',
-              anchor: h('button', {
-                type: 'button', className: 'ips-chip', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen === 'check-op',
-                onClick: () => setMenuOpen(menuOpen === 'check-op' ? null : 'check-op'),
-              }, t(`opt.thresholdOp.${checkEdit.op}`)),
-              items: THRESHOLD_OPS.map((op) => ({ id: op, label: t(`opt.thresholdOp.${op}`) })),
-              selectedId: checkEdit.op,
-              selection: 'check',
-              onSelect: (op) => { setCheckEdit({ ...checkEdit, op }); setMenuOpen(null) },
-              onClose: () => setMenuOpen(null),
-              portal: true,
-            }),
-            h('input', { type: 'number', className: 'ips-input', value: checkEdit.value, 'aria-label': t('thresholdValue'), onChange: (event) => setCheckEdit({ ...checkEdit, value: event.target.value }) }),
-            checkEdit.op === 'between' ? h('input', { type: 'number', className: 'ips-input', value: checkEdit.value2, 'aria-label': t('thresholdValue2'), onChange: (event) => setCheckEdit({ ...checkEdit, value2: event.target.value }) }) : null),
-          h('div', { className: 'ips-inline' },
-            h('label', { className: 'ips-field' }, t('cadenceLabel'),
-              h('input', { type: 'number', className: 'ips-input', value: checkEdit.cadence_days, onChange: (event) => setCheckEdit({ ...checkEdit, cadence_days: Number(event.target.value) }) })),
-            h(Menu, {
-              open: menuOpen === 'check-mode',
-              anchor: h('button', {
-                type: 'button', className: 'ips-chip', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen === 'check-mode',
-                onClick: () => setMenuOpen(menuOpen === 'check-mode' ? null : 'check-mode'),
-              }, t(`opt.checkMode.${checkEdit.check_mode}`)),
-              items: CHECK_MODES.map((mode) => ({ id: mode, label: t(`opt.checkMode.${mode}`) })),
-              selectedId: checkEdit.check_mode,
-              selection: 'check',
-              onSelect: (mode) => { setCheckEdit({ ...checkEdit, check_mode: mode }); setMenuOpen(null) },
-              onClose: () => setMenuOpen(null),
-              portal: true,
-            })),
-          h('div', { className: 'ips-inline' },
-            h('button', {
-              type: 'button', className: 'ips-btn ips-btn-primary', disabled: disabled || state.busy,
-              onClick: () => {
-                const value = Number(checkEdit.value)
-                const spec = {
-                  statement: checkEdit.statement, kpi: { name: checkEdit.kpiName || checkEdit.statement, ...(checkEdit.unit ? { unit: checkEdit.unit } : {}) },
-                  threshold: { op: checkEdit.op, value, ...(checkEdit.op === 'between' ? { value2: Number(checkEdit.value2) } : {}) },
-                  check_mode: checkEdit.check_mode, cadence_days: Number(checkEdit.cadence_days),
-                }
-                void (async () => {
-                  try {
-                    if (checkEdit.mode === 'add') await model.addCheck(checkEdit.thesisId, spec)
-                    else await model.updateCheck(checkEdit.checkId, spec, checkEdit.baseVersion, checkEdit.thesisId)
-                    setCheckEdit(null)
-                    markFlash('ips-detail-checks')
-                  } catch (error) { setCheckEdit({ ...checkEdit, error }) }
-                })()
-              },
-            }, t('save')),
-            checkEdit.error ? h(ErrorLine, { error: checkEdit.error, t }) : null,
-            h('button', { type: 'button', className: 'ips-btn', onClick: () => { setCheckEdit(null); saveFocus() } }, t('cancel')))) : null),
+            }, t('retireCheck')))))),
       h('section', { className: 'ips-detail-section' },
         h('div', { className: 'ips-detail-section-head' },
           h('div', { className: 'ips-detail-section-title' }, h('span', null, t('timelineTitle')), renderHelp('timeline', t('timelineTitle'))),
@@ -2755,6 +2868,164 @@ function IpsPage({ t, useModel, model, openSession }) {
       proposalEdit !== null ? renderProposalEditControls() : null,
       thesisEdit !== null && isDraft ? h('div', { className: 'ips-inline', style: { marginTop: 8 } },
         h('button', { type: 'button', className: 'ips-btn ips-btn-primary', disabled: disabled || state.busy, onClick: () => setModal({ type: 'confirmDraft', thesisId: thesis.id }) }, t('confirmStill'))) : null)
+  }
+
+  const renderThesisEditModal = () => {
+    if (thesisEdit === null || !currentDetail) return null
+    const thesis = currentDetail.thesis
+    const isDraft = thesis.confirmed === null
+    const update = (patch) => setThesisEdit({ ...thesisEdit, ...patch, error: null })
+    return h(Modal, {
+      open: true, onClose: () => { setThesisEdit(null); saveFocus() },
+      title: t('editThesisTitle'), closeLabel: t('close'),
+      className: 'ips-thesis-dialog',
+      footer: h('div', { className: 'ips-modal-actions' },
+        h('button', {
+          type: 'button', className: 'ips-btn', disabled: thesisEdit.saving,
+          onClick: () => { setThesisEdit(null); saveFocus() },
+        }, t('cancel')),
+        h('button', {
+          type: 'button', className: 'ips-btn ips-btn-primary', disabled: disabled || state.busy || thesisEdit.saving,
+          onClick: () => {
+            const patch = patchFromCoreFields(thesisEdit.patch)
+            setThesisEdit({ ...thesisEdit, saving: true, error: null })
+            void (async () => {
+              try {
+                await model.updateThesis(thesis.id, patch, thesis.version)
+                setThesisEdit(null)
+                markFlash('ips-detail-core')
+                if (isDraft) setModal({ type: 'confirmDraft', thesisId: thesis.id })
+              } catch (error) { setThesisEdit({ ...thesisEdit, saving: false, error }) }
+            })()
+          },
+        }, thesisEdit.saving ? t('saving') : t('save'))),
+    },
+      h('div', { className: 'ips-modal-body' },
+        h('div', { className: 'ips-edit' },
+          h('label', { className: 'ips-field' }, t('oneLiner'),
+            h('textarea', {
+              ref: autoFocusRef, className: 'ips-textarea', value: thesisEdit.patch.one_liner,
+              onChange: (event) => update({ patch: { ...thesisEdit.patch, one_liner: event.target.value } }),
+            })),
+          h('label', { className: 'ips-field' }, t('assumptions'),
+            h('textarea', {
+              className: 'ips-textarea', value: thesisEdit.patch.assumptionsText, placeholder: t('assumptionsHint'),
+              onChange: (event) => update({ patch: { ...thesisEdit.patch, assumptionsText: event.target.value } }),
+            })),
+          h('label', { className: 'ips-field' }, t('catalysts'),
+            h('textarea', {
+              className: 'ips-textarea', value: thesisEdit.patch.catalystsText, placeholder: t('catalystsHint'),
+              onChange: (event) => update({ patch: { ...thesisEdit.patch, catalystsText: event.target.value } }),
+            })),
+          h('label', { className: 'ips-field' }, t('invalidationTriggers'),
+            h('textarea', {
+              className: 'ips-textarea', value: thesisEdit.patch.triggersText, placeholder: t('triggersHint'),
+              onChange: (event) => update({ patch: { ...thesisEdit.patch, triggersText: event.target.value } }),
+            })),
+          h('label', { className: 'ips-field' }, t('nextReview'),
+            h(NextReviewPicker, {
+              t, label: t('nextReview'), value: thesisEdit.patch.next_review_date, menuKey: 'thesis-next',
+              open: menuOpen, setOpen: setMenuOpen, disabled: disabled || state.busy,
+              cadence: policy?.review_cadence,
+              customDays: customDays['thesis-next'] ?? null,
+              setCustomDays: (value) => setCustomDays('thesis-next', value),
+              onChange: (value) => update({ patch: { ...thesisEdit.patch, next_review_date: value } }),
+            })),
+          thesisEdit.error ? h(ErrorLine, { error: thesisEdit.error, t }) : null)))
+  }
+
+  const renderCheckEditModal = () => {
+    if (checkEdit === null || !currentDetail) return null
+    const update = (patch) => setCheckEdit({ ...checkEdit, ...patch, error: null })
+    return h(Modal, {
+      open: true, onClose: () => { setCheckEdit(null); saveFocus() },
+      title: t(checkEdit.mode === 'add' ? 'checkAddTitle' : 'checkEditTitle'), closeLabel: t('close'),
+      className: 'ips-check-dialog',
+      footer: h('div', { className: 'ips-modal-actions' },
+        h('button', {
+          type: 'button', className: 'ips-btn', disabled: checkEdit.saving,
+          onClick: () => { setCheckEdit(null); saveFocus() },
+        }, t('cancel')),
+        h('button', {
+          type: 'button', className: 'ips-btn ips-btn-primary', disabled: disabled || state.busy || checkEdit.saving,
+          onClick: () => {
+            const spec = {
+              statement: checkEdit.statement,
+              kpi: { name: checkEdit.kpiName || checkEdit.statement, ...(checkEdit.unit ? { unit: checkEdit.unit } : {}) },
+              threshold: { op: checkEdit.op, value: Number(checkEdit.value), ...(checkEdit.op === 'between' ? { value2: Number(checkEdit.value2) } : {}) },
+              check_mode: checkEdit.check_mode, cadence_days: Number(checkEdit.cadence_days),
+            }
+            setCheckEdit({ ...checkEdit, saving: true, error: null })
+            void (async () => {
+              try {
+                if (checkEdit.mode === 'add') await model.addCheck(checkEdit.thesisId, spec)
+                else await model.updateCheck(checkEdit.checkId, spec, checkEdit.baseVersion, checkEdit.thesisId)
+                setCheckEdit(null)
+                markFlash('ips-detail-checks')
+              } catch (error) { setCheckEdit({ ...checkEdit, saving: false, error }) }
+            })()
+          },
+        }, checkEdit.saving ? t('saving') : t('save'))),
+    },
+      h('div', { className: 'ips-modal-body' },
+        h('div', { className: 'ips-edit' },
+          h('label', { className: 'ips-field' }, t('checkStatement'),
+            h('input', {
+              ref: autoFocusRef, type: 'text', className: 'ips-input', value: checkEdit.statement,
+              onChange: (event) => update({ statement: event.target.value }),
+            })),
+          h('label', { className: 'ips-field' }, t('kpiName'),
+            h('input', {
+              type: 'text', className: 'ips-input', value: checkEdit.kpiName,
+              onChange: (event) => update({ kpiName: event.target.value }),
+            })),
+          h('label', { className: 'ips-field' }, t('unitLabel'),
+            h('input', {
+              type: 'text', className: 'ips-input', value: checkEdit.unit,
+              onChange: (event) => update({ unit: event.target.value }),
+            })),
+          h('div', { className: 'ips-inline' },
+            h(Menu, {
+              open: menuOpen === 'check-op',
+              anchor: h('button', {
+                type: 'button', className: 'ips-chip', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen === 'check-op',
+                onClick: () => setMenuOpen(menuOpen === 'check-op' ? null : 'check-op'),
+              }, t(`opt.thresholdOp.${checkEdit.op}`)),
+              items: THRESHOLD_OPS.map((op) => ({ id: op, label: t(`opt.thresholdOp.${op}`) })),
+              selectedId: checkEdit.op,
+              selection: 'check',
+              onSelect: (op) => { update({ op }); setMenuOpen(null) },
+              onClose: () => setMenuOpen(null),
+              portal: true,
+            }),
+            h('input', {
+              type: 'number', className: 'ips-input', value: checkEdit.value, 'aria-label': t('thresholdValue'),
+              onChange: (event) => update({ value: event.target.value }),
+            }),
+            checkEdit.op === 'between' ? h('input', {
+              type: 'number', className: 'ips-input', value: checkEdit.value2, 'aria-label': t('thresholdValue2'),
+              onChange: (event) => update({ value2: event.target.value }),
+            }) : null),
+          h('div', { className: 'ips-inline' },
+            h('label', { className: 'ips-field' }, t('cadenceLabel'),
+              h('input', {
+                type: 'number', className: 'ips-input', value: checkEdit.cadence_days,
+                onChange: (event) => update({ cadence_days: Number(event.target.value) }),
+              })),
+            h(Menu, {
+              open: menuOpen === 'check-mode',
+              anchor: h('button', {
+                type: 'button', className: 'ips-chip', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen === 'check-mode',
+                onClick: () => setMenuOpen(menuOpen === 'check-mode' ? null : 'check-mode'),
+              }, t(`opt.checkMode.${checkEdit.check_mode}`)),
+              items: CHECK_MODES.map((mode) => ({ id: mode, label: t(`opt.checkMode.${mode}`) })),
+              selectedId: checkEdit.check_mode,
+              selection: 'check',
+              onSelect: (mode) => { update({ check_mode: mode }); setMenuOpen(null) },
+              onClose: () => setMenuOpen(null),
+              portal: true,
+            })),
+          checkEdit.error ? h(ErrorLine, { error: checkEdit.error, t }) : null)))
   }
 
   const renderThesesTab = () => {
@@ -3196,7 +3467,7 @@ function IpsPage({ t, useModel, model, openSession }) {
         h('h1', { className: 'ips-title' }, t('panel'))),
       h('div', { className: 'ips-headmeta' },
        h('button', { type: 'button', className: 'ips-btn', disabled: disabled, onClick: () => setExportOpen(true) }, t('exportIps')))),
-    h('div', { className: 'ips-tabsbar' },
+    h('div', { className: 'ips-tabsbar', ref: tabsbarRef },
       h('div', {
         className: 'ips-tabs', role: 'tablist', 'aria-label': t('panel'),
         onKeyDown: (event) => {
@@ -3223,6 +3494,10 @@ function IpsPage({ t, useModel, model, openSession }) {
           'aria-selected': tab === 'theses', 'aria-controls': 'ips-panel-theses', tabIndex: tab === 'theses' ? 0 : -1,
           onClick: () => setTabAndLoad('theses'),
         }, t('tabTheses'), thesesCount > 0 ? ` (${thesesCount})` : '')),
+      tab === 'policy' && state.pending_policy_count > 0
+        ? h('button', {
+          type: 'button', className: 'ips-tabs-pending-pill', onClick: jumpToNextPending,
+        }, formatText(t, 'pendingJump', { n: state.pending_policy_count })) : null,
       tab === 'theses' ? h('button', {
         type: 'button', className: 'ips-btn ips-btn-primary', disabled,
         onClick: () => setModal({ type: 'newThesis' }),
@@ -3263,6 +3538,8 @@ function IpsPage({ t, useModel, model, openSession }) {
       }, t('undo')) : null,
       h('button', { type: 'button', className: 'ips-linkbtn', onClick: () => model.dismissToast() }, '×')) : null,
     renderClauseModal(),
+    renderThesisEditModal(),
+    renderCheckEditModal(),
     renderModal(),
     renderRevisionsConfirmModal(),
     renderExportModal())
@@ -3308,7 +3585,12 @@ function proposalEditFields(proposal) {
 }
 
 function IpsIcon() {
-  return h('span', { 'aria-hidden': 'true' }, 'IPS')
+  return h('svg', {
+    width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+  },
+    h('path', { d: 'M12 3 5 6v6c0 4.5 3 8.2 7 9 4-.8 7-4.5 7-9V6l-7-3Z' }),
+    h('path', { d: 'm9 12 2 2 4-4' }))
 }
 
 function apply(ctx) {

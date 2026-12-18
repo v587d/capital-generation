@@ -387,6 +387,7 @@ function deskHarness(options = {}) {
   const rows = () => options.rows ?? [deskRow()]
   const { ctx, model } = mount({
     services: options.services,
+    sessionStorage: options.sessionStorage,
     fetch: async (url, init) => {
       const target = String(url)
       const path = target.replace('/capital-watchlist', '').split('?')[0]
@@ -1845,8 +1846,15 @@ test('持有逻辑：选中标的拉取 /capital-ips/symbol 展示摘要与动�
     },
     watchlist: { anchored: true, in_watchlist: true, held: true, weight_pct: 20 },
   }
+  const sessionValues = new Map()
+  const sessionStorage = {
+    getItem: (key) => sessionValues.get(key) ?? null,
+    setItem: (key, value) => sessionValues.set(key, value),
+    removeItem: (key) => sessionValues.delete(key),
+  }
   const harness = deskHarness({
     rows: [row],
+    sessionStorage,
     services: { uiWorkspace: { openPanel: (id) => opened.push(id), openSession: (id) => opened.push(`session:${id}`) } },
     respond: (path) => (path === '/capital-ips/symbol'
       ? symbolCard
@@ -1873,6 +1881,9 @@ test('持有逻辑：选中标的拉取 /capital-ips/symbol 展示摘要与动�
   assert.ok(harness.posts.some((entry) => entry.path === '/capital-ips/symbol' && String(entry.query).includes('thscode=300750.SZ')))
   classNodes(tree, 'cwd-logicview')[0].props.onClick()
   assert.deepEqual(opened, ['capital-ips:ips'])
+  const intent = JSON.parse(sessionValues.get('capital-ips:pending-focus'))
+  assert.equal(intent.thscode, '300750.SZ', 'the clicked symbol is passed to the IPS panel')
+  assert.ok(Number.isFinite(intent.at) && Date.now() - intent.at < 10000, 'intent carries a fresh timestamp')
   // Card null / 404 hides the whole block.
   const noCard = deskHarness({
     rows: [row],
