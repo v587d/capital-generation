@@ -111,7 +111,7 @@ test('新增模板的日程与职责固定：港美股、组合、监控、研�
     { id: 'hk-close', title: '港股收盘', category: 'market', cadence: 'daily', time: '16:30', tradingDaysOnly: true, matches: [/恒生/, /HSAHP/, /最近已披露交易日/, /休市/] },
     { id: 'us-premarket', title: '美股盘前', category: 'market', cadence: 'weekly', time: '20:30', weekdays: [1, 2, 3, 4, 5], tradingDaysOnly: false, matches: [/盘前/, /不扫非自选股的财报/, /未取到/, /休市/] },
     { id: 'portfolio-weekly', title: '组合周报', category: 'portfolio', cadence: 'weekly', time: '10:00', weekdays: [6], tradingDaysOnly: false, matches: [/标记的持仓/, /集中度相对上周的变化/, /不补满 100%/] },
-    { id: 'watchlist-weekly', title: '自选股周检', category: 'monitor', cadence: 'weekly', time: '14:00', weekdays: [6], tradingDaysOnly: false, matches: [/可以移出/, /催化剂/, /不做选题与核查计划/] },
+    { id: 'watchlist-weekly', title: '逻辑周检', category: 'monitor', cadence: 'weekly', time: '14:00', weekdays: [6], tradingDaysOnly: false, matches: [/可以移出/, /催化剂/, /不做选题与核查计划/, /投资政策书/] },
     { id: 'sector-weekly', title: '行业周报', category: 'market', cadence: 'weekly', time: '20:00', weekdays: [6], tradingDaysOnly: false, matches: [/所在行业/, /行业 β/, /不写市场级两融/] },
     { id: 'research-topics', title: '研究选题', category: 'research', cadence: 'weekly', time: '14:00', weekdays: [7], tradingDaysOnly: false, matches: [/3 个/, /核心问题/, /不复述分诊名单/] },
     { id: 'earnings-tracker', title: '财报跟踪', category: 'research', cadence: 'weekly', time: '16:00', weekdays: [7], tradingDaysOnly: false, matches: [/一致预期/, /下一场披露/, /不硬凑/] },
@@ -236,7 +236,7 @@ test('模板之间不共用交付词：每个任务有只属于自己的输出�
     'sector-weekly': '行业 β',
     'research-topics': '可证伪',
     'earnings-tracker': '一致预期',
-    'week-ahead-calendar': '待确认',
+    'week-ahead-calendar': '事件日历',
     'market-weekly': '市场状态',
     'portfolio-risk-monthly': '未评估',
   }

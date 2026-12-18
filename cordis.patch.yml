@@ -70,6 +70,13 @@
     - id: capital-automation
       name: './automation/index.js'
 
+# ── 投资政策书（host plane，独立于 capital-policy 的根收敛行） ─────────────────
+# `name` stays a literal path-like relative path (see chart-ui notes above); the row id
+# `capital-ips` is frozen and must never be confused with the existing `capital-policy` row.
+- insert:
+    - id: capital-ips
+      name: './ips/index.js'
+
 # ── Cross-preset runtime / policy (0.2.1) ─────────────────────────────────────
 # Root and role presets mount separately, so apply() runs several times per process. Shared state
 # (chart source tokens, chart artifacts) and the agent/created listeners (root convergence, shell

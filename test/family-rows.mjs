@@ -29,6 +29,10 @@ export const CAPITAL_ROW_TOOLS = {
   '@v587d/capital-generation/tools/present': ['present_charts'],
   '@v587d/capital-generation/tools/time': ['get_local_datetime', 'resolve_data_time_range'],
   '@v587d/capital-generation/tools/watchlist': ['get_watchlist'],
+  '@v587d/capital-generation/tools/ips': [
+    'get_investment_policy', 'draft_investment_thesis',
+    'record_investment_observation', 'propose_policy_change',
+  ],
   // Root presence settings only; this row registers no tools.
   '@v587d/capital-generation/tools/root-extras': [],
   // Role-scoped selected-skill catalog + prompt section; registers no model tools.

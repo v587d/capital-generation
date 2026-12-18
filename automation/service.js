@@ -108,7 +108,7 @@ export class AutomationError extends Error {
 }
 
 export function createAutomationService(options) {
-  const { store, scheduler, runner, calendar, profile, workspaces, version, settings, briefs, asks, boardService, storage, loadWatchlist, now = () => Date.now() } = options
+  const { store, scheduler, runner, calendar, profile, workspaces, version, settings, briefs, asks, boardService, storage, loadWatchlist, runRefBySession, now = () => Date.now() } = options
   let chain = Promise.resolve()
 
   function serialize(operation) {
@@ -482,6 +482,23 @@ export function createAutomationService(options) {
     }
   }
 
+  /** Read-only run reference lookup used by IPS proposal/evidence projections; failure is empty. */
+  async function runRefBySessionRead(sessionId) {
+    if (typeof runRefBySession !== 'function' || typeof sessionId !== 'string' || sessionId.length === 0) return { ok: false }
+    try {
+      const result = await runRefBySession(sessionId)
+      if (result?.ok !== true || typeof result.runId !== 'string' || typeof result.taskId !== 'string') return { ok: false }
+      return {
+        ok: true,
+        runId: result.runId,
+        taskId: result.taskId,
+        taskTitle: typeof result.taskTitle === 'string' ? result.taskTitle : '',
+      }
+    } catch {
+      return { ok: false }
+    }
+  }
+
   async function confirmTodo(input) {
     if (boardService === undefined || typeof boardService.confirmTodo !== 'function') {
       throw new AutomationError('board_unavailable', '看板服务暂时不可用。', 503)
@@ -623,6 +640,7 @@ export function createAutomationService(options) {
     runHistory,
     board,
     symbolView,
+    runRefBySession: runRefBySessionRead,
     confirmTodo,
     decideTodo,
     retryBrief,

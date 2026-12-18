@@ -26,6 +26,10 @@ Capital Generation 是运行在 [DeepSeek Harness](https://github.com/deepseek-a
 
 内置模块、能回答的问题与边界见 [README 高级分析师](https://github.com/v587d/capital-generation#senior-analyst)。
 
+## 投资纪律
+
+左侧栏的「投资纪律」保存你写给 AI 的投资规则与投资逻辑附表（待确认 / 跟踪中 / 已归档）。AI 只提交待确认建议，所有修改都要你在页面确认；可导出 Markdown 或完整备份，自选股详情也会显示持有逻辑摘要。说明见 [README](https://github.com/v587d/capital-generation#investment-policy)。
+
 ## CapGen 投研自动化
 
 内置多套任务模板，覆盖资讯、行情、复盘、研究、组合与监控；到点自动新建会话执行，也能手动运行。任务、看板、运行热力图与通知在同一页。看板 TODO 由默认启用的「TODO 核验」在收盘后主动核验；你也可以直接确认事实（之后 24 小时作为已知条件注入后续任务）、忽略或转为七天跟踪，触发或需要你确认时写入任务通知。看板顶部的日历与调度状态提醒收在工具栏的横向滚动条里，可手动关闭。
@@ -52,6 +56,7 @@ Capital Generation 是运行在 [DeepSeek Harness](https://github.com/deepseek-a
 - [高级分析师](https://github.com/v587d/capital-generation#senior-analyst)
 - [投研自动化](https://github.com/v587d/capital-generation#capgen-automation)
 - [宽基ETF动向](https://github.com/v587d/capital-generation#national-team)
+- [投资纪律](https://github.com/v587d/capital-generation#investment-policy)
 - [自选股](https://github.com/v587d/capital-generation#watchlist)
 - [常见问题](https://github.com/v587d/capital-generation#常见问题)
 - [更新日志](https://github.com/v587d/capital-generation/blob/main/CHANGELOG.md)

@@ -131,6 +131,8 @@ const PLUGIN_TOOLS = [
   'resolve_data_time_range',
   // Read-only and attached only to the Capital root row.
   'get_watchlist',
+  // Investment policy statement family: root-only; proposals never apply without user confirmation.
+  'get_investment_policy', 'draft_investment_thesis', 'record_investment_observation', 'propose_policy_change',
   // Root-only final-turn delivery step for the auto-mode chart pipeline.
   'present_charts',
   // Root-only one-turn wait across delegated children; leaf roles never mount it.
@@ -836,6 +838,7 @@ test('委派出口只有专用角色：没有通用 subagent，也没有谁自�
     chart_issue: [ROLE_PRESET_IDS.junior],
     chart_render: [ROLE_PRESET_IDS.specialist],
     watchlist: [ROOT_PRESET_ID],
+    ips: [ROOT_PRESET_ID],
     // Final-turn delivery belongs to the user-facing root; a role row would let a child write
     // deliverables into the root conversation.
     present: [ROOT_PRESET_ID],
@@ -851,6 +854,7 @@ test('委派出口只有专用角色：没有通用 subagent，也没有谁自�
     chart_render: ['render_chart'],
     // Only the main Agent reads the user's positions.
     watchlist: ['get_watchlist'],
+    ips: ['get_investment_policy', 'draft_investment_thesis', 'record_investment_observation', 'propose_policy_change'],
     present: ['present_charts'],
     orchestration: ['wait_for_agents'],
   }
@@ -1245,7 +1249,8 @@ const PRESET_ROW_COMPOSITION = {
   // orchestration (single-turn wait), and root-extras (which registers no tool itself).
   [ROOT_PRESET_ID]: [
     '@v587d/capital-generation/tools/time', '@v587d/capital-generation/tools/ocr',
-    '@v587d/capital-generation/tools/watchlist', '@v587d/capital-generation/tools/present',
+    '@v587d/capital-generation/tools/watchlist', '@v587d/capital-generation/tools/ips',
+    '@v587d/capital-generation/tools/present',
     '@v587d/capital-generation/tools/orchestration', '@v587d/capital-generation/tools/root-extras',
     '@v587d/capital-generation/tools/selected-skills',
   ],
@@ -1321,8 +1326,12 @@ test('capital-generation preset：组合面只有时间 / 本地文档 / 自选�
   // The root orchestrates by dispatching: no fetch / retrieval / rendering tool may reach the main session.
   // present_charts is the exception by design: it renders nothing and only writes the final-turn deliverable row.
   assert.deepEqual(capitalFace(ROOT_PRESET_ID),
-    ['get_local_datetime', 'get_watchlist', 'ocr', 'present_charts', 'resolve_data_time_range', 'wait_for_agents'],
-    '主 Agent 的本仓工具面必须恰好是这六颗；多一颗就是又开一个自己动手的入口（§1.1 的委派硬约束）')
+    [
+      'draft_investment_thesis', 'get_investment_policy', 'get_local_datetime', 'get_watchlist',
+      'ocr', 'present_charts', 'propose_policy_change', 'record_investment_observation',
+      'resolve_data_time_range', 'wait_for_agents',
+    ],
+    '主 Agent 的本仓工具面必须恰好是这十颗；多一颗就是又开一个自己动手的入口（§1.1 的委派硬约束）')
   assert.ok(!plugins.some((row) => row?.id === 'capital-generation-scope'), '根 preset 不再需要 collector 的 hub/store isolate 组')
   const fsRow = plugins.find((row) => row?.id === 'tool-fs')
   assert.ok(fsRow, '根 preset 仍保留只读文件口')

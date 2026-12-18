@@ -992,6 +992,7 @@ function installStyles() {
     .capital-automation-systemdetail summary { color: var(--ca-caption); cursor: pointer; }
     .capital-automation-modal { width: min(720px, calc(100vw - 32px)); max-width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); }
     .capital-automation-modal-wizard { width: min(600px, calc(100vw - 32px)); max-width: min(600px, calc(100vw - 32px)); }
+    div.capital-automation-inbox-modal { width: min(560px, calc(100vw - 32px)); max-width: min(560px, calc(100vw - 32px)); }
     .capital-automation-modal-content { max-height: calc(100dvh - 128px); overflow: auto; }
     .capital-automation-modal-narrow { width: min(480px, calc(100vw - 32px)); max-width: min(480px, calc(100vw - 32px)); }
     .capital-automation-wizard { display: flex; flex-direction: column; gap: 14px; }
@@ -4390,7 +4391,7 @@ function InboxModal(props) {
     onClose,
     title: zh.notificationsTitle,
     closeLabel: zh.close,
-    className: 'capital-automation-modal',
+    className: 'capital-automation-modal capital-automation-inbox-modal',
     contentClassName: 'capital-automation-modal-content',
     footer: h('div', { className: 'capital-automation-formactions', style: { borderTop: 0, paddingTop: 0 } },
       h('span', { className: 'capital-automation-formstatus' },

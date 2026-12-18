@@ -159,6 +159,30 @@ const zh = {
   'desk.colChange': '涨跌',
   'desk.colAction': '操作',
   'desk.loadFailed': '自选股服务暂不可用',
+  'desk.logicTitle': '持有逻辑',
+  'desk.logicUpdates': '逻辑相关动态',
+  'desk.logicView': '查看完整逻辑',
+  'desk.logicHint': '从左栏「投资政策书」查看完整逻辑',
+  'desk.logicPending': '待确认 {n}',
+  'desk.logicNextReview': '下次复核',
+  'desk.logicOverdue': '已过期',
+  'desk.logicDrift': '状态可能过时',
+  'desk.logicNoChecks': '还没有验证指标',
+  'desk.logicNoEvidence': '还没有跟踪记录',
+  'desk.logicViewSource': '查看原文',
+  'desk.logicOpenSession': '打开会话',
+  'desk.logicStance.supports': '支持',
+  'desk.logicStance.weakens': '削弱',
+  'desk.logicStance.neutral': '中性',
+  'desk.logicStance.unclear': '待核实',
+  'desk.logicFresh.fresh': '达标',
+  'desk.logicFresh.breached_fresh': '未达标',
+  'desk.logicFresh.stale': '数据过期',
+  'desk.logicFresh.never': '还没查过',
+  'desk.logicStatus.INTACT': '完好',
+  'desk.logicStatus.WEAKENED': '承压',
+  'desk.logicStatus.BROKEN': '受损',
+  'desk.logicStatus.INSUFFICIENT_EVIDENCE': '证据不足',
 }
 
 const en = {
@@ -290,6 +314,30 @@ const en = {
   'desk.colChange': 'Change',
   'desk.colAction': 'Actions',
   'desk.loadFailed': 'Watchlist service unavailable',
+  'desk.logicTitle': 'Holding thesis',
+  'desk.logicUpdates': 'Thesis updates',
+  'desk.logicView': 'View full thesis',
+  'desk.logicHint': 'Open Investment Policy Statement in the sidebar for the full thesis',
+  'desk.logicPending': 'Pending {n}',
+  'desk.logicNextReview': 'Next review',
+  'desk.logicOverdue': 'Overdue',
+  'desk.logicDrift': 'Status may be stale',
+  'desk.logicNoChecks': 'No checks yet',
+  'desk.logicNoEvidence': 'No timeline yet',
+  'desk.logicViewSource': 'View source',
+  'desk.logicOpenSession': 'Open session',
+  'desk.logicStance.supports': 'Supports',
+  'desk.logicStance.weakens': 'Weakens',
+  'desk.logicStance.neutral': 'Neutral',
+  'desk.logicStance.unclear': 'Unclear',
+  'desk.logicFresh.fresh': 'Within target',
+  'desk.logicFresh.breached_fresh': 'Breached',
+  'desk.logicFresh.stale': 'Stale',
+  'desk.logicFresh.never': 'Not checked yet',
+  'desk.logicStatus.INTACT': 'Intact',
+  'desk.logicStatus.WEAKENED': 'Weakened',
+  'desk.logicStatus.BROKEN': 'Broken',
+  'desk.logicStatus.INSUFFICIENT_EVIDENCE': 'Insufficient evidence',
 }
 
 /**
@@ -435,6 +483,25 @@ const CSS = `
 .cwd-metalabel { flex: none; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
 .cwd-metavalue { font-size: 12px; line-height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cwd-block { flex: none; padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l2); }
+.cwd-logic { display: flex; flex-direction: column; gap: 6px; }
+.cwd-logicstatus { font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
+.cwd-logicdrift { font-size: 11px; color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)); }
+.cwd-logicpending { font-size: 11px; color: var(--dsw-alias-state-business-primary); }
+.cwd-logiconeliner { font-size: 12.5px; line-height: 19px; color: var(--dsw-alias-label-primary); }
+.cwd-logicchecks { display: flex; flex-direction: column; gap: 4px; }
+.cwd-logiccheck { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; line-height: 18px; align-items: baseline; }
+.cwd-logiccheckname { font-weight: 500; }
+.cwd-logicchecklast { color: var(--dsw-alias-label-tertiary); }
+.cwd-logiccheckfresh { color: var(--dsw-alias-label-secondary); }
+.cwd-logicempty { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.cwd-logicupdates { display: flex; flex-direction: column; gap: 4px; }
+.cwd-logicupdatestitle { font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
+.cwd-logicupdate { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 12px; line-height: 18px; }
+.cwd-logicstancetag { border: .5px solid var(--dsw-alias-border-l1); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.cwd-logicupdateclaim { flex: 1 1 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cwd-logicupdatedate { color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+.cwd-logicview { align-self: flex-start; padding: 0; }
+.cwd-logicwarn { color: var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary)); }
 .cwd-block-chart { flex: 1 1 0; display: flex; flex-direction: column; min-height: 200px; }
 .cwd-blockhead { display: flex; flex: none; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .cwd-blocktitle { flex: none; font-size: 12.5px; line-height: 18px; font-weight: 600; }
@@ -1133,6 +1200,19 @@ const DESK_PANEL_ID = `${ENTRY_NAME}:desk`
 let deskTrendSequence = 0
 let deskKlineSequence = 0
 let deskRelatedSequence = 0
+let deskLogicSequence = 0
+
+/** IPS symbol projection lives on `/capital-ips`, not this package's route prefix. */
+async function callIpsSymbol(thscode) {
+  const response = await fetch(`/capital-ips/symbol?thscode=${encodeURIComponent(thscode)}`, {
+    method: 'GET', cache: 'no-store', credentials: 'same-origin',
+  })
+  const text = await response.text()
+  let payload = {}
+  try { payload = text.length > 0 ? JSON.parse(text) : {} } catch { payload = {} }
+  if (response.ok === true && payload.ok === true && Object.prototype.hasOwnProperty.call(payload, 'card')) return payload
+  throw Object.assign(new Error('logic_unavailable'), { code: 'logic_unavailable' })
+}
 
 /** Missing change is missing (holiday / halted), never 0.00%. */
 const deskPctOf = (quote) => (quote !== null && quote !== undefined && typeof quote.change_pct === 'number' && Number.isFinite(quote.change_pct) ? quote.change_pct : null)
@@ -1835,7 +1915,7 @@ function WatchlistAddModal({ open, t, state, model, addingThscode, activeCode, o
       : null))
 }
 
-function WatchlistDeskPage({ t, useModel, model, openSession }) {
+function WatchlistDeskPage({ t, useModel, model, openSession, openLogicPanel }) {
   const state = useModel((value) => value)
   const items = state.items
   const loading = state.loading === true
@@ -1861,6 +1941,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
   // New hooks stay after the seeded ones: the test harness addresses state by index.
   const [holdingDraft, setHoldingDraft] = useState(null)
   const [addActiveCode, setAddActiveCode] = useState(null)
+  const [logic, setLogic] = useState({ status: 'idle', data: null })
   const alive = useRef(true)
 
   useEffect(() => {
@@ -1946,6 +2027,26 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     }
   }
 
+  const loadLogic = async (thscode) => {
+    if (typeof thscode !== 'string' || thscode.length === 0) {
+      setLogic({ status: 'idle', data: null })
+      return
+    }
+    const request = (deskLogicSequence += 1)
+    setLogic((previous) => ({
+      status: 'loading',
+      data: previous.data !== null && previous.data.thscode === thscode ? previous.data : null,
+    }))
+    try {
+      const payload = await callIpsSymbol(thscode)
+      if (!alive.current || request !== deskLogicSequence) return
+      setLogic({ status: 'ready', data: { ...payload, thscode } })
+    } catch {
+      if (!alive.current || request !== deskLogicSequence) return
+      setLogic({ status: 'unavailable', data: null })
+    }
+  }
+
   const selectRow = (thscode) => {
     setSelected(thscode)
     setTodoPinned(false)
@@ -1953,6 +2054,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     void loadTrend(thscode)
     void loadKline(thscode)
     void loadRelated(thscode)
+    void loadLogic(thscode)
   }
 
   // The detail panel is the main area: start on the first symbol instead of an empty aside.
@@ -1963,6 +2065,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
     void loadTrend(first)
     void loadKline(first)
     void loadRelated(first)
+    void loadLogic(first)
   }, [items, selected])
 
   const refresh = async () => {
@@ -1981,6 +2084,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
       setTrend({ status: 'idle', data: null, code: null, detail: null })
       setKline({ status: 'idle', data: null, code: null, detail: null })
       setRelated({ status: 'idle', data: null })
+      setLogic({ status: 'idle', data: null })
       setTodoPinned(false)
       setDynamicPinned(false)
     }
@@ -1990,6 +2094,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
       void loadTrend(thscode)
       void loadKline(thscode)
       void loadRelated(thscode)
+      void loadLogic(thscode)
     }
   }
 
@@ -2465,6 +2570,51 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
                 h('span', null, t('desk.researchSession')))
               : null))))
 
+  const logicData = logic.status === 'ready' && logic.data !== null && current !== null && logic.data.thscode === current.thscode ? logic.data : null
+  const logicCard = logicData?.card ?? null
+  const logicBlock = logicCard === null ? null : h('div', { className: 'cwd-block cwd-logic' },
+    h('div', { className: 'cwd-blockhead' },
+      h('span', { className: 'cwd-blocktitle' }, t('desk.logicTitle')),
+      h('span', { className: 'cwd-logicstatus' }, t(`desk.logicStatus.${logicCard.status?.value ?? 'INSUFFICIENT_EVIDENCE'}`)),
+      logicCard.status?.drift === true ? h('span', { className: 'cwd-logicdrift' }, t('desk.logicDrift')) : null,
+      typeof logicCard.pending_count === 'number' && logicCard.pending_count > 0
+        ? h('span', { className: 'cwd-logicpending' }, t('desk.logicPending').replace('{n}', String(logicCard.pending_count)))
+        : null,
+      typeof logicCard.next_review_date === 'string' && logicCard.next_review_date.length > 0
+        ? h('span', { className: logicCard.review_overdue === true ? 'cwd-blocknote cwd-logicwarn' : 'cwd-blocknote' },
+          `${t('desk.logicNextReview')} ${logicCard.next_review_date}${logicCard.review_overdue === true ? ` · ${t('desk.logicOverdue')}` : ''}`)
+        : null),
+    h('div', { className: 'cwd-logiconeliner', title: logicCard.one_liner ?? '' }, scrubInvisible(logicCard.one_liner ?? '')),
+    Array.isArray(logicCard.checks) && logicCard.checks.length > 0
+      ? h('div', { className: 'cwd-logicchecks' }, ...logicCard.checks.slice(0, 3).map((check, index) => h('div', { key: index, className: 'cwd-logiccheck' },
+        h('span', { className: 'cwd-logiccheckname' }, scrubInvisible(check.statement ?? '')),
+        h('span', null, check.threshold_text ?? ''),
+        h('span', { className: 'cwd-logicchecklast' }, check.last === null || check.last === undefined
+          ? t('desk.logicFresh.never')
+          : `${check.last.value}${check.last.unit ?? ''} · ${String(check.last.as_of ?? '').slice(0, 10)} · ${check.last.label ?? ''}`),
+        h('span', { className: 'cwd-logiccheckfresh' }, t(`desk.logicFresh.${check.freshness ?? 'never'}`)))))
+      : h('div', { className: 'cwd-logicempty' }, t('desk.logicNoChecks')),
+    Array.isArray(logicCard.recent_evidence) && logicCard.recent_evidence.length > 0
+      ? h('div', { className: 'cwd-logicupdates' },
+        h('div', { className: 'cwd-logicupdatestitle' }, t('desk.logicUpdates')),
+        ...logicCard.recent_evidence.slice(0, 5).map((entry) => h('div', { key: entry.id, className: 'cwd-logicupdate' },
+          h('span', { className: 'cwd-logicstancetag' }, t(`desk.logicStance.${entry.stance ?? 'neutral'}`)),
+          h('span', { className: 'cwd-logicupdateclaim', title: entry.claim }, scrubInvisible(entry.claim ?? '')),
+          h('span', { className: 'cwd-logicupdatedate' }, String(Number.isFinite(entry.as_of) ? new Date(entry.as_of).toISOString().slice(0, 10) : '').slice(5)),
+          typeof entry.url === 'string' && entry.url.length > 0
+            ? h('a', { href: entry.url, target: '_blank', rel: 'noreferrer' }, t('desk.logicViewSource'))
+            : null,
+          typeof entry.session_id === 'string' && entry.session_id.length > 0
+            ? h('button', { type: 'button', className: 'cwd-textbtn', onClick: () => openSession(entry.session_id) }, t('desk.logicOpenSession'))
+            : null)))
+      : null,
+    typeof logicData.watchlist?.in_watchlist === 'boolean' && logicData.watchlist.in_watchlist === false
+      ? h('div', { className: 'cwd-logicempty' }, logicData.watchlist.anchored === false ? '该标的已不在自选股，逻辑仍在跟踪中' : '')
+      : null,
+    typeof openLogicPanel === 'function'
+      ? h('button', { type: 'button', className: 'cwd-textbtn cwd-logicview', onClick: () => { try { openLogicPanel('capital-ips:ips') } catch { /* optional panel switch */ } } }, t('desk.logicView'))
+      : h('div', { className: 'cwd-logicempty' }, t('desk.logicHint')))
+
   const detail = current === null
     ? h('div', { className: 'cwd-card' }, h('div', { className: 'cwd-empty' },
       h('div', { className: 'cwd-emptytitle' }, t('desk.selectHint')),
@@ -2496,6 +2646,7 @@ function WatchlistDeskPage({ t, useModel, model, openSession }) {
             h('div', { className: 'cwd-metavalue' }, current.holding === null || current.holding === undefined
               ? t('desk.holdingNone')
               : typeof current.holding.weight_pct === 'number' ? `${current.holding.weight_pct}%` : t('desk.holdingUnset'))))),
+      logicBlock,
       h('div', { className: 'cwd-block cwd-block-chart' },
         h('div', { className: 'cwd-blockhead' },
           h('span', { className: 'cwd-blocktitle' }, t('desk.intraday')),
@@ -2578,11 +2729,46 @@ function apply(ctx) {
       // Navigation is optional; the note and the todo list stay readable without it.
     }
   }
+  const LOGIC_PANEL_SWITCH_METHODS = ['openPanel', 'openSidebarPanel', 'openWorkspacePanel', 'activatePanel', 'selectPanel', 'switchPanel', 'openMainPanel', 'setActivePanel', 'showPanel', 'focusPanel']
+  const hasLogicPanelSwitch = () => {
+    try {
+      const workspace = ctx.get('uiWorkspace')
+      if (workspace !== undefined && workspace !== null
+        && LOGIC_PANEL_SWITCH_METHODS.some((name) => typeof workspace[name] === 'function')) return true
+      const slots = ctx.slots
+      return slots !== undefined && slots !== null
+        && ['open', 'activate', 'select', 'show'].some((name) => typeof slots[name] === 'function')
+    } catch {
+      return false
+    }
+  }
+  const openLogicPanel = (panelId) => {
+    try {
+      const workspace = ctx.get('uiWorkspace')
+      for (const name of LOGIC_PANEL_SWITCH_METHODS) {
+        if (typeof workspace?.[name] === 'function') {
+          workspace[name](panelId)
+          return
+        }
+      }
+      for (const name of ['open', 'activate', 'select', 'show']) {
+        if (typeof ctx.slots?.[name] === 'function') {
+          ctx.slots[name](panelId)
+          return
+        }
+      }
+    } catch {
+      // Host panel switching is optional; the summary stays readable.
+    }
+  }
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: DESK_PANEL_ID,
     locale: NS,
-    inject: () => ({ hooks: { model: model.state }, model, openSession }),
+    inject: () => ({
+      hooks: { model: model.state }, model, openSession,
+      ...(hasLogicPanelSwitch() ? { openLogicPanel } : {}),
+    }),
   }, WatchlistDeskPage))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',

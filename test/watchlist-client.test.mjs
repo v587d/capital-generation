@@ -1831,3 +1831,59 @@ test('过期文案已收口：配置指向「数据源」卡片，未选中说�
   assert.equal(zh['desk.selectHintBody'].includes('筛选'), false)
   assert.equal(zh['desk.selectHintBody'].includes('成交量'), false)
 })
+
+test('持有逻辑：选中标的拉取 /capital-ips/symbol 展示摘要与动态；无卡或不可用时整块隐藏', async () => {
+  const row = deskRow({ thscode: '300750.SZ', ticker: '300750', name: '宁德时代' })
+  const opened = []
+  const symbolCard = {
+    ok: true, thscode: '300750.SZ', as_of_date: '2026-12-16',
+    card: {
+      thesis_id: 'th_1', status: { value: 'WEAKENED', label: '承压', drift: true }, one_liner: '储能出海带来第二增长曲线',
+      next_review_date: '2026-12-20', review_overdue: false, pending_count: 1,
+      checks: [{ statement: '出货增速', threshold_text: '≥ 40%', last: { value: 42, unit: '%', as_of: 1_799_000_000_000, label: '达标' }, freshness: 'fresh' }],
+      recent_evidence: [{ id: 'ev1', stance: 'weakens', claim: '海外出货环比下滑 8%', claim_type: 'observed_fact', as_of: 1_799_000_000_000, source_type: 'web', url: 'https://example.com/a', session_id: 'ses-1' }],
+    },
+    watchlist: { anchored: true, in_watchlist: true, held: true, weight_pct: 20 },
+  }
+  const harness = deskHarness({
+    rows: [row],
+    services: { uiWorkspace: { openPanel: (id) => opened.push(id), openSession: (id) => opened.push(`session:${id}`) } },
+    respond: (path) => (path === '/capital-ips/symbol'
+      ? symbolCard
+      : path === '/trend' ? { ...TREND, thscode: row.thscode }
+        : path === '/kline' ? { ...KLINE, thscode: row.thscode }
+          : undefined),
+  })
+  seedDesk(harness.model, { items: [row], loading: false })
+  classNodes(harness.render(), 'cwd-cellname')[0].props.onClick()
+  await settle()
+  const tree = harness.render()
+  assert.equal(classNodes(tree, 'cwd-logic').length, 1, '有卡时详情出现持有逻辑块')
+  const drawn = textOf(classNodes(tree, 'cwd-logic')[0])
+  assert.match(drawn, /持有逻辑/u)
+  assert.match(drawn, /承压/u)
+  assert.match(drawn, /状态可能过时/u)
+  assert.match(drawn, /储能出海带来第二增长曲线/u)
+  assert.match(drawn, /待确认 1/u)
+  assert.match(drawn, /出货增速/u)
+  assert.match(drawn, /≥ 40%/u)
+  assert.match(drawn, /逻辑相关动态/u)
+  assert.match(drawn, /削弱/u)
+  assert.match(drawn, /海外出货环比下滑 8%/u)
+  assert.ok(harness.posts.some((entry) => entry.path === '/capital-ips/symbol' && String(entry.query).includes('thscode=300750.SZ')))
+  classNodes(tree, 'cwd-logicview')[0].props.onClick()
+  assert.deepEqual(opened, ['capital-ips:ips'])
+  // Card null / 404 hides the whole block.
+  const noCard = deskHarness({
+    rows: [row],
+    respond: (path) => (path === '/capital-ips/symbol'
+      ? { ok: true, thscode: row.thscode, as_of_date: '2026-12-16', card: null }
+      : path === '/trend' ? { ...TREND, thscode: row.thscode }
+        : path === '/kline' ? { ...KLINE, thscode: row.thscode }
+          : undefined),
+  })
+  seedDesk(noCard.model, { items: [row], loading: false })
+  classNodes(noCard.render(), 'cwd-cellname')[0].props.onClick()
+  await settle()
+  assert.equal(classNodes(noCard.render(), 'cwd-logic').length, 0, '无卡不占位')
+})

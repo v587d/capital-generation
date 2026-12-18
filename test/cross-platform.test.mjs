@@ -25,7 +25,7 @@ const walk = (dir) => {
     }
   }
 }
-for (const dir of ['src', 'test', 'scripts', 'chart-ui', 'config', 'watchlist']) walk(dir)
+for (const dir of ['src', 'test', 'scripts', 'chart-ui', 'config', 'watchlist', 'ips']) walk(dir)
 
 test('跨平台闸门确实扫到了源码（扫描范围失效就等于没有闸门）', () => {
   assert.ok(sources.size >= 100, `只扫到 ${sources.size} 个源码文件，多半是目录清单或后缀写错了`)

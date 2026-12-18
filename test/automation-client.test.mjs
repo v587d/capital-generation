@@ -617,6 +617,12 @@ test('新建任务弹窗收窄到 600px，且每周菜单不再有「完成」�
   assert.doesNotMatch(clientSource, /weekday-done/, '每周多选菜单不能再渲染「完成」兜底项')
 })
 
+test('任务通知弹窗单独加宽到 560px，且用元素选择器压过宿主 380px', () => {
+  assert.match(clientSource, /div\.capital-automation-inbox-modal \{ width: min\(560px, calc\(100vw - 32px\)\); max-width: min\(560px, calc\(100vw - 32px\)\); \}/, '通知弹窗宽度必须是 560px')
+  assert.match(clientSource, /className: 'capital-automation-modal capital-automation-inbox-modal'/, '只有任务通知弹窗使用 560px 宽度')
+  assert.match(clientSource, /className: 'capital-automation-modal capital-automation-modal-wizard'/, '新建任务弹窗仍是 600px')
+})
+
 test('单次触发器的默认日期避开周末，仅交易日开关才有意义', () => {
   const start = clientSource.indexOf('function dateStringFromParts(')
   const end = clientSource.indexOf('function normalizeTrigger(', start)

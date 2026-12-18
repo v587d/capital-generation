@@ -58,6 +58,13 @@ test('打包闸门：vendored 图表库与构建产物都在发布清单里', (t
     // Shared type table: imported by the host half, inlined by the browser half — missing kills /capital-watchlist.
     'watchlist/holding-rules.js',
     'watchlist/client.js',
+    'ips/package.json',
+    'ips/index.js',
+    'ips/schema.js',
+    'ips/rules.js',
+    'ips/service.js',
+    'ips/route.js',
+    'ips/client.js',
     // A listed LICENSE that is not shipped loses the attribution duty.
     'THIRD_PARTY_NOTICES.md',
     // Automation host bundle: a missing client half is fatal to the web profile, and a missing
@@ -177,7 +184,7 @@ test('打包闸门：selected-skills 的运行时半边逐条落在发布清单�
 
 test('打包闸门：声明 dsh.client 的包，其客户端 bundle 必须真的在包里', () => {
   // Check the main package and every nested package: a missing client bundle stops the web profile.
-  const manifests = ['package.json', 'chart-ui/package.json', 'config/package.json', 'watchlist/package.json', 'automation/package.json', 'national-team/package.json']
+  const manifests = ['package.json', 'chart-ui/package.json', 'config/package.json', 'watchlist/package.json', 'ips/package.json', 'automation/package.json', 'national-team/package.json']
   const paths = packedFilePaths()
   let checked = 0
 

@@ -1,0 +1,39 @@
+{
+  "name": "@v587d/ips",
+  "version": "2.42.0",
+  "description": "投资纪律：用户与 AI 共管的条款正文、投资逻辑附表、验证指标与待确认建议；宿主级模块 + /capital-ips 路由与左侧栏页面。",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    },
+    "./client": {
+      "default": "./client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  },
+  "dependencies": {
+    "zod": "^4.5.4"
+  },
+  "files": [
+    "index.js",
+    "schema.js",
+    "rules.js",
+    "service.js",
+    "route.js",
+    "client.js",
+    "package.json"
+  ]
+}

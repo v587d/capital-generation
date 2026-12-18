@@ -738,6 +738,10 @@
           - id: capital-watchlist-tools
             name: '@v587d/capital-generation/tools/watchlist'
 
+          # Investment policy statement (IPS) tools: root-only; roles receive context in the brief.
+          - id: capital-ips-tools
+            name: '@v587d/capital-generation/tools/ips'
+
           # Final-turn delivery: present_charts. Charts are rendered by the specialist but presented
           # here so the card sits in the closing turn (docs/dev/chart-delivery-events.md §6.3).
           - id: capital-present-tools

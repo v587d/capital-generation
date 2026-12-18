@@ -1,14 +1,10 @@
 # Capital Generation 研发约定
 
-> **读者是研发 Agent**。使用者指令住 persona + skill + 工具 `description`，与本文不共用文本；
-> 不得把本文内容搬进 persona（§8.2）。
-> - 本文只放**索引**与**动手前的闸门**（§3 §7 §8.3 §9 §10），详情按 §编号住 `docs/dev/`，按需 `Read`。
-> - 本文件经 preset 的 `agent-instructions` 注入，`maxBytes: 16384` 是硬闸门（超出即截断尾部规则）。
->   行数、体积与 §指针一致性由 `test/dev-docs.test.mjs` 钉住：整数节只住本文，`docs/dev/*.md`
->   只有小数节且同一父节从 `.1` 连续。
-> - **⛔ = 曾造成事故的硬约束**；改动须同步回归测试。只读事实以代码与工具 `description` 为准。
->   **README 是写给人看的**：不写 §编号、`docs/dev/`、`ctx.*` 一类实现层标识，改首页前过
->   `test/readme-prose.test.mjs`；说不清的用户影响就别写，只写读者看得见和要做的动作。
+> **读者是研发 Agent**：使用者指令住 persona + skill + 工具 `description`（不得把本文搬进 persona，§8.2）。
+> 本文只放索引与动手前闸门（§3 §7 §8.3 §9 §10），详情按 §编号住 `docs/dev/`；由 preset 的 `agent-instructions` 注入，
+> `maxBytes: 16384` 是硬闸门；行数/体积/§指针由 `test/dev-docs.test.mjs` 钉住（整数节只在本文，小数节在 `docs/dev/` 从 `.1` 连续）。
+> **⛔ = 曾造成事故的硬约束**，改动须同步回归测试；只读事实以代码与工具 `description` 为准。
+> **README 给读者看**：不写实现层标识（过 `test/readme-prose.test.mjs`），只写看得见和要做的动作。
 
 ## 0. 阅读路径
 | 你要动什么 | 详情在 |
@@ -29,6 +25,7 @@
 | 投研自动化任务（host bundle / 调度 / 运行） | `docs/dev/automation.md`（§12.1–§12.5）|
 | UI/UX 控件、视觉与回归自查 | `docs/dev/ui-design.md`（§13.1 §13.2）|
 | 插件页详情文档（索引页、`meta.detail`、徽章） | `docs/dev/plugin-page.md`（§14.1–§14.5）|
+| 投资政策书（`capital-ips`） | `docs/dev/investment-policy.md`（§15.1–§15.5）|
 
 ### ⛔ 硬约束一览
 
@@ -45,11 +42,9 @@
 - **§9.5 / §9.6** 工具返回值必须无损 JSON（`undefined` / `NaN` / 空洞不许带出），且必须满足自己
   声明的 `output.schema`——多返回一个未声明字段同样致命。
 ## 1. 角色边界与数据调度纪律
-角色树与逐角色边界见 `docs/dev/data-roles.md`（§1.1–§1.8）。
-
-一句话版：**原始 rows 永不出工具层**，Agent 间只传引用与聚合；主 Agent 一律委派、自己不出图；
-角色按邻接表直连，取数检索仍经主 Agent；data_junior
-只跑 PTC `run_code`；委派后 `wait_for_agents` 等子树收敛，不以等待行结束回合。
+角色树与逐角色边界见 `docs/dev/data-roles.md`（§1.1–§1.8）。**原始 rows 永不出工具层**，Agent 间只传引用与聚合；
+主 Agent 一律委派、自己不出图；角色按邻接表直连，取数检索仍经主 Agent；data_junior 只跑 PTC `run_code`；
+委派后 `wait_for_agents` 等子树收敛，不以等待行结束回合。
 ## 2. 项目结构
 ```text
 capital-generation/
@@ -91,11 +86,8 @@ capital-analysis/runs/<analysis_id>/          # 分析产物（senior）
 交付登记与回合归属（事件闭集、ctx 展开、寄存归档）在 `docs/dev/chart-delivery-events.md`。
 
 ## 7. 已删除、禁止恢复
-
-- **`final_report` 全链路**（registry / `/capital-reports` / 报告卡 / skill）：根因"协议鼓励
-  `verified`、宿主一律拒绝"；报告正文本来就是最终答复。**禁止恢复**；结论、证据、来源与局限写在最终答复里。
-- **turn-tail 图表卡片通道与自定义会话事件类型**：禁止加回（判据 §6.3；`client.src.cjs` 只留
-  `tool.call.toolview['render_chart']` 卡片、`exports.inject` 只有 `slots`；回归 `test/chart-client.test.mjs`）。
+- **`final_report` 全链路**：根因“协议鼓励 `verified`、宿主一律拒绝”，报告正文即最终答复；**禁止恢复**，结论/证据/来源/局限写在最终答复。
+- **turn-tail 图表卡片通道与自定义会话事件类型**：禁止加回（§6.3；`client.src.cjs` 只留 `tool.call.toolview['render_chart']` 卡片、`exports.inject` 只有 `slots`；回归 `test/chart-client.test.mjs`）。
 
 ## 8. Preset 维护纪律
 
@@ -128,11 +120,9 @@ capital-analysis/runs/<analysis_id>/          # 分析产物（senior）
 改端点同步 `npm run docs:capabilities`；新护栏先拿官方示例 / 真报文验过；`2004` 不注册、`5003` 是数据缺口。
 
 ## 11. 代码注释纪律（改任何源文件之后）
-
-默认不写。只保留代码说不出的**约束与坑**：安全/身份边界、失败方向、顺序与生命周期、上游怪癖、魔数依据。
-删历史复盘（日期、会话 id、事故经过）、代码复述、分段横幅、注释掉的代码，以及只重复类型的
-`@param` / `@returns`。文件头 ≤5 行，单点一行；优先英文（中文只用于原文报错、用户文案或中文术语更准处）。
-细节住 `docs/dev/`，只留指针；生成物（`lib/`、生成的 `client.js`）不手改；指令注释不删。
+默认不写。只保留**约束与坑**：安全/身份边界、失败方向、顺序与生命周期、上游怪癖、魔数依据。
+删历史复盘、代码复述、分段横幅、注释掉的代码与只重复类型的 `@param`/`@returns`。文件头 ≤5 行，单点一行；优先英文。
+细节住 `docs/dev/`，只留指针；生成物（`lib/`、`client.js`）不手改；指令注释不删。
 ## 12. 投研自动化
 `capital-automation` 独立 host bundle，官方 `ui-schedule` 不变；固定域 `capital_automation` + 服务端
 `profileKey` 过滤 + 单 scheduler lease + 每次运行新 session + 无人值守闸门；细节见 `docs/dev/automation.md`
@@ -144,4 +134,7 @@ capital-analysis/runs/<analysis_id>/          # 分析产物（senior）
 - 文案只留动作必需的信息：控件已表达的默认值 / 路径不再写解释句；单个字段不套分组标题。细节与自查表见 `docs/dev/ui-design.md`（§13.1–§13.2）。
 
 ## 14. 插件页详情文档
-`plugin-page/` 是已安装用户的索引页，不是 README 副本；`meta.detail` 指向它，只写 Markdown、禁 raw HTML；不放本地图片，徽章走绝对 HTTPS。规则见 `docs/dev/plugin-page.md`（§14.1–§14.5）。
+`plugin-page/` 是已安装用户的索引页（非 README 副本），`meta.detail` 指向它：只写 Markdown、禁 raw HTML、不放本地图片、徽章走绝对 HTTPS。规则见 `docs/dev/plugin-page.md`（§14.1–§14.5）。
+
+## 15. 投资政策书（`capital-ips`）
+`ips/` 行提供 `capitalIps`、域 `capital_ips`、`/capital-ips` 路由与页面；`tools/ips` 只挂根 preset；修改只能提案、用户确认；勿与 `capital-policy` 混 id（§15.1–§15.5）。

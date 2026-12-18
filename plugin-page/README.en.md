@@ -27,6 +27,10 @@ Questions that need judgement (financial quality, returns and risk, event impact
 
 See [README senior analyst](https://github.com/v587d/capital-generation#senior-analyst) for the modules, example questions and limits.
 
+## Investment discipline
+
+The sidebar entry **Investment Discipline** keeps your AI rules and a theses appendix (Pending, Tracking, Archived) with checks and timeline. AI only proposes changes you confirm; export Markdown or a backup. See [README](https://github.com/v587d/capital-generation#investment-policy).
+
 ## CapGen research automation
 
 Built-in task templates cover news, quotes, reviews, research, portfolios and monitoring; they start a new session on schedule and can also be run manually. Tasks, the board, the run heatmap and notifications live on one page. Board TODOs are checked by the default-enabled TODO Verifier after the A/H close; you can also confirm the fact yourself (injected as known context into later runs for 24 hours), ignore it, or turn it into a seven-day tracking item. Triggers and items needing confirmation land in task notifications. Calendar and scheduler status notices sit in a horizontally scrolling strip in the board toolbar and can be dismissed.

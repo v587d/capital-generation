@@ -84,6 +84,7 @@ export function createAutomationRuntime(options) {
   let watches
   // One loader for both readers: the radar's display tiering and the run prompt snapshot.
   const watchlistRows = watchlistLoader(ctx, logger)
+  const loadPolicy = options.loadPolicy ?? ipsLoader(ctx, logger)
   const runner = createRunRunner({
     ctx,
     store,
@@ -103,6 +104,7 @@ export function createAutomationRuntime(options) {
     buildPromptContext: (payload) => watches?.promptContextFor(payload.task),
     loadHoldings: watchlistRows,
     loadKnownFacts: () => boardService?.confirmedFacts({ now: now() }) ?? [],
+    loadPolicy,
     now,
     logger,
   })
@@ -129,6 +131,13 @@ export function createAutomationRuntime(options) {
     now,
     logger,
     getSettings,
+    ips: () => {
+      try {
+        return ctx.get('capitalIps')
+      } catch {
+        return undefined
+      }
+    },
     readAnswer: (sessionId) => {
       let sessionQuery
       try {
@@ -163,6 +172,7 @@ export function createAutomationRuntime(options) {
     boardService,
     storage,
     loadWatchlist: watchlistRows,
+    runRefBySession: (sessionId) => runner.runRefBySession(sessionId),
     now,
   })
   runner.installListeners()
@@ -202,6 +212,44 @@ function watchlistLoader(ctx, logger) {
       if (!warned) {
         warned = true
         logger?.warn?.(`capital-automation: 自选股清单读取失败，个股动态按简报标签排序（${sanitizeMessage(String(error))}）`)
+      }
+      return undefined
+    }
+  }
+}
+
+/**
+ * IPS policy snapshot loader for automation runs. Resolves `capitalIps` per call (never
+ * latches a startup miss) and fails open: a broken policy service must not fail the run.
+ */
+export function ipsLoader(ctx, logger) {
+  let warned = false
+  return async (request = {}) => {
+    let service
+    try {
+      service = ctx.get('capitalIps')
+    } catch {
+      service = undefined
+    }
+    if (typeof service?.automationContext !== 'function') {
+      if (!warned) {
+        warned = true
+        logger?.warn?.('capital-automation: 投资政策书服务不可用，本次运行不含政策书摘要')
+      }
+      return undefined
+    }
+    try {
+      const task = request.task
+      const result = await service.automationContext({
+        taskId: task?.sourceBuiltinId ?? task?.id,
+        category: task?.category,
+        now: request.now,
+      })
+      return result?.ok === true ? result : undefined
+    } catch (error) {
+      if (!warned) {
+        warned = true
+        logger?.warn?.(`capital-automation: 投资政策书读取失败，本次运行不含政策书摘要（${sanitizeMessage(String(error?.message ?? error))}）`)
       }
       return undefined
     }
@@ -280,6 +328,14 @@ export function apply(ctx) {
   // traceable, and a proxy's catch-all `get` would answer that symbol with a function.
   ctx.provide('capitalAutomation', {
     symbolView: (query) => service.symbolView(query),
+    async runRefBySession(sessionId) {
+      if (activeService === undefined) return { ok: false }
+      try {
+        return await service.runRefBySession(sessionId)
+      } catch {
+        return { ok: false }
+      }
+    },
   })
   const handler = createAutomationRouteHandler(service, { logger })
 

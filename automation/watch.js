@@ -119,11 +119,16 @@ export function parseWatchOutput(raw, { todos, blocks, sourceText }) {
       : undefined
     const evidence = cleanEvidence(entry.evidence)
     if (evidence === undefined) continue
-    if (!(block !== undefined && includesQuote(block.text, evidence)) && !includesQuote(sourceText, evidence)) continue
+    // IPS results are user-readable conclusions, not verbatim tool excerpts. The verdict and
+    // numeric value carry the evidence; a quote match would reject correct reformulations.
+    const isIps = entry.id.startsWith('ips:')
+    if (!isIps && !(block !== undefined && includesQuote(block.text, evidence)) && !includesQuote(sourceText, evidence)) continue
     const confidence = CONFIDENCE.has(entry.confidence) ? entry.confidence : 'low'
     const verdict = (entry.verdict === 'triggered' || entry.verdict === 'not_triggered') && confidence === 'low'
       ? 'insufficient'
       : entry.verdict
+    const value = typeof entry.value === 'number' && Number.isFinite(entry.value) ? entry.value : undefined
+    const asOf = typeof entry.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(entry.asOf) ? entry.asOf : undefined
     seen.add(entry.id)
     results.push({
       id: entry.id,
@@ -131,6 +136,8 @@ export function parseWatchOutput(raw, { todos, blocks, sourceText }) {
       confidence,
       evidence,
       source: cleanSource(entry.source),
+      ...(value === undefined ? {} : { value }),
+      ...(asOf === undefined ? {} : { asOf }),
     })
   }
   return results
@@ -138,11 +145,21 @@ export function parseWatchOutput(raw, { todos, blocks, sourceText }) {
 
 export function createTodoWatchService(options) {
   const { store, board, now = () => Date.now(), logger, getSettings, readAnswer } = options
+  function resolveIpsService() {
+    const source = options.ips ?? options.capitalIps ?? options.getIps
+    try {
+      return typeof source === 'function' ? source() : source
+    } catch {
+      return undefined
+    }
+  }
   const profileKey = store.profileKey
   const timeZone = timeZoneOf(options.timeZone)
   let chain = Promise.resolve()
   let timer
   let stopped = false
+  /** IPS candidates captured when the verifier prompt was built, keyed by id. */
+  const promptIpsCandidates = new Map()
 
   function settings() {
     return typeof getSettings === 'function' ? getSettings() ?? {} : getSettings ?? {}
@@ -392,7 +409,43 @@ export function createTodoWatchService(options) {
     return TODO_VERIFIER_TASK_IDS.has(task?.sourceBuiltinId)
   }
 
-  async function candidateWatches(task) {
+  async function memoryCandidates() {
+    const service = resolveIpsService()
+    if (typeof service?.dueChecksForVerification !== 'function') return []
+    let result
+    try {
+      result = await service.dueChecksForVerification({ limit: 10, now: now() })
+    } catch {
+      return []
+    }
+    if (result?.ok !== true || !Array.isArray(result.items)) return []
+    return result.items
+      .map((item) => {
+        const checkId = typeof item.check_id === 'string' && item.check_id.length > 0
+          ? item.check_id
+          : typeof item.id === 'string' && item.id.startsWith('ips:') ? item.id.slice(4) : ''
+        if (checkId.length === 0) return undefined
+        const id = typeof item.id === 'string' && item.id.startsWith('ips:') ? item.id : `ips:${checkId}`
+        return {
+          todoId: id,
+          checkId,
+          title: item.statement ?? item.title ?? '',
+          detail: item.detail ?? '',
+          ...(item.symbol !== undefined ? { symbol: item.symbol } : item.thscode !== undefined ? { symbol: item.thscode } : {}),
+          dueAt: item.due_date ?? item.dueAt ?? undefined,
+          kind: 'verify',
+          status: 'watching',
+          lastSeenAt: iso(now()),
+          source: 'ips',
+        }
+      })
+      .filter((candidate) => candidate !== undefined)
+      .sort((left, right) =>
+        String(left.dueAt ?? '9999-12-31').localeCompare(String(right.dueAt ?? '9999-12-31'))
+        || left.todoId.localeCompare(right.todoId))
+  }
+
+  async function todoCandidates(task) {
     if (!isVerifierTask(task)) return []
     const [watches, acks] = await Promise.all([store.listTodoWatches(), store.listTodoAcks()])
     const decisionById = new Map(acks.map((ack) => [ack.todoId, ack]))
@@ -413,7 +466,13 @@ export function createTodoWatchService(options) {
         || String(left.checkedAt ?? '').localeCompare(String(right.checkedAt ?? ''))
         || String(right.lastSeenAt).localeCompare(String(left.lastSeenAt))
         || left.todoId.localeCompare(right.todoId))
-      .slice(0, TODO_VERIFIER_MAX_TODOS)
+  }
+
+  async function candidateWatches(task) {
+    if (!isVerifierTask(task)) return []
+    // Memory verification checks claim the first slots; TODO watches fill the remaining window.
+    const [memory, todos] = await Promise.all([memoryCandidates(), todoCandidates(task)])
+    return [...memory, ...todos].slice(0, TODO_VERIFIER_MAX_TODOS)
   }
 
   async function hasCandidates(task) {
@@ -432,12 +491,16 @@ export function createTodoWatchService(options) {
       kind: watch.kind,
       status: watch.status,
       lastSeenAt: watch.lastSeenAt,
+      ...(watch.source === 'ips' ? { source: 'ips' } : {}),
     }
   }
 
   async function promptContextFor(task) {
     if (!isVerifierTask(task)) return undefined
     const candidates = await candidateWatches(task)
+    for (const candidate of candidates) {
+      if (candidate.todoId.startsWith('ips:')) promptIpsCandidates.set(candidate.todoId, candidate)
+    }
     const trigger = task?.trigger ?? {}
     const header = [
       `核验窗口：A 股/港股收盘后（交易日 ${trigger.time ?? '16:30'}，${trigger.timezone ?? timeZone}）`,
@@ -459,6 +522,7 @@ export function createTodoWatchService(options) {
         '{"brief":{"headline":"≤24 字","plain":"40–200 字：先写触发了什么，再写核实线索（数据/公告、关键数值、截至时间）"},"results":[{"id":"候选 id","verdict":"triggered|not_triggered|insufficient","confidence":"high|medium|low","evidence":"给用户看的核验依据：结论 + 关键数字，≤120 字","source":"人类可读的来源与口径，如「Wind 日线，截至 11-12 收盘」，≤60 字"}]}',
         'triggered / not_triggered 必须能在工具结果中找到依据；缺数据、只见到媒体转述、口径不一致或条件有歧义一律 insufficient。',
         'evidence 与 source 会原样展示在 TODO 卡片：不要出现内部 ID（data_ds_…、ds_…、art_code）、工具或能力名（wind_stock_kline、fuyao_history、index_quote 等）、采集字段（captured_at、quote_time、as-of、sourceId）、Markdown 或反引号；不要贴工具原文或「来源：」引用块。数据口径用中文写，如「截至 11-12 收盘」；source 没有可读来源就留空。',
+        '若候选 id 以 ips: 开头，可在 results 条目额外给 value（number，指标数值）与 asOf（YYYY-MM-DD）；缺 value 或格式坏按 insufficient 处理，不猜数字。',
         'JSON 必须严格合法：不要尾逗号、注释或省略引号；每条候选都要用候选 id 返回一次。',
         'brief 只写已触发的条目与线索，没有触发就直说；不要写 Markdown、链接或表情，也不要给买卖建议；同样不要写工具名、ID 或 as-of。',
       ].join('\n'),
@@ -483,7 +547,19 @@ export function createTodoWatchService(options) {
         && !decisionCovers(decisionById.get(watch.todoId), watch.lastSeenAt)
         && (snapshot === undefined || snapshot.has(watch.todoId)))
       .sort((left, right) => String(left.todoId).localeCompare(String(right.todoId)))
-    if (candidates.length === 0) {
+    // Apply against the prompt-time snapshot. Re-reading due checks here would drop candidates
+    // that turned fresh during the run and silently discard their collected verdicts.
+    const memoryIds = snapshot === undefined
+      ? [...promptIpsCandidates.keys()]
+      : [...snapshot].filter((id) => typeof id === 'string' && id.startsWith('ips:'))
+    const memoryCandidatesList = memoryIds.map((id) => promptIpsCandidates.get(id) ?? {
+      todoId: id,
+      checkId: id.slice(4),
+      title: id.slice(4),
+      kind: 'verify',
+      source: 'ips',
+    })
+    if (candidates.length === 0 && memoryCandidatesList.length === 0) {
       await notifyPendingInternal()
       return { checked: 0, triggered: [], notTriggered: 0, needsHuman: 0, expired: 0, ...(authoredBrief === undefined ? {} : { brief: authoredBrief }) }
     }
@@ -493,7 +569,7 @@ export function createTodoWatchService(options) {
       .filter((value) => typeof value === 'string' && value.trim().length > 0)
       .join('\n')
     const blocks = sourceBlocksOf(evidenceText, Number.POSITIVE_INFINITY)
-    const todos = candidates.map(candidatePayload)
+    const todos = [...candidates.map(candidatePayload), ...memoryCandidatesList.map(candidatePayload)]
     const results = parseWatchOutput(text, { todos, blocks, sourceText: evidenceText })
     if (results.length === 0 && /"results"\s*:/.test(text)) {
       logger?.warn?.('capital-automation: 核验结果解析为空，候选按数据不足处理')
@@ -576,6 +652,48 @@ export function createTodoWatchService(options) {
         summary.needsHuman += 1
       } else if (status === 'expired') {
         summary.expired += 1
+      }
+    }
+    const ipsService = resolveIpsService()
+    for (const memoryCandidate of memoryCandidatesList) {
+      const result = resultById.get(memoryCandidate.todoId)
+      const verdict = result?.verdict ?? 'insufficient'
+      summary.checked += 1
+      if (ipsService === undefined || typeof ipsService.applyCheckVerification !== 'function') {
+        summary.needsHuman += 1
+        continue
+      }
+      try {
+        const applied = await ipsService.applyCheckVerification({
+          checkId: memoryCandidate.checkId,
+          verdict,
+          ...(result?.confidence === undefined ? {} : { confidence: result.confidence }),
+          ...(result?.evidence === undefined ? {} : { evidence: result.evidence }),
+          ...(result?.source === undefined ? {} : { source: result.source }),
+          ...(result?.value === undefined ? {} : { value: result.value }),
+          ...(result?.asOf === undefined ? {} : { asOf: result.asOf }),
+        }, {
+          channel: 'automation',
+          session_id: typeof run.sessionId === 'string' ? run.sessionId : '',
+          run_id: run.id,
+        })
+        const effective = applied?.ok === true && applied.status !== 'insufficient' && verdict !== 'insufficient'
+          ? verdict
+          : 'insufficient'
+        if (effective === 'triggered') {
+          summary.triggered.push({
+            title: memoryCandidate.title,
+            ...(memoryCandidate.symbol === undefined ? {} : { symbol: memoryCandidate.symbol }),
+            ...(result?.evidence === undefined ? {} : { evidence: result.evidence }),
+          })
+        } else if (effective === 'not_triggered') {
+          summary.notTriggered += 1
+        } else {
+          summary.needsHuman += 1
+        }
+      } catch (error) {
+        logger?.warn?.(`capital-automation: 投资逻辑验证指标核验结果回写失败（${errorText(error)}）`)
+        summary.needsHuman += 1
       }
     }
     await notifyPendingInternal()

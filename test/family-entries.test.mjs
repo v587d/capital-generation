@@ -15,6 +15,7 @@ import * as orchestrationEntry from '../lib/orchestration-entry.js'
 import * as presentEntry from '../lib/present-entry.js'
 import * as timeEntry from '../lib/time-entry.js'
 import * as watchlistEntry from '../lib/watchlist-entry.js'
+import * as ipsEntry from '../lib/ips-entry.js'
 import * as rootExtrasEntry from '../lib/root-extras-entry.js'
 import * as selectedSkillsEntry from '../lib/selected-skills-entry.js'
 import { CAPITAL_ROW_TOOLS, rowTools } from './family-rows.mjs'
@@ -76,6 +77,7 @@ const ENTRIES = {
   '@v587d/capital-generation/tools/present': presentEntry,
   '@v587d/capital-generation/tools/time': timeEntry,
   '@v587d/capital-generation/tools/watchlist': watchlistEntry,
+  '@v587d/capital-generation/tools/ips': ipsEntry,
   '@v587d/capital-generation/tools/root-extras': rootExtrasEntry,
   '@v587d/capital-generation/tools/selected-skills': selectedSkillsEntry,
 }
