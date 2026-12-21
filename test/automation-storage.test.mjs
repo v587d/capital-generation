@@ -66,7 +66,15 @@ test('storage：清理只删 capital-data 的子项，分析结果与用户文�
   t.after(() => rm(root, { recursive: true, force: true }))
   const outside = join(root, 'outside.txt')
   await writeFile(outside, 'outside')
-  await symlink(outside, join(root, 'capital-data', 'escape'))
+  try {
+    await symlink(outside, join(root, 'capital-data', 'escape'))
+  } catch (error) {
+    if (error?.code === 'EPERM' || error?.code === 'EACCES') {
+      t.skip('当前平台不允许创建符号链接')
+      return
+    }
+    throw error
+  }
 
   const cleared = await clearWorkspaceCache(root)
   assert.equal(cleared.bytes, 165)

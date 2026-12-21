@@ -4,7 +4,7 @@ import { apply, readCapitalSettings, LOCAL_FETCH_DEFAULTS } from '../lib/index.j
 import { apply as applyPolicy } from '../lib/policy-entry.js'
 import { apply as applyRootExtras } from '../lib/root-extras-entry.js'
 import { apply as applySelectedSkills } from '../lib/selected-skills-entry.js'
-import { resetRootPolicyProbes, ROOT_AGENT_DENIED_TOOLS, TEAM_DENIED_TOOLS } from '../lib/agents/root-tool-policy.js'
+import { HOST_CUA_DENIED, HOST_CUA_TOOL_NAMES, resetRootPolicyProbes, ROOT_AGENT_DENIED_TOOLS, TEAM_DENIED_TOOLS } from '../lib/agents/root-tool-policy.js'
 import { ROLE_PRESET_IDS, SIBLING_DENIED_TOOLS, resetRolePolicyProbes } from '../lib/agents/role-tool-policy.js'
 import { clearAllSelectedSkillUsage, recordSelectedSkillUsage } from '../lib/agents/skill-usage.js'
 import { collectUndeclaredRequired } from './output-contract.mjs'
@@ -553,15 +553,15 @@ test('apply()：角色会话只减掉焊死的兄弟名字，并原样回到 dc_
   }
 })
 
-test('capital-policy 行必须把 tools 声明成注入：否则三颗闸门静默不装', async () => {
-  // Without inject, ctx.get('tools') is undefined and all three identity gates no-op silently.
+test('capital-policy 行必须把 tools 声明成注入：否则五颗闸门静默不装', async () => {
+  // Without inject, ctx.get('tools') is undefined and all identity gates no-op silently.
   const policy = await import('../lib/policy-entry.js')
   assert.ok(Array.isArray(policy.inject) && policy.inject.includes('tools'),
     'capital-policy 必须 export const inject = ["tools"]（host 平面行读服务只有这一条不静默的路）')
 })
 
-test('apply()：四颗身份闸门都装在插件 ctx（各一次），按人设判定且 fail-open', async () => {
-  // Four identity gates install once, globally, keyed by preset; other presets fail open.
+test('apply()：五颗身份闸门都装在插件 ctx（各一次），按人设判定且 fail-open', async () => {
+  // Five identity gates install once, globally, keyed by preset; other presets fail open.
   process.env.FUYAO_API_KEY = 'smoke-key'
   try {
     const { ctx, pluginGuards, effectResults } = fakeCtx()
@@ -576,18 +576,21 @@ test('apply()：四颗身份闸门都装在插件 ctx（各一次），按人设
     const ocrUrlCall = (agent, arguments_) => ({ name: 'ocr', agent, arguments: arguments_ })
     const siblingCall = (agent) => ({ name: 'interrupt_agent', agent, arguments: { agent: 'x' } })
     const messageCall = (agent, target) => ({ name: 'send_message', agent, arguments: { agent: target, message: 'hi' } })
+    const cuaCall = (agent, name = 'cua_run_code') => ({ name, agent, arguments: { code: 'return 1' } })
     const byName = (call) => pluginGuards.filter((guard) => guard(call) !== undefined)
 
     const fsGuards = byName(writeCall(capital))
     const ocrGuards = byName(ocrUrlCall(capital, { url: 'https://pdf.dfcfw.com/H3_x_1.pdf' }))
     const siblingGuards = byName(siblingCall(junior))
+    const messageGuards = byName(messageCall(capital, 'lead'))
+    const cuaGuards = byName(cuaCall(capital))
     assert.equal(fsGuards.length, 1, '全局 fs 写口 guard 只装一次，不走 agent/created')
     assert.equal(ocrGuards.length, 1, '⛔ `ocr` 的 url 形态 guard 只装一次且必须全局：主 Agent 不自己抓外链，本地解析留给它')
     assert.equal(siblingGuards.length, 1, '兄弟名字 guard 只装一次：可见性减不掉的（与 send_message 焊在同一行）只能在调用期拦')
-    const messageGuards = byName(messageCall(capital, 'lead'))
     assert.equal(messageGuards.length, 1, 'send_message 目标 guard 只装一次：rc.2 树内互发不能只靠人设')
-    assert.equal(pluginGuards.length, 4, `插件 ctx 上的全局闸门就是这四颗（fs / ocr / 兄弟名字 / send_message），多一颗意味着新增了一份按实例安装的身份判据（收到 ${pluginGuards.length}）`)
-    assert.equal(new Set([fsGuards[0], ocrGuards[0], siblingGuards[0], messageGuards[0]]).size, 4, '四颗闸门互不冒充：各认自己的工具名')
+    assert.equal(cuaGuards.length, 1, '宿主 CUA guard 只装一次：rc.3 默认注入的 own-scope 工具只能调用期拦')
+    assert.equal(pluginGuards.length, 5, `插件 ctx 上的全局闸门就是这五颗（fs / ocr / 兄弟名字 / send_message / 宿主 CUA），多一颗意味着新增了一份按实例安装的身份判据（收到 ${pluginGuards.length}）`)
+    assert.equal(new Set([fsGuards[0], ocrGuards[0], siblingGuards[0], messageGuards[0], cuaGuards[0]]).size, 5, '五颗闸门互不冒充：各认自己的工具名')
 
     const guard = fsGuards[0]
     assert.notEqual(guard({ name: 'edit', agent: capital }), undefined, '本 preset 的 edit 被拦')
@@ -617,6 +620,15 @@ test('apply()：四颗身份闸门都装在插件 ctx（各一次），按人设
     assert.match(String(message(messageCall(junior, 'data-collector'))), /只能发给 lead 或 senior-analyst/)
     assert.equal(message(messageCall({ ctx: { preset: ROLE_PRESET_IDS.specialist } }, 'lead')), 'visualization_specialist 不直接发消息：把图表结果作为最终答复返回 data_junior，由它汇总。')
     assert.equal(message(messageCall({ ctx: { preset: 'standard' } }, 'anyone')), undefined, '别的 preset fail-open')
+
+    const cua = cuaGuards[0]
+    assert.equal(cua(cuaCall(capital)), HOST_CUA_DENIED)
+    for (const name of HOST_CUA_TOOL_NAMES) {
+      assert.equal(cua(cuaCall(capital, name)), HOST_CUA_DENIED)
+      assert.equal(cua(cuaCall(junior, name)), HOST_CUA_DENIED, `角色同样拒绝 ${name}`)
+      assert.equal(cua(cuaCall({ ctx: { preset: 'standard' } }, name)), undefined, `别的 preset 的 ${name} 放行（fail-open）`)
+    }
+    assert.equal(cua({ name: 'read', agent: capital, arguments: {} }), undefined, '非 CUA 工具不拦')
     assert.doesNotThrow(() => fakeCtx().pluginGuards)
     // Clear denial records so later deepEqual probe assertions start clean.
     resetRootPolicyProbes()

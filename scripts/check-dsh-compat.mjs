@@ -93,7 +93,7 @@ const probes = [
         }
         // Nested packages ship via the root package's files list, so accept either owner.
         const rootManifest = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))
-        const packedPath = join(owner, resolved).replace(/^\.\//, '')
+        const packedPath = join(owner, resolved).replace(/^\.\//, '').replaceAll('\\', '/')
         const shipped = (manifest.files ?? []).some((entry) => resolved === entry || resolved.startsWith(`${entry}/`))
           || (rootManifest.files ?? []).some((entry) => packedPath === entry || packedPath.startsWith(`${entry}/`))
         if (!shipped) return { status: FAIL, detail: `${packedPath} 存在但不在 files 列表里，发布后客户端 bundle 会丢失` }
@@ -920,13 +920,14 @@ const probes = [
         ['exclusive 是单条 barrier，parallel 才能凑进并发池', /mode === 'parallel' \? planned\.slice\(next\) : \[first\]/, batch, batchFile],
         ['池的启动门仍然是 inFlight.size < 上限', /inFlight\.size < maxParallelToolCalls/, batch, batchFile],
         ['批量上限缺省时回落 DEFAULT_MAX_PARALLEL_TOOL_CALLS（=10）', /maxParallelToolCalls \?\? DEFAULT_MAX_PARALLEL_TOOL_CALLS/, batch, batchFile],
-        ['native root registry 仍通过 ctx.tools.setRoot 安装', /ctx\.tools\.setRoot\(new NativeToolRegistry\(\)\)/, native, nativeFile],
+        ['native root registry 仍通过 ctx.tools.setRoot 安装（rc.3 起支持可选 config.allow，默认路径仍直接装 root）',
+          /const root = new NativeToolRegistry\(\)[\s\S]{0,200}?ctx\.tools\.setRoot\(root\)/, native, nativeFile],
         ['PTC 根注册表默认并发上限仍是 10', /maxParallelSubCalls: z\.natural\(\)\.min\(1\)\.default\(10\)/, ptcSource, ptcSourceFile],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , , source]) => `${label}（${source}）`)
       return missing.length === 0
-        ? { status: PASS, detail: '并发分类器仍是"严格 true 才 parallel、其余 fail-closed"，池默认上限 10' }
+        ? { status: PASS, detail: '并发分类器仍是"严格 true 才 parallel、其余 fail-closed"，池默认上限 10，native root 经 setRoot 安装' }
         : { status: FAIL, detail: `框架并发池契约变了：${missing.join(' / ')}（见账本 L30；改本仓的并发声明与 skill 纪律，不要改探针）` }
     },
   },
@@ -1259,7 +1260,7 @@ const probes = [
   {
     id: 'L40',
     title: '插件兼容闸门：manifest 的 `engines.dsh` 单独决定（有则忽略 peer），预发布参与比较，窗口外拒载',
-    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.3 基线：>=0.3.0-rc.2 <0.3.1-0），peer 用同一区间只为'
+    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.3 基线：>=0.3.0-rc.3 <0.3.1-0），peer 用同一区间只为'
       + ' 安装期解析。宿主若改成"engines 与 peer 都查"、或去掉 includePrerelease、或改成窗口外只警告，'
       + ' 症状都不是报错：0.3.0 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
       + ' 0.3.1 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
@@ -1291,7 +1292,7 @@ const probes = [
         return { status: FAIL, detail: `${file} 不再导出 evaluatePluginCompatibility` }
       }
       const verdict = (host, candidate = manifest) => evaluatePluginCompatibility(candidate, {}, host) === undefined
-      const table = [['0.3.0-rc.2', true], ['0.3.0-rc.3', true], ['0.3.0', true], ['0.3.1-rc.1', false], ['0.4.0-rc.1', false]]
+      const table = [['0.3.0-rc.2', false], ['0.3.0-rc.3', true], ['0.3.0-rc.4', true], ['0.3.0', true], ['0.3.1-rc.1', false], ['0.4.0-rc.1', false]]
       const wrong = table.filter(([host, want]) => verdict(host) !== want).map(([host, want]) => `${host}（应${want ? '放行' : '拒绝'}）`)
       if (wrong.length > 0) {
         return { status: FAIL, detail: `支持窗口判定不对：${wrong.join(' / ')}（engines.dsh = ${range}）` }
@@ -1305,7 +1306,53 @@ const probes = [
       if (verdict('0.3.0-rc.3', peersOnly)) {
         return { status: FAIL, detail: '没有 engines.dsh 时 peer 不再拦：宿主闸门的兜底方向变了' }
       }
-      return { status: PASS, detail: `engines.dsh = ${range}：rc.2 / rc.3 / 0.3.0 放行，0.3.1 / 0.4.0 拒绝，peer 仅在无 engines 时生效` }
+      return { status: PASS, detail: `engines.dsh = ${range}：rc.3 / rc.4 / 0.3.0 放行，rc.2 / 0.3.1 / 0.4.0 拒绝，peer 仅在无 engines 时生效` }
+    },
+  },
+  {
+    id: 'L41',
+    title: '宿主 Computer Use 默认开启（rc.3 Windows/macOS）→ 非 ptc Agent 自有 scope 注入 cua_run_code；Capital 全局闸门在调用期拒绝 cua / cua_run_code',
+    why: 'rc.3 把 ui-cua.enabled 与 offerSkill 默认改成 true，并把 cua_run_code 注册进每个非 ptc Agent 的 own scope'
+      + '（createScope(agent.ctx, agent) + tools.include）；own scope 不受 tools.restrict 约束，角色 allow-list 与根 deny'
+      + ' 都删不掉它（2026-12-21 实测：Capital 根与五颗角色工具表都多出 cua_run_code）。若不设调用期闸门，'
+      + ' data_collector / retriever 等叶子会凭空获得桌面操作面，破坏角色边界；若闸门 fail-closed 认错身份，'
+      + ' standard / chat 等别的 preset 的 CUA 会被误杀。',
+    run() {
+      const cuaPatchFile = join(PKG('dsh-web-app'), 'cua.patch.yml')
+      const cuaPatch = readIfPresent(cuaPatchFile)
+      if (cuaPatch === undefined) return { status: FAIL, detail: `读不到 ${cuaPatchFile}` }
+      const cuaIndexFile = join(PKG('dsh-cua'), 'src/index.ts')
+      const cuaIndex = readIfPresent(cuaIndexFile)
+      if (cuaIndex === undefined) return { status: FAIL, detail: `读不到 ${cuaIndexFile}` }
+      const cuaConfigFile = join(PKG('dsh-cua'), 'src/config.ts')
+      const cuaConfig = readIfPresent(cuaConfigFile)
+      if (cuaConfig === undefined) return { status: FAIL, detail: `读不到 ${cuaConfigFile}` }
+      const cuaRegistrationFile = join(PKG('dsh-cua'), 'src/tool-registration.ts')
+      const cuaRegistration = readIfPresent(cuaRegistrationFile)
+      if (cuaRegistration === undefined) return { status: FAIL, detail: `读不到 ${cuaRegistrationFile}` }
+      const rootPolicyFile = join(ROOT, 'src', 'agents', 'root-tool-policy.ts')
+      const rootPolicy = readIfPresent(rootPolicyFile)
+      if (rootPolicy === undefined) return { status: FAIL, detail: '读不到 src/agents/root-tool-policy.ts' }
+      const policyEntryFile = join(ROOT, 'src', 'policy-entry.ts')
+      const policyEntry = readIfPresent(policyEntryFile)
+      if (policyEntry === undefined) return { status: FAIL, detail: '读不到 src/policy-entry.ts' }
+      const checks = [
+        ['dsh-web-app 仍由 cua.patch.yml 挂 ui-cua（仅 macOS/Windows）', /id: ui-cua[\s\S]{0,120}name: '@deepseek-ai\/dsh-cua'[\s\S]{0,200}disabled: !!js "process\.platform !== 'darwin' && process\.platform !== 'win32'"/, cuaPatch, cuaPatchFile],
+        ['ui-cua 默认开启（enabled default true）', /enabled: Schema\.boolean\(\)\.default\(true\)\.volatile\(\)/, cuaIndex, cuaIndexFile],
+        ['原生 provider 默认注册 computer-use skill（offerSkill default true）', /offerSkill: Schema\.boolean\(\)\.default\(true\)/, cuaConfig, cuaConfigFile],
+        ['默认 raw cua 只给 ptc preset，其余 Agent 走 cua_run_code', /agentPreset:[\s\S]{0,120}\.default\('ptc'\)/, cuaConfig, cuaConfigFile],
+        ['cua_run_code 经 include 进入 Agent 自己的 scope（raw 才 register）', /source instanceof PtcToolRegistry \? scope\.tools\.include\(source\) : scope\.tools\.register\(source\)/, cuaRegistration, cuaRegistrationFile],
+        ['Agent scope 以 agent 对象为 key（own layer 不受 restrict 约束）', /const scope = createScope\(agent\.ctx, agent\)/, cuaRegistration, cuaRegistrationFile],
+        ['运行期程序工具名固定为 cua_run_code', /name: 'cua_run_code'/, cuaRegistration, cuaRegistrationFile],
+        ['Capital 名单覆盖 cua 与 cua_run_code 两个名字', /HOST_CUA_TOOL_NAMES = \['cua', 'cua_run_code'\] as const/, rootPolicy, rootPolicyFile],
+        ['Capital 根与角色共用调用期闸门并记录拒绝', /export function registerHostCuaGuard\(ctx: PolicyContext\)[\s\S]{0,1400}?recordGuardDecision\(ctx, execution, String\(execution\?\.name\)\)/, rootPolicy, rootPolicyFile],
+        ['capital-policy 行注册 CUA 闸门', /registerHostCuaGuard\(policy\)/, policyEntry, policyEntryFile],
+      ]
+      const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
+        .map(([label, , , source]) => `${label}（${source}）`)
+      return missing.length === 0
+        ? { status: PASS, detail: 'ui-cua 默认开启 / cua_run_code 注入 own scope 的形状仍在；六颗 Capital preset（根 + 五角色）由全局闸门拒绝两个 CUA 名字，别的 preset fail-open' }
+        : { status: FAIL, detail: `CUA 适配契约变了：${missing.join(' / ')}（见账本 L41；先确认 Capital 的 CUA 调用期边界，再动探针）` }
     },
   },
 ]

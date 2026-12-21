@@ -23,7 +23,7 @@
 
 ## 2. 人设（persona）承载与官方语义
 
-实测 `dsh 0.3.0-rc.2`（`test/persona.test.mjs` 对着本机 dsh 核对字段名），两层载体注册的是
+实测 `dsh 0.3.0-rc.3`（`test/persona.test.mjs` 对着本机 dsh 核对字段名），两层载体注册的是
 **同一个 system-prompt 节名**：
 
 | 载体 | 位置 | 字段 | 生效范围 |
@@ -141,6 +141,10 @@
   没有这两个名字，所以从 `ROOT_AGENT_DENIED_TOOLS` 清掉；但 2026-10-20 的 web profile 里 AnySearch
   会补注册 `web_fetch`，它因此出现在所有 preset 的工具表里。**没挂行不等于看不见**：要收窄就加回根侧/
   角色名单（逐名 restrict 容忍 absent），或关掉宿主 provider；别拿组合表当宿主工具的隔离证明。
+  **0.3.0-rc.3 起 Windows/macOS 的 `ui-cua` 默认开启**：非 ptc Agent 的 own scope 被注入
+  `cua_run_code`（`tools.restrict` 只过滤继承层，角色 allow-list 与根 deny 都删不掉），因此由第五颗
+  全局调用期闸门 `registerHostCuaGuard` 对六颗 Capital preset 拒 `cua` / `cua_run_code`、别的 preset
+  fail-open（账本 L41；`ROOT_AGENT_DENIED_TOOLS` 同时点名，覆盖 raw 全局注册配置）。
 - 不用 `dsh-time-context` 行：它每个 step 自动注入时钟读数，与自研 `get_local_datetime`
   重复；时间读数只来自后者（会话组作用域内注册，主 Agent 与全部子 Agent 共享，支持
   `timezone` 换算）。

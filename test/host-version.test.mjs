@@ -31,7 +31,7 @@ test('支持窗口：engines.dsh 是唯一声明，两个 dsh peer 与它同区�
 test('挂载期告警：只对"检测得到、且不是验证基线"的宿主发出', () => {
   assert.equal(unverifiedHostWarning(VERIFIED_DSH_VERSION), undefined, '验证基线本身不许报警')
   assert.equal(unverifiedHostWarning(undefined), undefined, '检测不到宿主时静默：未知不等于不兼容')
-  for (const host of ['0.3.0', '0.3.0-rc.3', '0.3.0-rc.4']) {
+  for (const host of ['0.3.0', '0.3.0-rc.4']) {
     const line = unverifiedHostWarning(host)
     assert.ok(line?.includes(host), `宿主 ${host} 应有一条点名版本的 warn`)
     assert.ok(line.includes(VERIFIED_DSH_VERSION), 'warn 必须同时给出本版验证基线')

@@ -403,14 +403,14 @@ function probeSource() {
     `    result.pythonRuntime = Boolean(ctx.get('pythonRuntime'))`,
     `    if (!result.pythonRuntime) result.problems.push('python-runtime 未提供 pythonRuntime（分析环境无法准备/探测）')`,
     `    // 身份闸门必须真的落在宿主的 global guard 层：capital-policy 行不声明 inject 时`,
-    `    // ctx.get('tools') 在 boot 期解析成 undefined（不抛错），三颗闸门就静默不装`,
+    `    // ctx.get('tools') 在 boot 期解析成 undefined（不抛错），五颗闸门就静默不装`,
     `    //（2026-10-15 起的 fs 写口 guard 一直是这个形状，被 tool-fs 的行级开关掩护住）。`,
     `    try {`,
     `      const tools = ctx.get('tools')`,
     // 0.2.2 split guards into their own ScopedLayers (`tools.guards`); `tools.layers` now holds tools only.
     `      const guards = tools?.guards?.global ? [...tools.guards.global.guards.values()] : []`,
     `      result.identityGuards = guards.filter((guard) => /recordGuardDecision/.test(String(guard))).length`,
-    `      if (result.identityGuards < 4) result.problems.push('宿主 global guard 层里只有 ' + result.identityGuards + '/4 颗本仓身份闸门（fs 写口 / ocr 形态 / 兄弟名字 / send_message 目标）：guard 面没拿到，闸门静默不装')`,
+    `      if (result.identityGuards < 5) result.problems.push('宿主 global guard 层里只有 ' + result.identityGuards + '/5 颗本仓身份闸门（fs 写口 / ocr 形态 / 宿主 CUA / 兄弟名字 / send_message 目标）：guard 面没拿到，闸门静默不装')`,
     `      // 角色/根的宿主白名单依赖 0.3 runtime 的 tools.names(scope).restrictable（d.ts 私有，JS runtime 可读）。`,
     `      const names = tools?.names?.(undefined)`,
     `      result.hostView = typeof names?.restrictable?.size === 'number' ? names.restrictable.size : null`,
@@ -472,7 +472,7 @@ function prepareSkeleton(name) {
   const profile = join(SANDBOX, 'profiles', name)
   const link = join(profile, 'node_modules', PACKAGE_NAME)
   mkdirSync(dirname(link), { recursive: true })
-  symlinkSync(ROOT, link, 'dir')
+  symlinkSync(ROOT, link, 'junction')
   writeFileSync(join(profile, 'package.json'), `${JSON.stringify({
     name: `dsh-profile-scratch-${name}`,
     private: true,
@@ -711,7 +711,7 @@ try {
       console.log(`smoke-boot: ${probe.hostRuntime === true ? '✅' : '❌'} host runtime capitalChartRuntime（${probe.hostRuntime === true ? 'present' : 'absent'}）`)
       console.log(`smoke-boot: ${probe.pythonRuntime === true ? '✅' : '❌'} host runtime pythonRuntime（${probe.pythonRuntime === true ? 'present' : 'absent'}）`)
       console.log(`smoke-boot: ${probe.ptcRow === 2 && probe.ptcRuntime === true ? '✅' : '❌'} data_junior PTC：tool-presentation fiberState=${probe.ptcRow ?? '读不到'}，ptcRuntime=${probe.ptcRuntime === true ? 'present' : 'absent'}`)
-      console.log(`smoke-boot: ${probe.identityGuards === 4 ? '✅' : '❌'} 身份闸门在宿主 global guard 层：${probe.identityGuards ?? '读不到'} / 4 颗（fs 写口 + ocr 形态 + 兄弟名字 + send_message 目标）`)
+      console.log(`smoke-boot: ${probe.identityGuards === 5 ? '✅' : '❌'} 身份闸门在宿主 global guard 层：${probe.identityGuards ?? '读不到'} / 5 颗（fs 写口 + ocr 形态 + 宿主 CUA + 兄弟名字 + send_message 目标）`)
       console.log(`smoke-boot: ${typeof probe.hostView === 'number' && probe.hostView > 0 ? '✅' : '❌'} 宿主 tools.names(scope).restrictable 可读：global restrictable=${probe.hostView ?? '读不到'}（角色在 agent scope 上取同一属性）`)
       console.log(`smoke-boot: ${probe.presetRows?.every((row) => row.state === 2) ? '✅' : '❌'} 关键预设行：${JSON.stringify(probe.presetRows ?? [])}`)
       console.log(`smoke-boot: ${probe.entry === 'present' && typeof probe.localFetchEnabled === 'boolean' ? '✅' : '❌'} settings 条目 ${SETTINGS_ENTRY_ID}：${probe.entry}，retriever.localFetch.enabled=${probe.localFetchEnabled}`)

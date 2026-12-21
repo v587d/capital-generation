@@ -52,8 +52,8 @@
   Agent、后选人设**（`agentPresets.select()` = `recompose(agent.ctx)` 再 `session.append("agent-preset/selected")`，
   账本 L32），created 那一刻读到的还是创建默认值——装在 created 上的身份闸门对**手开模式一次都不触发**
   （症状：手开 Capital 的 `ocr` `url` 形态真的打到了上游，`dc_status` 里连一条拒绝记录都没有）。
-  `tools.guard()` 按 `exec.agent` 判定、与实例绑哪层无关，所以四颗身份闸门（fs 写口 / `ocr` 形态 /
-  兄弟名字 `interrupt_agent`+`list_agents` / `send_message` 目标）都**全局装在插件 ctx 上、各一次**；
+  `tools.guard()` 按 `exec.agent` 判定、与实例绑哪层无关，所以五颗身份闸门（fs 写口 / `ocr` 形态 / 宿主 CUA /
+  兄弟名字 `interrupt_agent`+`list_agents` / `send_message` 目标）都**全局装在插件 ctx 上、各一次**；rc.3 默认在 Windows/macOS 开启 `ui-cua`，非 ptc Agent 的 own scope 会多出 `cua_run_code`（`tools.restrict` 删不掉），由 `hostCuaGuardReasonFor` 调用期拒 `cua` / `cua_run_code`、别的 preset fail-open（账本 L41）；
   `agent/created` 只剩两处 restrict（根收敛 + 角色可见性），它们管的是**被委派子会话**那一支
   （可见性真能减掉，手开那一支减不掉）。rc.2 允许整棵树任意互发，`send_message` 闸门按 §5.2
   邻接表收边（根只发直系、同行边见表、specialist 不发）；目标表在 `src/agents/messaging-policy.ts`

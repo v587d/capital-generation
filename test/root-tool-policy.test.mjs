@@ -4,6 +4,8 @@ import {
   CAPITAL_PRESET_ID,
   FS_WRITE_READ_ONLY,
   FS_WRITE_TOOL_NAMES,
+  HOST_CUA_DENIED,
+  HOST_CUA_TOOL_NAMES,
   HOST_WEB_DENIED_TOOLS,
   OCR_ROOT_URL_DENIED,
   OCR_TOOL_NAME,
@@ -12,11 +14,13 @@ import {
   SHELL_TOOL_NAMES,
   TEAM_DENIED_TOOLS,
   fsWriteGuardReasonFor,
+  hostCuaGuardReasonFor,
   isCapitalAgent,
   isRootAgent,
   ocrFormGuardReasonFor,
   ocrUrlFormRequested,
   registerFsWriteGuard,
+  registerHostCuaGuard,
   registerRootOcrGuard,
   registerRootToolPolicy,
   resetRootPolicyProbes,
@@ -377,6 +381,60 @@ test('fsWriteGuardReasonFor：write / edit / apply_patch 对本插件的根与�
   assert.match(FS_WRITE_READ_ONLY, /write/)
   assert.match(FS_WRITE_READ_ONLY, /edit/)
   assert.match(FS_WRITE_READ_ONLY, /apply_patch/)
+})
+
+test('hostCuaGuardReasonFor：cua / cua_run_code 对全部 Capital preset 关闭；别的 preset 与身份不明 fail-open', () => {
+  const ctx = { get: () => ({ composedPreset: (agentCtx) => agentCtx?.preset }) }
+  const guard = hostCuaGuardReasonFor(ctx)
+  const capital = { ctx: { preset: CAPITAL_PRESET_ID } }
+  assert.deepEqual([...HOST_CUA_TOOL_NAMES], ['cua', 'cua_run_code'], '名单覆盖 raw cua 与 rc.3 默认注入的 cua_run_code')
+  for (const name of HOST_CUA_TOOL_NAMES) {
+    assert.ok(ROOT_AGENT_DENIED_TOOLS.includes(name), `根侧名单必须同时点名 ${name}`)
+    assert.equal(guard({ name, agent: capital }), HOST_CUA_DENIED)
+    for (const role of Object.values(ROLE_PRESET_IDS)) {
+      assert.equal(guard({ name, agent: { ctx: { preset: role } } }), HOST_CUA_DENIED, `角色 ${role} 也不能调用 ${name}`)
+    }
+    assert.equal(guard({ name, agent: { ctx: { preset: 'standard' } } }), undefined, '别的 preset 的 CUA 放行（fail-open）')
+    assert.equal(guard({ name, agent: { ctx: {} } }), undefined, '认领不出 preset 就放行')
+    assert.equal(hostCuaGuardReasonFor({ get: () => undefined })({ name, agent: capital }), undefined, 'registry 读不到就放行')
+    assert.equal(hostCuaGuardReasonFor({ get: () => ({ composedPreset: () => { throw new Error('boom') } }) })({ name, agent: capital }), undefined)
+  }
+  for (const name of ['read', 'write', 'describe_dataset', 'web_retriever_fetch', undefined]) {
+    assert.equal(guard({ name, agent: capital }), undefined, `${name} 不是 CUA 工具，闸门不得插手`)
+  }
+  assert.equal(guard({ name: 'cua_run_code' }), undefined)
+  assert.equal(guard(undefined), undefined)
+  assert.match(HOST_CUA_DENIED, /cua_run_code/)
+  assert.match(HOST_CUA_DENIED, /工具面/)
+})
+
+test('registerHostCuaGuard：全局装一次，拒绝记入现场，guard 不可用 / 抛错都不外抛', () => {
+  resetRootPolicyProbes()
+  const guards = []
+  const disposed = []
+  const tools = { guard: (guard) => { guards.push(guard); return () => { disposed.push('guard') } } }
+  let release
+  const ctx = {
+    get: (name) => (name === 'agentPresets' ? { composedPreset: (agentCtx) => agentCtx?.preset } : name === 'tools' ? tools : undefined),
+    effect: (callback) => { release = callback(); return () => {} },
+  }
+  registerHostCuaGuard(ctx)
+  registerHostCuaGuard(ctx)
+  assert.equal(guards.length, 1, '全局 CUA 闸门只装一次')
+  assert.equal(guards[0]({ name: 'cua_run_code', agent: { session: { id: 's-cua' }, ctx: { preset: CAPITAL_PRESET_ID } } }), HOST_CUA_DENIED)
+  const last = rootPolicyProbes().at(-1)
+  assert.deepEqual(
+    { outcome: last.outcome, preset_id: last.presetId, agent_id: last.agentId, root: last.root, denied: last.denied },
+    { outcome: 'guard-denied', preset_id: CAPITAL_PRESET_ID, agent_id: 's-cua', root: true, denied: ['cua_run_code'] })
+  release()
+  assert.deepEqual(disposed, ['guard'], 'disposer 由 ctx.effect 持有并随 fiber 释放')
+  assert.doesNotThrow(() => registerHostCuaGuard({}))
+  assert.doesNotThrow(() => registerHostCuaGuard({ get: () => undefined }))
+  const warnings = []
+  registerHostCuaGuard({ tools: {}, logger: { warn: (message) => warnings.push(String(message)) } })
+  assert.match(warnings.join('\n'), /CUA 闸门没装上/, 'guard 面不可用必须 warn')
+  assert.doesNotThrow(() => registerHostCuaGuard({ tools: { guard: () => { throw new Error('boom') } } }))
+  resetRootPolicyProbes()
 })
 
 test('registerFsWriteGuard：全局装一次（不按 agent 装），拒绝要留下现场记录，guard 不可用 / 抛错都不外抛', () => {

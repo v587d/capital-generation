@@ -277,26 +277,9 @@ const EM = [
       revisit: '2027-01-12',
     },
   }),
-  // push2 系（个股基本面 / ST 名单）：字段已用录制真报文验证，但 2026-11-22 16:00 后本机出口对该域名
-  // 连续 46 次 fetch failed（同日 15:54 还 200），与 eastmoney_sector_rotation 的视角差异同因，先挂影子。
-  ds('eastmoney', 'eastmoney_security_profile', 'daily', { ticker: A_SHARE }, {
-    expect: { minRows: 1 },
-    shadow: {
-      since: '2026-11-22',
-      verdict: 'fetch failed（出口视角）',
-      evidence: '2026-11-22 16:26 前 46 次生产请求全部 fetch failed（9 个用例）；同日 15:54/16:00 同域名曾 HTTP 200，不是上游业务码',
-      revisit: '2026-12-20',
-    },
-  }),
-  ds('eastmoney', 'eastmoney_st_stock_list', 'daily', {}, {
-    expect: { minRows: 1 },
-    shadow: {
-      since: '2026-11-22',
-      verdict: 'fetch failed（出口视角）',
-      evidence: '与 eastmoney_security_profile 同一次专项探针：push2 域名 46 次请求全部传输层失败，datacenter 同刻 17/17 正常',
-      revisit: '2026-12-20',
-    },
-  }),
+  // push2 系（个股基本面 / ST 名单）：2026-12-21 复核到期，上海移动出口两条真打都 PASS，撤影转 active。
+  ds('eastmoney', 'eastmoney_security_profile', 'daily', { ticker: A_SHARE }, { expect: { minRows: 1 } }),
+  ds('eastmoney', 'eastmoney_st_stock_list', 'daily', {}, { expect: { minRows: 1 } }),
   // 事件包（datacenter 同链路，实测可用）。排序键唯一性已在 description 与实测里钉住。
   ds('eastmoney', 'eastmoney_institution_research', 'daily', { start_date: dayShift(-30), end_date: dayShift(-1), page: 1, size: 3 }, { expect: { minRows: 1 } }),
   ds('eastmoney', 'eastmoney_holder_change', 'daily', { start_date: dayShift(-30), end_date: dayShift(-1), page: 1, size: 3 }, { expect: { minRows: 1 } }),

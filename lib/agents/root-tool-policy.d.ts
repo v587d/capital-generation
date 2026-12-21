@@ -6,6 +6,9 @@
 export declare const RETRIEVAL_DENIED_TOOLS: readonly ["anysearch_search", "web_retriever_fetch", "wind_docs_announcements", "wind_docs_news", "cls_telegraph", "wscn_lives", "cninfo_irm", "cninfo_announcements", "sseinfo_qa", "eastmoney_724", "eastmoney_stock_news", "eastmoney_reports", "eastmoney_announcements", "eastmoney_announcement_body", "sina_reports", "ths_eps_forecast"];
 /** Generic host web entry points; the only outbound surface is web_retriever's named tools. */
 export declare const HOST_WEB_DENIED_TOOLS: readonly ["web_fetch", "anysearch_batch_search", "anysearch_capabilities"];
+/** Host Computer Use tools; rc.3 enables ui-cua by default on Windows/macOS. Non-ptc agents get
+ * cua_run_code in their own scope, which tools.restrict cannot remove, so this is a call-level gate. */
+export declare const HOST_CUA_TOOL_NAMES: readonly ["cua", "cua_run_code"];
 export declare const OCR_TOOL_NAME = "ocr";
 /** Name-level deny cannot express the form distinction; this is a call-level guard. */
 export declare const OCR_ROOT_URL_DENIED: string;
@@ -18,7 +21,7 @@ export declare const SHELL_TOOL_NAMES: readonly ["bash", "pwsh"];
  * four tools on every Capital agent; the `team:policy` prompt section is host-owned and cannot be
  * removed by a name deny, so Capital intentionally ignores that text. */
 export declare const TEAM_DENIED_TOOLS: readonly ["team_task_create", "team_task_list", "team_task_get", "team_task_update"];
-export declare const ROOT_AGENT_DENIED_TOOLS: readonly ["render_chart", "prepare_chart_source", "team_task_create", "team_task_list", "team_task_get", "team_task_update", "anysearch_search", "web_retriever_fetch", "wind_docs_announcements", "wind_docs_news", "cls_telegraph", "wscn_lives", "cninfo_irm", "cninfo_announcements", "sseinfo_qa", "eastmoney_724", "eastmoney_stock_news", "eastmoney_reports", "eastmoney_announcements", "eastmoney_announcement_body", "sina_reports", "ths_eps_forecast", "web_fetch", "anysearch_batch_search", "anysearch_capabilities", "write", "edit", "apply_patch"];
+export declare const ROOT_AGENT_DENIED_TOOLS: readonly ["render_chart", "prepare_chart_source", "team_task_create", "team_task_list", "team_task_get", "team_task_update", "anysearch_search", "web_retriever_fetch", "wind_docs_announcements", "wind_docs_news", "cls_telegraph", "wscn_lives", "cninfo_irm", "cninfo_announcements", "sseinfo_qa", "eastmoney_724", "eastmoney_stock_news", "eastmoney_reports", "eastmoney_announcements", "eastmoney_announcement_body", "sina_reports", "ths_eps_forecast", "web_fetch", "anysearch_batch_search", "anysearch_capabilities", "cua", "cua_run_code", "write", "edit", "apply_patch"];
 export declare const CAPITAL_PRESET_ID = "capital-generation";
 export interface ToolRestriction {
     allow?: readonly string[];
@@ -103,6 +106,10 @@ export declare const FS_WRITE_READ_ONLY: string;
  * only shrinks children. Fail open unless a Capital preset is confirmed. */
 export declare function fsWriteGuardReasonFor(ctx: PolicyContext): (execution: GuardedExecution) => string | undefined;
 export declare function registerFsWriteGuard(ctx: PolicyContext): void;
+export declare const HOST_CUA_DENIED: string;
+export declare function hostCuaGuardReasonFor(ctx: PolicyContext): (execution: GuardedExecution) => string | undefined;
+/** Global call-level gate for host Computer Use tools; fails open on unknown/other presets. */
+export declare function registerHostCuaGuard(ctx: PolicyContext): void;
 export interface RootToolPolicyOptions {
     /** false = record only. Host policy now keeps deny on: host-global tools are not closed by rows. */
     deny?: boolean;

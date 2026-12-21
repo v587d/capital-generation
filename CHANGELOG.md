@@ -7,6 +7,22 @@
 - **第三位（patch）**：不破坏既有工具 / 配置 / 会话的新增与修复（如 2.1.1、2.1.2）。
 - **第二位（minor）**：有需要用户知晓的行为变更，且段内附迁移说明（如 2.1.0 的图表呈现通道重做、2.2.0 的数据源与检索来源扩容、2.4.0 的**必须换宿主版本**、2.9.0 的选择器收敛与质检前置——本插件自己的工具与数据契约没变，所以只抬第二位）。
 
+## [2.43.0] - 2026-12-21
+
+适配 DSH `0.3.0-rc.3`：把宿主基线与验证版本抬到 rc.3，并封住 rc.3 在 Windows / macOS 上默认开启的 Computer Use 入口；插件对外工具、数据、配置、存储 schema 与会话格式不变。
+
+### Changed
+
+- **DSH 基线升级到 `0.3.0-rc.3`**：`engines.dsh` 与两个 dsh peer 改为 `>=0.3.0-rc.3 <0.3.1-0`，`VERIFIED_DSH_VERSION` 同步，CLI / 桌面端不再对 rc.3 宿主打印「未逐项验证」告警。Cordis 对齐 `~4.2.1`、Schemastery 对齐 `^3.20.1`，lockfile 重建；三个 dsh devDependencies 精确 pin `0.3.0-rc.3`，避免 `^` 在已发布的 rc.4 上解析到未验证版本。CI 的账本安装版本、README 徽章 / NOTE / FAQ、CONTRIBUTING 与 preset 文档同步。
+- **宿主 Computer Use 边界（0.3.0-rc.3 默认行为）**：rc.3 在 Windows / macOS 默认开启 `ui-cua`，并把 `cua_run_code` 注入每个非 `ptc` Agent 的 own scope；own scope 不受 `tools.restrict` 约束，原有的根 deny / 角色 allow-list 都删不掉它（实测 Capital 六颗 preset 的工具表全部多出 `cua_run_code`）。`capital-policy` 新增第五颗全局调用期闸门 `registerHostCuaGuard`：对六颗 Capital preset 的 `cua` / `cua_run_code` 调用一律拒绝并记入 `dc_status` 的 `agent_tool_policy`，对 standard / chat 等其他 preset fail-open；`ROOT_AGENT_DENIED_TOOLS` 同时点名两个名字以覆盖 raw 全局注册配置。
+- **数据源契约影子复核**：`eastmoney_security_profile` / `eastmoney_st_stock_list` 的 2026-12-20 复核日到期，按本机上海出口重打两条均 PASS，撤影转回 active。
+- **账本与验证工具**：新增探针 **L41** 钉住 rc.3 的 CUA 默认开启、own-scope 注入形状与本仓闸门注册；L30 同步 `dsh-tool-registry-native` 的 rc.3 `setRoot(root)` + 可选 `config.allow` 形状；L40 判定表改为 rc.3 区间（rc.3 / rc.4 / 0.3.0 放行，rc.2 / 0.3.1 / 0.4.0 拒绝）。修掉 L2 探针在 Windows 上把 `join()` 产生的反斜杠路径当成不在 `files` 列表的误报；`smoke:boot` 在 Windows 改用 junction 建立 scratch profile 软链，不再要求管理员 / 开发者模式。账本与新增升级分析 `docs/reference/host-upgrade-analysis-0.3.0-rc.2-to-0.3.0-rc.3.md` 同步。
+
+### Notes
+
+- **迁移说明**：本版支持 DSH `>=0.3.0-rc.3 <0.3.1-0`（0.3.0-rc.2 会被启动拒载）。升级顺序：先把宿主升到 `0.3.0-rc.3` 或更新的 0.3.0 系列版本，再更新插件，最后重启宿主进程并刷新页面。工具入参 / 返回、配置、存储 schema 与会话格式不变，无需数据迁移。
+- **验证**：`npm run check:dsh` **37 条**接口账本对 `0.3.0-rc.3` 全部通过；`smoke:boot` 真启动全绿（预设与角色 `broken=null`、24/24 族行、PTC、5 颗身份闸门、watchlist / automation / national-team / skills 自注册路由匿名 401 / cookie 200、settings/插件页 15 行、重复声明预设反向对照）；`npm test` 全量 **2303 条（2298 pass / 0 fail / 5 skip；skip 含本机 Windows 不允许创建符号链接而按平台跳过的 storage 用例与本地 Python 哨兵，WSL 复核 `automation-storage` / `contract-registry` 29/29 全过）**。
+
 ## [2.42.2] - 2026-12-18
 
 CI 稳定性修复：消除 Windows runner 上偶发失败的排队上限用例，运行时代码与 2.42.1 完全一致。
