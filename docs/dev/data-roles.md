@@ -37,8 +37,7 @@
     `@deepseek-ai/dsh-tool-registry-ptc`）；程序只调度
     已授权工具与做算术，**不是取数通道**，也不读 `capital-data/**` 落盘（§1.6 → `bash-gate.md`）。
     外层 `run_code` 结果只走宿主的 `tool-result-pruner`（8192），本仓不新设第二道闸门；程序只
-    `return` 结论是纪律，不是 gate。逐行 / 序列级分析派 `senior-analyst`（§1.9）：它只消费 ref、
-    不读 rows。
+    `return` 结论是纪律，不是 gate。逐行 / 序列级分析派 `senior-analyst`（§1.9）：它只消费 ref、不读 rows。宿主执行面故障（`worker-exit` / `sandbox-local` / `windows-acl` 等）不是数据缺口：子 Agent 最多重试一次即止损回报，主 Agent 停派发、不改派 senior 直读取数、不继续逐份转交新 DatasetRef。
 - **主 Agent 读数据一律委派 data_junior**，绝不直接调用 Dataset 系列工具（工具层拒绝主 Agent，
   `dataset_session_mismatch`）。**这道闸门的判据是人设，不是会话拓扑**（2026-10-19，设计
   `docs/design/agent-preset-four-modes.md` §4.1）：`src/tool-exec.ts` 的 `authorizedSession` 读

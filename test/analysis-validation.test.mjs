@@ -149,6 +149,21 @@ test('数字豁免集：年份、第 N 期、单位常数与标识符里的数�
   assert.deepEqual(codes(result.tier1), [], '年份 / 期数 / 单位常数 / 标识符数字不该被当成需要溯源的量')
 })
 
+test('数字豁免：日期与时刻不是待溯源数值（11:00至11:29 回归）', () => {
+  const clean = validateArtifact(artifact({
+    thesis: '口径日 2026-12-21，数据截至 11:30:00；报告日 2026年12月21日。',
+    support_claims: [claim({
+      statement: '尾段 11:00至11:29 占上午 48.37%，价格同期创上午新高。',
+      number_anchors: [{ value: 0.4837, unit: 'ratio', source: { kind: 'dataset', ref: 'ds_income' }, precision: 4 }],
+    })],
+  }), SNAPSHOT)
+  assert.deepEqual(codes(clean.tier1), [], '时刻与日期里的数字不应被当成待溯源的量')
+
+  const still = validateArtifact(artifact({ thesis: '11:00 成交 62309 手' }), SNAPSHOT)
+  assert.deepEqual(codes(still.tier1), ['number_without_anchor'], '时刻之外的成交手数仍然必须溯源')
+  assert.match(still.tier1[0].detail, /62309/u)
+})
+
 test('Tier 1：缺失效条件、证据引用不存在、锚点引用不存在都被拒', () => {
   assert.deepEqual(codes(validateArtifact(artifact({ invalidation_conditions: [] }), SNAPSHOT).tier1), ['invalidation_missing'])
 

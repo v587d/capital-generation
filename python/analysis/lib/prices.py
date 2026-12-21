@@ -105,7 +105,7 @@ def series(view, dataset_id, price_column_name, time_column_name, tz, *, request
     for point in points:
         if point["day"] in seen:
             raise AnalysisInputError(
-                f"Dataset {dataset_id} 在 {point['day']} 出现多行：无法判断用哪一行（请先去重）"
+                f"Dataset {dataset_id} 在 {point['day']} 出现多行：无法判断用哪一行（请先去重；本模块仅支持日/周/月频，分钟级数据请先聚合或换适用模块）"
             )
         seen.add(point["day"])
     return points, dropped

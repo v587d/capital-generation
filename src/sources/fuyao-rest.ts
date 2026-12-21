@@ -325,15 +325,16 @@ function validateAbilities(data: unknown): boolean {
   })
 }
 
-/** Membership rows may legitimately carry an empty list; every element still has to be a TI triple. */
+/** Each flattened membership row is a TI triple; an empty membership group keeps null placeholders. */
 function validateIndexMembership(data: unknown): boolean {
   if (!isRecord(data) || !Array.isArray(data.item)) return false
   return data.item.every((row) => {
-    if (!isRecord(row) || !Array.isArray(row.index_list)) return false
-    return row.index_list.every((entry) => isRecord(entry)
-      && typeof entry.thscode === 'string'
-      && typeof entry.name === 'string'
-      && INDEX_TAGS.includes(String(entry.type)))
+    if (!isRecord(row) || typeof row.thscode !== 'string') return false
+    const board = [row.index_thscode, row.index_name, row.index_type]
+    if (board.every((value) => value === null)) return true
+    return typeof row.index_thscode === 'string'
+      && typeof row.index_name === 'string'
+      && INDEX_TAGS.includes(String(row.index_type))
   })
 }
 
@@ -384,7 +385,7 @@ const limitUpPoolFields: Record<string, FieldSpec> = { thscode: 'text', ticker: 
 const ladderFields: Record<string, FieldSpec> = { date: 'text', boards: 'object' }
 const indexCatalogFields: Record<string, FieldSpec> = { thscode: 'text', name: 'text?' }
 const indexConstituentFields: Record<string, FieldSpec> = { thscode: 'text', ticker: 'text?', name: 'text?' }
-const indexMembershipFields: Record<string, FieldSpec> = { thscode: 'text', index_list: 'array' }
+const indexMembershipFields: Record<string, FieldSpec> = { thscode: 'text', index_thscode: 'text', index_name: 'text', index_type: 'text' }
 const abnormalMonitorFields: Record<string, FieldSpec> = { thscode: 'text?', name: 'text?', start_date_ms: 'number', end_date_ms: 'number?', monitor_type: 'number', monitor_label: 'text' }
 const indexQuoteFields: Record<string, FieldSpec> = { thscode: 'text', ticker: 'text?', last_price: 'number?', price_change: 'number?', price_change_ratio_pct: 'number?', open_price: 'number?', high_price: 'number?', low_price: 'number?', prev_price: 'number?', volume: 'number?', turnover: 'number?' }
 const indexHistoryFields: Record<string, FieldSpec> = { date_ms: 'number', open_price: 'number?', high_price: 'number?', low_price: 'number?', close_price: 'number?', volume: 'number?', turnover: 'number?' }
@@ -518,6 +519,8 @@ interface EndpointDefinition {
   guard: GuardSpec
   paginated?: boolean
   cacheMaxAgeMs?: number
+  /** Normalize upstream payload shape before output-schema/guard checks and storage. */
+  transform?: (data: unknown) => unknown
 }
 
 function normalizeQuote(params: Params): Params {
@@ -643,6 +646,29 @@ function normalizeIndexMembership(params: Params): Params {
   const normalized: Params = { thscode: codeList(params.thscode, 'thscode', { maximum: MAX_BATCH_CODES }) }
   if (params.type !== undefined) normalized.type = enumValue(params.type, 'type', INDEX_TAGS, lowerCase)
   return normalized
+}
+
+/** Flatten each stock's nested board list into scalar rows the controlled query tools can aggregate. */
+function flattenIndexMembership(data: unknown): unknown {
+  if (!isRecord(data) || !Array.isArray(data.item)) return data
+  const rows: Array<Record<string, unknown>> = []
+  for (const group of data.item) {
+    if (!isRecord(group) || typeof group.thscode !== 'string' || !Array.isArray(group.index_list)) return data
+    if (group.index_list.length === 0) {
+      rows.push({ thscode: group.thscode, index_thscode: null, index_name: null, index_type: null })
+      continue
+    }
+    for (const entry of group.index_list) {
+      if (!isRecord(entry)) return data
+      rows.push({
+        thscode: group.thscode,
+        index_thscode: entry.thscode,
+        index_name: entry.name,
+        index_type: entry.type,
+      })
+    }
+  }
+  return { ...data, item: rows }
 }
 
 function normalizeLimitUpStatistics(params: Params): Params {
@@ -1273,7 +1299,7 @@ function endpointDefinitions(): EndpointDefinition[] {
       name: 'get_a_share_index_constituents_ths_index_list_by_stock',
       capability: 'index_membership_by_stock',
       summary: '个股反查所属行业/概念/地域/特色板块（批量 100）',
-      description: '按个股反查当前所属的行业、概念、地域与特色板块，支持单只与批量（1–100 只）。thscode 必填，逗号分隔的完整 A 股代码（SH/SZ/BJ，不接受指数或基金）；type 可选，取 cn_concept / industry / region / tszs，省略返回四类。返回 data.item[]，每只股票一组：thscode 与 index_list[]（thscode / name / type）；无匹配也保留空数组，不省略分组。板块代码是**同花顺指数**（如 881273.TI 白酒），可直接传给 index_quote / index_constituents；⛔ 这是同花顺行业口径，不是申万三级，不得与 ftshare_sw_* 的申万行业混用后比较。⛔ 参数层整批失败：空项、裸代码、中文逗号、非法 type 全部本地拒绝（上游 1002），不会只丢坏的那一项；返回是一份关系快照，无分页。',
+      description: '按个股反查当前所属的行业、概念、地域与特色板块，支持单只与批量（1–100 只）。thscode 必填，逗号分隔的完整 A 股代码（SH/SZ/BJ，不接受指数或基金）；type 可选，取 cn_concept / industry / region / tszs，省略返回四类。返回 data.item[] 已展平为**每只股票每个板块一行**：thscode、index_thscode、index_name、index_type；无匹配的股票保留一行（三个 index_ 字段均为 null），不省略分组。板块代码是同花顺指数（如 881273.TI 白酒），可直接传给 index_quote / index_constituents；⛔ 这是同花顺行业口径，不是申万三级，不得与 ftshare_sw_* 的申万行业混用后比较。⛔ 参数层整批失败：空项、裸代码、中文逗号、非法 type 全部本地拒绝（上游 1002），不会只丢坏的那一项；返回是一份关系快照，无分页。',
       path: '/api/a-share-index/constituents/ths-index-list-by-stock',
       inputSchema: objectSchema({
         thscode: { type: 'string', description: '逗号分隔的完整 A 股代码（如 600519.SH,000001.SZ），去重前最多 100 个' },
@@ -1282,6 +1308,7 @@ function endpointDefinitions(): EndpointDefinition[] {
       outputSchema: envelopeData({ type: 'array', items: rowSchema(indexMembershipFields) }),
       allowed: ['thscode', 'type'],
       normalize: normalizeIndexMembership,
+      transform: flattenIndexMembership,
       guard: { item: indexMembershipFields, custom: validateIndexMembership },
     },
     {
@@ -2142,7 +2169,8 @@ function createSource(definition: EndpointDefinition, baseUrl: string, resolveAp
       const params = normalize(request.params)
       const apiKey = await resolveApiKey()
       if (!apiKey) throw new Error(`FUYAO_API_KEY is not configured; data source ${name} is unavailable`)
-      return callFuyao(baseUrl, apiKey, path, fuyaoQuery(params, allowed), signal, outputSchema)
+      const result = await callFuyao(baseUrl, apiKey, path, fuyaoQuery(params, allowed), signal, outputSchema)
+      return definition.transform === undefined ? result : { ...result, data: definition.transform(result.data) }
     },
   }
 }

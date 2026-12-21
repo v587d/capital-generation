@@ -78,6 +78,7 @@ test('打包闸门：vendored 图表库与构建产物都在发布清单里', (t
     'automation/task-icons.js',
     'automation/TABLER-ICONS-LICENSE',
     'automation/workspaces.js',
+    'automation/workspace-acl.js',
     'automation/storage.js',
     // National-team host row: a missing manifest or host half silently removes the page; a missing
     // client bundle keeps the host row but never renders the entry.

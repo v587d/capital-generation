@@ -23,7 +23,7 @@ description: Use when delegating in Capital mode — running the per-round list_
 主 Agent 在第一次委派前确定唯一的 `task_id`，原样写进所有任务 prompt；子 Agent 不得另造 task_id，
 缺失或不一致必须回告，不要默默创建新任务。
 
-委派清单的 `task_id` 是授权账本，不是描述性备注。`DatasetRef.task_id`、`profile_ref.task_id`、`chart_source_ref` 和 `chart_ref` 必须能沿同一个值对账。引用 chart receipt 前先核对它绑定的 task；若错误返回 `expected_task_id`，使用错误中给出的实际绑定值修正，不要猜测或反复试不同 id。
+委派清单的 `task_id` 是授权账本；各 ref 的 `task_id` 必须能沿同一个值对账；引 receipt 前核对 task，错误返回 `expected_task_id` 时按实际绑定值修正，不要猜。
 
 ## 2. 复用与名字纪律
 
@@ -174,6 +174,7 @@ senior-analyst→data-junior（只补计算，同一分析任务 ≤3 次）；v
 | `send_message` 投错对象 | `interrupt_agent({ agent: "<name>" })` 停当前轮 → 重查 → 向正确 name 重发 |
 | 工具未挂载 / `failed` / eastmoney 公告失败 / Wind 失败 | 如实转述；参数修正后重试，累计最多 2 次；公告转巨潮/官网/anysearch；Wind 能力暂不可用时不重试、不改 Key |
 | 想直读 Dataset / 分钟级数据 / 周期刷新 | 委派 `data_junior`（`dataset_session_mismatch` 不重试直读）；分钟级查 `tencent_kline`（m1/m5/m15/m30/m60，仅支持最近 `count` 根、最多 320）；刷新用 `send_message` 新消息 |
+| 子 Agent 报 `worker-exit` / `sandbox-local` / `windows-acl` 等宿主执行面故障 | 非数据缺口：停派发并如实回报；不让 senior 直读取数（它无 Dataset 工具），不继续逐份转交新 DatasetRef |
 
 载荷字段、`force_refresh` 语义与 dataset 逐份回传见 `capital-data-protocol`；profile 回传与时间轴见
 `capital-data-profile`；`query_request` / QuerySpec 与派生算术见 `capital-data-query`。

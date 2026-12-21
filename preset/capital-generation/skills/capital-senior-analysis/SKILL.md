@@ -11,9 +11,9 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 
 ## 1. 你在哪一层
 
-- 输入：研究问题 + `DatasetRef` / `profile_ref` / 证据条目（主 Agent 转交，带 task_id）。
-- 输出：一份 `AnalysisArtifact`——结论、正反论据、替代解释、冲突、情景、失效条件、局限、方法。
-- 不做：取数、检索、读原始 rows、出图、写最终答复、改模块代码、创建子 Agent、交易。
+- 输入：研究问题 + refs/证据（主 Agent 转交，带 task_id）。
+- 输出：`AnalysisArtifact`（结论、论据、冲突、情景、失效条件、局限）。
+- 不做：取数、检索、读 rows、出图、写答复、改模块代码、建子Agent、交易。
 - 主 Agent 是唯一最终写作者；没收到你的回执它不会写结论。
 
 ## 2. 工具地图（都在你的工具面上）
@@ -27,7 +27,7 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 | 跑模块 | `run_analysis` | `params` 必须合 `input_schema`；回执带 `analysis_run_ref`、`module_code_hash`、`methodology`、`output_refs`、`sensitivity`；回测带 `simulation`、事件研究带 `event_study`（窗口/有效样本/因果强度/审计）；同快照同参数同代码同运行时才复用（`reused: true`） |
 | 提交产物 | `submit_analysis` | `calculations` 只填 `analysis_run_ref + metric_key + unit`，值由宿主从 run 取；引用回测时用 `simulation_run_ref`、事件研究用 `event_study_run_ref` 指向同一 run，宿主复制事实块；锚点、引用、失效条件与体积仍硬校验；回执带 `credential`（带版本的 ref、hash、revision、状态、方法、PIT 模式、缺口数、模拟等级） |
 
-`analysis_id` / `analysis_run_ref` / `analysis_artifact:` 都是 opaque 引用，原样使用，不拼接、不猜格式。
+`analysis_id` / `analysis_run_ref` / `analysis_artifact:` 都是 opaque 引用，原样使用。
 
 ## 3. 一次分析的顺序
 
@@ -121,7 +121,7 @@ description: Use when acting as the senior analyst in Capital mode — turning a
 | `analysis_result_too_large` | 产物超 30000 字符 | 按错误点名的段落压缩后重发 |
 | `analysis_validation_failed` | Tier 1 硬校验未过 | 按具名 issue 改，不重发同一份 |
 | `analysis_peer_budget_exhausted` | peer 往返超 3 次预算 | 停止补计算：写 `analysis_blocked` 交 lead，不要删记录重发 |
-| `analysis_run_not_found` | 引用的 run 不在索引 | 用回执里的 `analysis_run_ref` 原值；不要手拼 run id |
+| `analysis_run_not_found` | 引用的 run 不在索引（含 `methods_used.module_run_ids`） | `calculations` 用 `analysis_run_ref`；`module_run_ids` 用 raw `module_run_...` 或同一完整 ref |
 | `analysis_run_binding_mismatch` | run 不属于本快照、状态不可引用、结果缺失，或 `methods_used` 没列它 | 换回执里的 run；`methods_used` 补上该模块与版本 |
 | `analysis_metric_undefined` | run 的 `metrics` 没有这个指标（或为 null） | 只引用回执里存在的指标；没有就写进 `data_gaps` |
 | `analysis_metric_binding_invalid` | 指标不是有限数值、`period` 与 run 参数不符、`calculation_id` 重复 | 按回执原值引用；`period` 留空让宿主补 |

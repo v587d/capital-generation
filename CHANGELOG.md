@@ -7,6 +7,33 @@
 - **第三位（patch）**：不破坏既有工具 / 配置 / 会话的新增与修复（如 2.1.1、2.1.2）。
 - **第二位（minor）**：有需要用户知晓的行为变更，且段内附迁移说明（如 2.1.0 的图表呈现通道重做、2.2.0 的数据源与检索来源扩容、2.4.0 的**必须换宿主版本**、2.9.0 的选择器收敛与质检前置——本插件自己的工具与数据契约没变，所以只抬第二位）。
 
+## [2.44.0] - 2026-12-21
+
+本版收口 Windows 自动化工作区权限自愈、分析产物绑定与数字锚点的回归误拒、同花顺板块归属嵌套关系展平与文档边界；不改变角色边界，继续由既有身份闸门拒绝 `cua_run_code`。
+
+### Added
+
+- **Windows 自动化工作区自愈**：新增 `automation/workspace-acl.js`，插件创建或复用专属默认自动化工作区时，用当前用户 SID 对目录非继承授予 FullControl（补齐 `WRITE_OWNER`，不遍历已有数据子目录）；只在 `win32` 执行，`whoami` / `icacls` 失败仅 warn、不阻断工作区注册。`automation/workspaces.js` 接入该保障，`automation/package.json` 与 `test/packaging.test.mjs` 同步发布清单；覆盖真实 Windows 临时目录与 DSH 临时 profile 的端到端验证。其他手动注册的工作区不代改 ACL。
+- **同花顺个股板块归属展平**：`fuyao-rest` 的 `index_membership_by_stock` 将上游嵌套 `index_list` 展平为每只股票每个板块一行（`thscode` / `index_thscode` / `index_name` / `index_type`）；无匹配的股票保留一行空占位。同步输出契约、护栏、单测与能力表说明，受控查询可直接分组统计板块归属。
+- **README「已知问题」与社区入口**：新增章节列出宿主 DSH（手动注册工作区的 Windows 沙箱 ACL 限制）、模型行为（PTC/查询/参数/锚点失误）与第三方数据源（上游间歇失败、未展平嵌套结构）等无法由插件单方面解决的问题，引导到 GitHub Issues 反馈；`test/readme-prose.test.mjs` 钉住章节与 Issues 链接。
+
+### Changed
+
+- **分析绑定契约**：`methods_used.module_run_ids` 同时接受 raw `module_run_...` 与本快照完整 `analysis_run:.../module_run_...`，别家快照与不存在的 run 仍拒绝；错误详情说明两种格式。`capital-analysis-validation` / `capital-senior-analysis` 协议与 `docs/dev/analysis-contract.md` 同步。
+- **宿主执行面故障快速止损**：`data_junior` persona 与 `capital-data-profile` 明确 `worker-exit` / `sandbox-local` / `windows-acl` 属宿主故障而非数据缺口，最多重试一次即停止并回传原错误；主 Agent persona 与 `capital-orchestration` 明确停派发、不转派 `senior_analyst` 直读取数、不继续逐份转交新数据集引用；`docs/dev/data-roles.md` 同步。
+- **协议与错误提示收口**：`capital-analysis-evidence` 说明快照只收行式 Dataset、`shape=document` 会被拒；分钟 K 误用于日频模块的重复日期错误补充「仅支持日/周/月频，分钟级需先聚合或换模块」。
+
+### Fixed
+
+- **数字锚点误判日期与时刻**：`number_without_anchor` 校验把 `11:00至11:29`、`2026-12-21` 等时间/日期中的数字误当结论数字；现在时钟与日历字面量按结构标识豁免，真实无锚点数字（如成交手数）仍拒，新增回归用例。
+- **首版收口的绑定/提示回归**：补齐 `test/analysis-run-binding.test.mjs` 对 raw/完整 ref、别家快照、缺失 run、版本不符的回归；`python/analysis` 的 `returns_risk` / `technical_indicators` 重复日期抛错与 fixture/message 测试同步分钟频提示。
+
+### Notes
+
+- **迁移说明**：升级到 2.44.0 后重启接收定时任务的 DSH 进程即可让工作区 ACL 自愈与新工具契约生效（只刷新页面不会重载服务端）；配置、存储 schema 与会话格式无破坏性变更，无需数据迁移。已存在的旧 `index_membership_by_stock` 历史数据集保持旧形状，新建数据集按平面行输出。
+- **版本**：根包与随包的 chart-ui / config / watchlist / ips / automation / national-team 及 `LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步 2.44.0。
+- **验证**：`npm test` 全量 **2315 条（2308 pass / 0 fail / 7 skip）**；`npm run check:dsh`（DSH `0.3.0-rc.3`，`DSH_PACKAGE_DIR` 指定安装目录）**37/37 条**接口账本全部通过；`npm run smoke:boot` 真启动全绿（六颗 preset 与角色 `broken=null`、24/24 族行、PTC、5 颗身份闸门、watchlist / automation / national-team / skills 路由围栏、settings/插件页 15 行、重复声明预设反向对照）。真实临时 DSH profile 验证：Windows 工作区仅 Modify ACL 时 `AclWriteGrant.add` 复现 `Win32 5`，请求 `/capital-automation/meta` 后自动补 `SHAWN\shawn:(F)` 并成功授权。
+
 ## [2.43.0] - 2026-12-21
 
 适配 DSH `0.3.0-rc.3`：把宿主基线与验证版本抬到 rc.3，并封住 rc.3 在 Windows / macOS 上默认开启的 Computer Use 入口；插件对外工具、数据、配置、存储 schema 与会话格式不变。

@@ -237,6 +237,32 @@ test('宿主推导权威值：值/模块/参数摘要/期间都来自 run，重�
   assert.equal(fabricatedMethod.issues[0].code, 'analysis_method_version_mismatch', '没有 run 的方法不能写进 methods_used')
 })
 
+test('methods_used.module_run_ids：raw id 与完整 analysis_run_ref 都接受，不存在/别家快照/版本不符仍拒', async () => {
+  const runs = [runRecord()]
+  const results = { module_run_run00001: { ...validResult(), metrics: { max_drawdown: -0.0825 } } }
+  const requests = {
+    module_run_run00001: { params: {}, inputs: { datasets: [], profiles: [] } },
+  }
+  for (const runId of ['module_run_run00001', 'analysis_run:analysis_bind0001/module_run_run00001']) {
+    const binding = await bindCalculations([calc()], bindingContext(runs, results, requests), [
+      { module_id: 'returns_risk', module_version: '1.0.0', module_run_ids: [runId] },
+    ])
+    assert.deepEqual(binding.issues, [], `module_run_ids=${runId} 应被接受`)
+  }
+
+  for (const runId of ['module_run_missing0001', 'analysis_run:analysis_elsewhere1/module_run_run00001']) {
+    const missing = await bindCalculations([calc()], bindingContext(runs, results, requests), [
+      { module_id: 'returns_risk', module_version: '1.0.0', module_run_ids: [runId] },
+    ])
+    assert.equal(missing.issues[0].code, 'analysis_run_not_found', `${runId} 不能解析到本快照的 run`)
+  }
+
+  const wrongVersion = await bindCalculations([], bindingContext(runs, results, requests), [
+    { module_id: 'returns_risk', module_version: '9.9.9', module_run_ids: ['analysis_run:analysis_bind0001/module_run_run00001'] },
+  ])
+  assert.equal(wrongVersion.issues[0].code, 'analysis_method_version_mismatch')
+})
+
 // ── lifecycle index ────────────────────────────────────────────────────────────────────────────
 
 test('运行成功：run.json 一行终态，回执带 module_code_hash / methodology / output_refs', async () => {

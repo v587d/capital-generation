@@ -17,7 +17,7 @@ description: Use before submitting a Capital AnalysisArtifact — the pre-submit
 5. `assumptions`/方法说明已在 `scenarios[].assumptions`、`limitations`、`methods_used` 里落地。
 6. 每个数字在 `headline` / `thesis` / claims / 失效条件里都能被锚点或 run 回执的数字命中。
 7. `evidence_refs` 都在快照的 evidence 里；锚点 `source.ref` 都在快照或本次 `calculations` 里。
-8. `methods_used` 的模块 id 与版本与 `run_analysis` 回执一致；要固定某次 run 就带 `module_run_ids`。
+8. `methods_used` 的模块 id 与版本与 `run_analysis` 回执一致；要固定某次 run 就带 `module_run_ids`（raw `module_run_...` 或完整 `analysis_run_ref` 均可）。
 9. `limitations` 非空；`alternative_explanations` 尽量非空。
 10. `calculations` 每条只填 `analysis_run_ref + metric_key + unit`；`value` 由宿主从 run 推导，不要自己写。
 11. 序列化后 ≤30000 字符（单条 statement ≤600、claims 每侧 ≤20、scenarios ≤8）。
@@ -89,7 +89,7 @@ description: Use before submitting a Capital AnalysisArtifact — the pre-submit
 | `invalidation_missing` | 没写失效条件 | 补一条可观察、引用 claim_id 的条件 |
 | `analysis_result_too_large` | 超过字段或整体上限 | 按错误点名的段落压缩 |
 | `analysis_validation_failed`（schema） | 多字段、缺字段、枚举值不对 | 严格按产物字段表，不加自造字段 |
-| `analysis_run_not_found` / `analysis_run_binding_mismatch` | `calculations` 的 run 不存在、属于别的快照、状态不可引用 | 用回执里的 `analysis_run_ref` 原值；状态 failed/cancelled/timed_out 的 run 不能引用 |
+| `analysis_run_not_found` / `analysis_run_binding_mismatch` | `calculations` 或 `methods_used.module_run_ids` 引用的 run 不存在、属于别的快照、状态不可引用 | 用回执里的 `analysis_run_ref` / `module_run_ids` 原值；状态 failed/cancelled/timed_out 的 run 不能引用 |
 | `analysis_metric_undefined` | `metric_key` 在 run 的 `metrics` 里没有（或为 null） | 只引用回执里真实存在的指标；没有就写成缺口 |
 | `analysis_metric_binding_invalid` | 指标不是有限数值、`period` 与 run 参数不符、`calculation_id` 重复 | 按回执原值引用，`period` 留空由宿主补 |
 | `analysis_method_version_mismatch` | `methods_used` 的版本与 run 不符，或列了没跑过的方法 | 用回执里的模块版本；没跑过的方法删掉 |

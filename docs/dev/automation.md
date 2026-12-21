@@ -60,7 +60,7 @@
 - 每次运行创建新 session（`agentPreset: capital-generation`，即 Capital 自动模式）。任务保存已注册工作区 id；
   未选择时按设置卡的统一默认工作区（`automation.defaultWorkspaceId`，须已注册且目录可用）启动，否则注册并使用
   `<dsh home>/CapGen-automation-workspace/<profile>`（标题 `CapGen 投研自动化（<profile>）`）。创建 session 时传
-  `workspaceId`、**不**传裸 `cwd`，让 session 进入对应工作区分组；只有 workspace registry 不可用时才退回受控目录并记 warn。
+  `workspaceId`、**不**传裸 `cwd`，让 session 进入对应工作区分组；只有 workspace registry 不可用时才退回受控目录并记 warn。插件只为自己创建的专属目录负责：Windows 上创建/复用该目录时自动给当前用户补非继承 FullControl（`WRITE_OWNER` 供沙箱授权；失败只 warn，不阻断注册；其他已注册工作区不代修）。
   标题是触发时区的 `<MM-DD> <task-title> <run-id-prefix>`（默认 8 位）。终态后不再追加消息；Phase 1 不做 compaction，也不继承上下文。
 - 工作区只接受 `workspaceRegistry` 中已注册的 id（保存时 `get` + `status()` 校验，运行前再校验一次）；客户端不能传路径、
   `cwd` 或 `projectRoot`。专属默认工作区首次读取 `meta` / 设置卡 / 运行任务时注册，并把 cwd 相同的历史 session 重新 attach，

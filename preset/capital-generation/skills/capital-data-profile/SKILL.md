@@ -11,6 +11,8 @@ description: Use when reading a Dataset back — describe_dataset as the default
 **重试那张表（§5）住在第一册** `capital-data-protocol`，本册不重复它：参数类按 `input_schema` 修正后重试、
 瞬时与执行超时各最多重试 1 次；同一请求累计最多重试 2 次，仍失败就回传 `failed` 并注明已重试。
 
+- **宿主执行面故障**（`run_code` 在代码执行前报 `worker-exit` / `sandbox-local` / `windows-acl` 等）属宿主环境故障，不是数据缺口：最多重试一次，仍失败立即回传 `profile_failed` / `query_failed` 与原始 `error` 并停止重试，等主 Agent 处理环境。
+
 ## 3.0 读取 Dataset 的默认入口：`describe_dataset`
 
 `data_junior` 读一份 Dataset 用 **`describe_dataset`**（一次调用完成 inspect + profile + 可选 queries），

@@ -6,6 +6,8 @@
 import { mkdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 
+import { ensureWindowsWorkspaceAcl } from './workspace-acl.js'
+
 export const AUTOMATION_WORKSPACE_DIR = 'CapGen-automation-workspace'
 
 export class WorkspaceError extends Error {
@@ -50,7 +52,10 @@ export function workspaceDisplayPath(path, home) {
 }
 
 export function createWorkspaceCatalog(options) {
-  const { ctx, displayName, runDir, displayHome, getDefaultWorkspaceId, logger } = options
+  const {
+    ctx, displayName, runDir, displayHome, getDefaultWorkspaceId, logger,
+    ensureWorkspaceAcl = ensureWindowsWorkspaceAcl,
+  } = options
   let dedicatedEntity
   let dedicatedPromise
   let warnedDefaultId
@@ -122,6 +127,13 @@ export function createWorkspaceCatalog(options) {
     if (sharedPromise === undefined) {
       sharedPromise = (async () => {
         await mkdir(runDir, { recursive: true, mode: 0o700 })
+        try {
+          await ensureWorkspaceAcl(runDir, { logger })
+        } catch (error) {
+          logger?.warn?.(
+            `capital-automation: Windows 工作区 ACL 补全失败（继续运行）：${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
         let created
         if (typeof current.resolveByPath === 'function') {
           created = await current.resolveByPath(runDir).catch(() => undefined)

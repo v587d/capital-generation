@@ -120,7 +120,8 @@ test('duplicate：同一日期多行是输入错误，不静默取一行', async
     (error) => error instanceof AnalysisError
       && error.code === 'analysis_input_invalid'
       && /2024-01-03/u.test(error.message)
-      && /出现多行/u.test(error.message),
+      && /出现多行/u.test(error.message)
+      && /分钟级/u.test(error.message),
     '重复日期必须响亮失败并点名日期',
   )
 })

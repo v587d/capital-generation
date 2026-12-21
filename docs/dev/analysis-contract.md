@@ -61,7 +61,7 @@ artifacts/rev-0001.json       # 不可变历史版本（按 revision 递增，�
   `analysis_metric_undefined`；非有限数值、`period` 与参数摘要不符、`calculation_id` 重复 →
   `analysis_metric_binding_invalid`；run 不存在 → `analysis_run_not_found`；run 不属于本快照、状态不可引用
   （failed/cancelled/timed_out）或结果缺失 → `analysis_run_binding_mismatch`；`methods_used` 版本与 run 不符、
-  或声称没跑过的方法 → `analysis_method_version_mismatch`。`run_analysis` 回执带 `module_code_hash`、
+  或声称没跑过的方法 → `analysis_method_version_mismatch`。`methods_used.module_run_ids` 接受 raw `module_run_...` 或本快照完整 `analysis_run_ref`。`run_analysis` 回执带 `module_code_hash`、
   `methodology`（≤4 条）、`output_refs`（`analysis_output:<analysis>/<run>/<name>` 不透明引用）。
 - 单位目前只做结构校验（非空、1–32 字符）：模块 `result.metrics` 还不带单位元数据，宿主不去猜换算；
   M3 共享原语若给指标加 `metric_units`，再把这里升级成跨核对。
@@ -133,7 +133,7 @@ artifacts/rev-0001.json       # 不可变历史版本（按 revision 递增，�
   上海零点按调用方时区标注）；报表行按披露日过滤并在 `data_gaps` 记 `period_conflict`；同一序列混用复权
   口径拒为 `analysis_adjustment_unknown`。价格序列有缺口（坏行或日历缺失交易日）时该段收益不计入，记
   `time_unavailable`；基于 bar 序号的回测遇缺口直接 `blocked`，不跨缺口拼 bar。
-- 校验分级：Tier 1 硬拒不落盘（schema/未知字段/无损 JSON、无锚点数字、refs 不存在、缺失效条件、
+- 校验分级：Tier 1 硬拒不落盘（schema/未知字段/无损 JSON、无锚点数字（日期与时刻不算待溯源数字）、refs 不存在、缺失效条件、
   Run 绑定、PIT、G4 Claim 语义）；Tier 2 落盘但降级 `partial`（confidence 缺 basis、limitations 为空、
   peer 未回执、未绑定 run 的计算值无锚点、`completed` 仍带 `unresolved_gaps`）；Tier 3 只计数不改状态。
   模拟/事件研究的等级与覆盖缺口由 Tier G5/G6 降级为 `partial/blocked`。

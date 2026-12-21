@@ -40,6 +40,7 @@ description: Use when freezing or reviewing the inputs of a Capital analysis —
   不要为了"看起来权威"写 verified。
 - `excerpt` 是摘要，不是全文；正文留在检索侧，快照不存大段文本。
 - refs 逐份校验：任意一份读不到、过期或不属于本会话，整次建快照失败并点名是哪一份——先修 ref，不要删掉它硬建。
+- **快照只收行式 Dataset**：`document` 格式（`shape=document`，如聚合 JSON）不能作为分析输入（`dataset_format_unsupported` / `analysis_input_invalid`），先 profile 或列为缺口。
 - 同一任务重跑要**重建**快照；旧快照不会因为主 Agent 补了新数据而更新。
 - **事件研究（`event_study`）的证据与输入**：每个事件一条 evidence，`published_at` 写公告实际发布时间（ISO 时间戳
   带时区最好）；只有日期时可以研究，但模块会按下一交易日保守对齐并在缺口里点名。事件研究还需要标的行情、

@@ -584,11 +584,36 @@ test('index_membership_by_stock：批量 100、整批拒绝坏项、空分组保
   const tooMany = Array.from({ length: 101 }, (_, index) => `${600000 + index}.SH`).join(',')
   assert.throws(() => source.normalizeParams({ thscode: tooMany }), /at most 100/)
   assert.throws(() => source.normalizeParams({ thscode: '600519.SH', type: 'sw_industry' }), /invalid value/)
-  const row = { thscode: '600519.SH', index_list: [{ thscode: '881273.TI', name: '白酒', type: 'industry' }] }
+  const row = { thscode: '600519.SH', index_thscode: '881273.TI', index_name: '白酒', index_type: 'industry' }
   assert.equal(source.validateOutput({ item: [row] }), true)
-  assert.equal(source.validateOutput({ item: [{ thscode: '000001.SZ', index_list: [] }] }), true, '无匹配也保留空列表')
-  assert.equal(source.validateOutput({ item: [{ thscode: '600519.SH', index_list: [{ thscode: '881273.TI', name: '白酒', type: 'vendor' }] }] }), false)
-  assert.equal(source.validateOutput({ item: [{ index_list: [] }] }), false, '缺分组 thscode')
+  assert.equal(source.validateOutput({ item: [{ thscode: '000001.SZ', index_thscode: null, index_name: null, index_type: null }] }), true, '无匹配也保留一行空占位')
+  assert.equal(source.validateOutput({ item: [{ ...row, index_type: 'vendor' }] }), false)
+  assert.equal(source.validateOutput({ item: [{ index_thscode: '881273.TI', index_name: '白酒', index_type: 'industry' }] }), false, '缺股票 thscode')
+})
+
+test('index_membership_by_stock：上游嵌套 index_list 展平为可查询的标量行', async () => {
+  const source = byCapability('index_membership_by_stock')
+  const { data } = await executeWithFetch(source, { thscode: '600519.sh' }, {
+    code: 0,
+    data: {
+      item: [
+        {
+          thscode: '600519.SH',
+          index_list: [
+            { thscode: '881273.TI', name: '白酒', type: 'industry' },
+            { thscode: '885525.TI', name: '概念示例', type: 'cn_concept' },
+          ],
+        },
+        { thscode: '000001.SZ', index_list: [] },
+      ],
+    },
+  })
+  assert.deepEqual(data.item, [
+    { thscode: '600519.SH', index_thscode: '881273.TI', index_name: '白酒', index_type: 'industry' },
+    { thscode: '600519.SH', index_thscode: '885525.TI', index_name: '概念示例', index_type: 'cn_concept' },
+    { thscode: '000001.SZ', index_thscode: null, index_name: null, index_type: null },
+  ])
+  assert.equal(source.validateOutput(data), true)
 })
 
 test('abnormal_monitor_list：state/size 边界与可空身份', () => {

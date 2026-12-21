@@ -50,6 +50,14 @@ test('README「精选 Skills」的项目数与 Skill 数跟着 catalog 走', () 
     `首页写的 Skill 总数是 ${stated[2]}，catalog 现算是 ${SELECTED_SKILL_CATALOG.length}（接新快照时两处一起改）`)
 })
 
+test('README 有独立的「已知问题」章节并给社区反馈入口', () => {
+  const match = prose.match(/^## 已知问题\s*$/m)
+  assert.ok(match, 'README 缺少「已知问题」章节：宿主 DSH / 模型 / 第三方数据源的遗留问题要集中列出')
+  const section = prose.slice(prose.indexOf(match[0]))
+  assert.match(section, /https:\/\/github\.com\/v587d\/capital-generation\/issues/u, '已知问题必须给出 Issues 社区反馈入口')
+  assert.ok(section.includes('Win32 5') || section.includes('Windows'), '已知问题应覆盖 Windows 宿主工作区权限限制')
+})
+
 const PLUGIN_PAGE_DOCS = ['plugin-page/README.zh.md', 'plugin-page/README.en.md']
 
 test('插件页详情文档是索引页：不写研发黑话，也不复制会随版本变的事实', () => {

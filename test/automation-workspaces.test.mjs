@@ -6,6 +6,8 @@ import { join, sep } from 'node:path'
 import { createWorkspaceCatalog, defaultWorkspacePath, defaultWorkspaceTitle, workspaceDisplayPath } from '../automation/workspaces.js'
 import { fakeContext } from './automation-harness.mjs'
 
+const aclNoop = async () => ({ status: 'ensured' })
+
 function registry() {
   const entities = new Map()
   let counter = 0
@@ -40,15 +42,19 @@ async function harness(options = {}) {
   const reg = options.registry ?? registry()
   const persistence = options.persistence ?? { list: async () => [] }
   const { ctx } = fakeContext({ workspaceRegistry: reg, sessionPersistence: persistence })
+  const warnings = []
+  const logger = options.logger ?? { warn: (message) => warnings.push(String(message)) }
+  const ensureWorkspaceAcl = options.ensureWorkspaceAcl ?? (async () => ({ status: 'ensured' }))
   const catalog = createWorkspaceCatalog({
     ctx,
     displayName: 'web',
     runDir,
     displayHome: options.displayHome ?? dir,
     getDefaultWorkspaceId: options.getDefaultWorkspaceId,
-    logger: { warn() {} },
+    ensureWorkspaceAcl,
+    logger,
   })
-  return { dir, runDir, reg, ctx, catalog, cleanup: () => rm(dir, { recursive: true, force: true }) }
+  return { dir, runDir, reg, ctx, catalog, warnings, cleanup: () => rm(dir, { recursive: true, force: true }) }
 }
 
 test('默认工作区：首次读取时注册到 workspace registry，运行使用 workspaceId 而不是裸 cwd', async () => {
@@ -67,9 +73,27 @@ test('默认工作区：首次读取时注册到 workspace registry，运行使�
   }
 })
 
+test('默认工作区创建后调用 ACL 保障；抛错只 warn，不阻断注册', async () => {
+  const calls = []
+  const { runDir, catalog, warnings, cleanup } = await harness({
+    ensureWorkspaceAcl: async (target) => {
+      calls.push(target)
+      throw new Error('acl guard exploded')
+    },
+  })
+  try {
+    const list = await catalog.list()
+    assert.equal(list.length, 1)
+    assert.deepEqual(calls, [runDir], 'ACL 保障只处理插件专属工作区目录')
+    assert.ok(warnings.some((message) => message.includes('ACL') && message.includes('acl guard exploded')))
+  } finally {
+    await cleanup()
+  }
+})
+
 test('多个 catalog 并发解析同一默认目录时只注册一次', async () => {
   const { runDir, reg, ctx, catalog, cleanup } = await harness()
-  const second = createWorkspaceCatalog({ ctx, displayName: 'web', runDir, logger: { warn() {} } })
+  const second = createWorkspaceCatalog({ ctx, displayName: 'web', runDir, ensureWorkspaceAcl: aclNoop, logger: { warn() {} } })
   try {
     const [first, again] = await Promise.all([catalog.list(), second.list()])
     assert.equal(first.length, 1)
@@ -103,7 +127,7 @@ test('注册默认工作区时把同名 cwd 的历史 session 归入该工作区
     ],
   }
   const { ctx } = fakeContext({ workspaceRegistry: reg, sessionPersistence: persistence })
-  const catalog = createWorkspaceCatalog({ ctx, displayName: 'web', runDir, logger: { warn() {} } })
+  const catalog = createWorkspaceCatalog({ ctx, displayName: 'web', runDir, ensureWorkspaceAcl: aclNoop, logger: { warn() {} } })
   try {
     const list = await catalog.list()
     const entity = reg.get(list[0].id)

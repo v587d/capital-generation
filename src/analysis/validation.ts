@@ -192,6 +192,9 @@ const SECURITY_CODE = /^(?:0|[3-9])\d{5}$/u
 const COUNT_CLASSIFIER = /^\s*[个条项期只家次类轮档组段页册笔位名张份套种年]/u
 /** Index short-name numbers that must never be read as measured values. */
 const INDEX_NAME_VALUES = new Set([50, 100, 300, 500, 1000])
+/** Clock times and calendar dates are identifiers in prose, never measured quantities. */
+const CLOCK_TIME = /(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])/gu
+const CALENDAR_DATE = /(?<!\d)(?:(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}\s*月\s*\d{1,2}\s*日|(?:19|20)\d{2}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日)(?!\d)/gu
 
 /**
  * Plan §4 invariant 8 / Q-01 / §M6-4: a historical simulation may not be described as live validation,
@@ -248,12 +251,23 @@ function tolerance(precision: number | undefined): number {
   return 0.5 * 10 ** -digits
 }
 
+function tokenInsideLexeme(token: NumberToken, source: string, pattern: RegExp): boolean {
+  for (const match of source.matchAll(pattern)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    if (token.start >= start && token.start + token.text.length <= end) return true
+  }
+  return false
+}
+
 function exemptToken(token: NumberToken, source: string): boolean {
   // Digits inside an identifier (`claim_1`, `FY2025`) are not quantities.
   const before = source[token.start - 1]
   const after = source[token.start + token.text.length]
   if ((before !== undefined && /[A-Za-z_]/u.test(before)) || (after !== undefined && /[A-Za-z_]/u.test(after))) return true
   if (!token.percent && YEAR.test(token.text)) return true
+  // Times and dates (`11:00至11:29`, `2026-12-21`) are temporal identifiers, not measured values.
+  if (!token.percent && (tokenInsideLexeme(token, source, CLOCK_TIME) || tokenInsideLexeme(token, source, CALENDAR_DATE))) return true
   // A securities code is an identifier, not a measured value.
   if (!token.percent && SECURITY_CODE.test(token.text)) return true
   if (Number.isInteger(token.value) && Math.abs(token.value) <= 20) {
@@ -628,6 +642,12 @@ export function parseRunRef(ref: string): { analysisId: string; moduleRunId: str
   const parsed = RUN_REF.exec(ref)
   return parsed === null ? undefined : { analysisId: parsed[1], moduleRunId: parsed[2] }
 }
+
+/** `methods_used.module_run_ids` accepts raw ids or full refs; only refs from this analysis resolve. */
+function methodRunIdOf(ref: string, analysisId: string): string {
+  const parsed = parseRunRef(ref)
+  return parsed !== undefined && parsed.analysisId === analysisId ? parsed.moduleRunId : ref
+}
 /** A run that did not produce a result is not a source of numbers, whatever its failure mode was. */
 const CITABLE_STATUSES = new Set(['completed', 'partial', 'blocked'])
 
@@ -760,10 +780,14 @@ export async function bindCalculations(
   // Every claimed method must be backed by a real run: a version written from memory is fabrication.
   for (const method of methodsUsed) {
     if (method.module_run_ids !== undefined && method.module_run_ids.length > 0) {
-      for (const runId of method.module_run_ids) {
+      for (const runRef of method.module_run_ids) {
+        const runId = methodRunIdOf(runRef, context.analysis_id)
         const record = context.runs.find((item) => item.module_run_id === runId)
         if (record === undefined) {
-          issues.push({ code: 'analysis_run_not_found', detail: `methods_used 引用的 run ${runId} 不在 run.json 索引里` })
+          issues.push({
+            code: 'analysis_run_not_found',
+            detail: `methods_used 引用的 run ${runRef} 不在 run.json 索引里（module_run_ids 填 raw module_run_... 或完整 analysis_run_ref）`,
+          })
           continue
         }
         if (record.module_id !== method.module_id || record.module_version !== method.module_version) {
