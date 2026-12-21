@@ -4,6 +4,11 @@
  * Only the 30-second visible-page refresh uses a timer.
  */
 const { createElement: h, useEffect, useRef, useState } = require('react')
+/** Collapsible DSH sidebar section shared by every Capital Generation panel. */
+const SIDEBAR_ICON = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjIuNCAyLjQgMTkuMiAxOS4yIiBmaWxsPSJub25lIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2ciIHgxPSI0IiB5MT0iMyIgeDI9IjIwIiB5Mj0iMjEiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzJGQzBGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii4zNiIgc3RvcC1jb2xvcj0iIzJBOURGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii42MiIgc3RvcC1jb2xvcj0iIzVENkJGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNBMzVFRkYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxwYXRoIGQ9Ik0xOS4yIDguMiAxMiAzLjkgNC44IDguMnY3LjZMMTIgMjAuMWw3LjItNC4zdi0zLjdoLTUuMiIgc3Ryb2tlPSJ1cmwoI2NnKSIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K'
+const SIDEBAR_GROUP = { id: 'capitalGeneration', label: 'Capital Generation', order: 11, icon: SIDEBAR_ICON }
+/** Carry the group on the label thunk too for an already-loaded slot registry without `group`. */
+const withSidebarGroup = label => Object.assign(label, { sidebarGroup: SIDEBAR_GROUP })
 const { createSnapshotStore } = require('@deepseek-ai/dsh-client-store')
 const {
   Modal, Menu, IconEditOutlineRegular, IconCloseOutlineRegular,
@@ -3533,13 +3538,13 @@ function proposalEditFields(proposal) {
   return {}
 }
 
-function IpsIcon() {
+function IpsIcon({ size = 16 } = {}) {
   return h('svg', {
-    width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+    width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
   },
-    h('path', { d: 'M12 3 5 6v6c0 4.5 3 8.2 7 9 4-.8 7-4.5 7-9V6l-7-3Z' }),
-    h('path', { d: 'm9 12 2 2 4-4' }))
+    h('path', { d: 'M8 2l4.8 1.7v4.1c0 2.7-1.9 4.3-4.8 5.5-2.9-1.2-4.8-2.8-4.8-5.5V3.7L8 2z' }),
+    h('path', { d: 'M6 7.7l1.4 1.4 2.7-2.8' }))
 }
 
 function apply(ctx) {
@@ -3560,9 +3565,10 @@ function apply(ctx) {
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: PANEL_ID,
-    order: 13,
+    order: 13.5,
+    group: SIDEBAR_GROUP,
     locale: NS,
-    label: () => panelT('panel'),
+    label: withSidebarGroup(() => panelT('panel')),
   }, IpsIcon))
   ctx.logger?.info?.(`${ENTRY_NAME}: 客户端半边已挂载（投资纪律）`)
 }

@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { SIDEBAR_GROUP } from './sidebar-group-fixture.mjs'
 
 const source = readFileSync(new URL('../ips/client.js', import.meta.url), 'utf8')
 const srcSource = readFileSync(new URL('../ips/client.src.cjs', import.meta.url), 'utf8')
@@ -332,8 +333,11 @@ test('apply：main + sidebar 注册 id/key 与 locale；样式注入一次；源
   assert.equal(main.declaration.key, 'capital-ips:ips')
   assert.equal(main.declaration.locale, 'capital.ips')
   assert.equal(side.declaration.id, 'capital-ips:ips')
+  assert.equal(side.declaration.order, 13.5, '排在宽基ETF动向（13）之后、KidPilot（14）之前')
   assert.equal(side.declaration.locale, 'capital.ips')
   assert.equal(side.declaration.label(), '投资纪律')
+  assert.deepEqual({ ...side.declaration.group }, { ...SIDEBAR_GROUP })
+  assert.deepEqual({ ...side.declaration.label.sidebarGroup }, { ...side.declaration.group })
   for (const text of [source, srcSource]) {
     for (const forbidden of ['turnTail', 'dangerouslySetInnerHTML', '<select', 'type="date"', 'type="datetime-local"']) {
       assert.equal(text.includes(forbidden), false, `forbidden ${forbidden}`)

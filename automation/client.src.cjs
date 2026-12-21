@@ -4,6 +4,11 @@
  * server put it in; `/capital-automation` is the only data source.
  */
 const { createElement: h, useEffect, useRef, useState } = require('react')
+/** Collapsible DSH sidebar section shared by every Capital Generation panel. */
+const SIDEBAR_ICON = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjIuNCAyLjQgMTkuMiAxOS4yIiBmaWxsPSJub25lIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2ciIHgxPSI0IiB5MT0iMyIgeDI9IjIwIiB5Mj0iMjEiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzJGQzBGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii4zNiIgc3RvcC1jb2xvcj0iIzJBOURGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii42MiIgc3RvcC1jb2xvcj0iIzVENkJGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNBMzVFRkYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxwYXRoIGQ9Ik0xOS4yIDguMiAxMiAzLjkgNC44IDguMnY3LjZMMTIgMjAuMWw3LjItNC4zdi0zLjdoLTUuMiIgc3Ryb2tlPSJ1cmwoI2NnKSIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K'
+const SIDEBAR_GROUP = { id: 'capitalGeneration', label: 'Capital Generation', order: 11, icon: SIDEBAR_ICON }
+/** Carry the group on the label thunk too for an already-loaded slot registry without `group`. */
+const withSidebarGroup = label => Object.assign(label, { sidebarGroup: SIDEBAR_GROUP })
 const {
   IconAlarmClockOutlineRegular,
   IconCheckCircleOutlineRegular,
@@ -7236,8 +7241,17 @@ function AutomationPage(props) {
     notice.length > 0 ? h('div', { className: 'capital-automation-toast', role: 'status' }, notice) : null)
 }
 
-function AutomationIcon() {
-  return h(IconChecklistOutlineRegular, { width: 18, height: 18 })
+function AutomationIcon({ size = 16 } = {}) {
+  return h('svg', {
+    width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+  },
+    h('path', { d: 'M2.5 4h1.5M7 4h6.5' }),
+    h('circle', { cx: 5.5, cy: 4, r: 1.5 }),
+    h('path', { d: 'M2.5 8h6M11.5 8h2' }),
+    h('circle', { cx: 10, cy: 8, r: 1.5 }),
+    h('path', { d: 'M2.5 12h2.5M8 12h5.5' }),
+    h('circle', { cx: 6.5, cy: 12, r: 1.5 }))
 }
 
 function apply(ctx) {
@@ -7267,7 +7281,8 @@ function apply(ctx) {
     name: 'sidebar.panellist',
     id: PANEL_ID,
     order: 11,
-    label: () => zh.panel,
+    group: SIDEBAR_GROUP,
+    label: withSidebarGroup(() => zh.panel),
   }, AutomationIcon))
   ctx.logger?.info?.(`${ENTRY_NAME}: 客户端半边已挂载（页面 + 侧栏入口）`)
 }

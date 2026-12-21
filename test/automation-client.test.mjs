@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { SIDEBAR_GROUP } from './sidebar-group-fixture.mjs'
 import { DEFAULT_MAX_STEPS, DEFAULT_MAX_TOOL_CALLS } from '../automation/defaults.js'
 import { BUILTIN_DEFINITIONS } from '../automation/builtins.js'
 import {
@@ -128,6 +129,8 @@ test('客户端 bundle：apply 在真实 DOM 形状下不抛错，注册 main �
   assert.deepEqual(registrations.map((item) => item.declaration.name), ['main', 'sidebar.panellist'])
   assert.equal(registrations[0].declaration.key, 'capital-automation')
   assert.equal(registrations[1].declaration.id, 'capital-automation')
+  assert.deepEqual({ ...registrations[1].declaration.group }, { ...SIDEBAR_GROUP })
+  assert.deepEqual({ ...registrations[1].declaration.label.sidebarGroup }, { ...SIDEBAR_GROUP })
   assert.ok(logs.length > 0)
   assert.equal(source.includes('dataset['), false, '样式键必须走 setAttribute，DOMStringMap 不接受带连字符的属性名')
   assert.doesNotMatch(source, /zh\.state\s*\)/, '状态字典对象不能直接作为 React child（error #31）')

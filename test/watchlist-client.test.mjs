@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { SIDEBAR_GROUP } from './sidebar-group-fixture.mjs'
 
 const source = readFileSync(new URL('../watchlist/client.js', import.meta.url), 'utf8')
 
@@ -523,6 +524,8 @@ test('注册两个座位：工作台 main 面板 + 侧栏入口；命令与输�
   assert.equal(entry.name, 'sidebar.panellist')
   assert.equal(entry.id, 'capital-watchlist:desk', '侧栏 entry id 必须等于 main 的 key，点了才知道开哪块面板')
   assert.equal(entry.order, 12, '排在 CapGen 投研自动化（11）之后')
+  assert.deepEqual({ ...entry.group }, { ...SIDEBAR_GROUP }, '自选股收在 Capital Generation 分组下')
+  assert.deepEqual({ ...entry.label.sidebarGroup }, { ...entry.group }, '标签函数携带同一分组，旧槽注册表也能分组')
   assert.equal(entry.label(), '自选股')
   assert.equal(typeof ctx.registrations[1].component, 'function')
 

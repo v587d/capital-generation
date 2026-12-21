@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { SIDEBAR_GROUP } from './sidebar-group-fixture.mjs'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const source = readFileSync(join(ROOT, 'national-team', 'client.js'), 'utf8')
@@ -90,16 +91,20 @@ function mount() {
   const { entry, appended } = loadBundle()
   const mod = entry.factory(factoryRequire)
   const dictionaries = {}
+  const registrations = []
   mod.apply({
     effect: (factory) => factory(),
     locale: {
       register: (ns, dicts) => { dictionaries[ns] = dicts; return () => {} },
       bind: (ns) => (key) => dictionaries[ns]?.zh?.[key] ?? key,
     },
-    slots: { inject: (seat, callback) => callback(), register: () => () => {} },
+    slots: {
+      inject: (seat, callback) => callback(),
+      register: (declaration, component) => { registrations.push({ declaration, component }); return () => {} },
+    },
     logger: { info: () => {} },
   })
-  return { mod, dictionaries, css: appended.map((node) => node.textContent).join('') }
+  return { mod, dictionaries, registrations, css: appended.map((node) => node.textContent).join('') }
 }
 
 function renderChart(mod, props) {
@@ -145,6 +150,14 @@ function textOf(node) {
 
 const mounted = mount()
 const t = (key) => mounted.dictionaries[NS].zh[key] ?? key
+
+test('侧栏入口挂在 Capital Generation 分组下', () => {
+  const side = mounted.registrations.find(({ declaration }) => declaration.name === 'sidebar.panellist')
+  assert.ok(side, '必须注册 sidebar.panellist')
+  assert.equal(side.declaration.id, 'capital-national-team')
+  assert.deepEqual({ ...side.declaration.group }, { ...SIDEBAR_GROUP })
+  assert.deepEqual({ ...side.declaration.label.sidebarGroup }, { ...side.declaration.group })
+})
 
 /** Renders the chart, wires the wrapper ref to a fixed viewport box, and returns the hover helpers. */
 function chartWithHover(mod, chart = CHART) {

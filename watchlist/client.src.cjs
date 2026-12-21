@@ -5,6 +5,11 @@
  * Only the search debounce is a timer.
  */
 const { createElement: h, useEffect, useRef, useState } = require('react')
+/** Collapsible DSH sidebar section shared by every Capital Generation panel. */
+const SIDEBAR_ICON = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjIuNCAyLjQgMTkuMiAxOS4yIiBmaWxsPSJub25lIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2ciIHgxPSI0IiB5MT0iMyIgeDI9IjIwIiB5Mj0iMjEiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzJGQzBGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii4zNiIgc3RvcC1jb2xvcj0iIzJBOURGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii42MiIgc3RvcC1jb2xvcj0iIzVENkJGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNBMzVFRkYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxwYXRoIGQ9Ik0xOS4yIDguMiAxMiAzLjkgNC44IDguMnY3LjZMMTIgMjAuMWw3LjItNC4zdi0zLjdoLTUuMiIgc3Ryb2tlPSJ1cmwoI2NnKSIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K'
+const SIDEBAR_GROUP = { id: 'capitalGeneration', label: 'Capital Generation', order: 11, icon: SIDEBAR_ICON }
+/** Carry the group on the label thunk too for an already-loaded slot registry without `group`. */
+const withSidebarGroup = label => Object.assign(label, { sidebarGroup: SIDEBAR_GROUP })
 const { createSnapshotStore } = require('@deepseek-ai/dsh-client-store')
 // Official pieces only; the set has no wallet/pie/coin glyph, so stepper keys use text −/+.
 const { IconDatabaseOutlineRegular, IconEllipsisOutlineRegular, IconInfoOutlineRegular, IconPinOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconSearchOutlineRegular, IconTrashOutlineRegular, Menu, MenuItemButton, Modal, Switch } = require('@deepseek-ai/dsh-client-ui-primitives')
@@ -1722,22 +1727,20 @@ function DailyChart({ data, t, precision = DEFAULT_PRICE_PRECISION }) {
 }
 
 /** Sidebar glyph: an axis plus a rising line reads as quotes without inventing a wallet/pie shape. */
-function WatchlistDeskIcon({ size = 18 }) {
+function WatchlistDeskIcon({ size = 16 } = {}) {
   return h('svg', {
     width: size,
     height: size,
-    viewBox: '0 0 24 24',
+    viewBox: '0 0 16 16',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.8,
+    strokeWidth: 1.5,
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
     'aria-hidden': 'true',
   },
-    h('path', { d: 'M4 19V5' }),
-    h('path', { d: 'M4 19h16' }),
-    h('path', { d: 'm7 15 3-4 3 2 5-7' }),
-    h('circle', { cx: 18, cy: 6, r: 1.4, fill: 'currentColor', stroke: 'none' }))
+    h('path', { d: 'M2 11.5l3.6-3.7 2.5 2.1L13.5 4.5' }),
+    h('path', { d: 'M10.5 4.5h3v3' }))
 }
 
 /**
@@ -2788,8 +2791,9 @@ function apply(ctx) {
     name: 'sidebar.panellist',
     id: DESK_PANEL_ID,
     order: 12,
+    group: SIDEBAR_GROUP,
     locale: NS,
-    label: () => deskT('desk.panel'),
+    label: withSidebarGroup(() => deskT('desk.panel')),
   }, WatchlistDeskIcon))
 
   ctx.logger?.info?.(`${ENTRY_NAME}: 客户端半边已挂载（左侧栏自选股工作台）`)

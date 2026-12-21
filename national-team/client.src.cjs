@@ -2,12 +2,12 @@
 // comes from this package's own route; a missing value prints "—" and never 0, and all charts are
 // plain SVG (no chart library, no page globals). No turn-tail slot and no custom session events.
 const { createElement: h, useEffect, useMemo, useRef, useState } = require('react')
-const {
-  IconGaugeOutlineRegular,
-  IconRefreshOutlineRegular,
-  Modal,
-  SegmentedControl,
-} = require('@deepseek-ai/dsh-client-ui-primitives')
+/** Collapsible DSH sidebar section shared by every Capital Generation panel. */
+const SIDEBAR_ICON = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjIuNCAyLjQgMTkuMiAxOS4yIiBmaWxsPSJub25lIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2ciIHgxPSI0IiB5MT0iMyIgeDI9IjIwIiB5Mj0iMjEiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzJGQzBGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii4zNiIgc3RvcC1jb2xvcj0iIzJBOURGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii42MiIgc3RvcC1jb2xvcj0iIzVENkJGRiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNBMzVFRkYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxwYXRoIGQ9Ik0xOS4yIDguMiAxMiAzLjkgNC44IDguMnY3LjZMMTIgMjAuMWw3LjItNC4zdi0zLjdoLTUuMiIgc3Ryb2tlPSJ1cmwoI2NnKSIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L3N2Zz4K'
+const SIDEBAR_GROUP = { id: 'capitalGeneration', label: 'Capital Generation', order: 11, icon: SIDEBAR_ICON }
+/** Carry the group on the label thunk too for an already-loaded slot registry without `group`. */
+const withSidebarGroup = label => Object.assign(label, { sidebarGroup: SIDEBAR_GROUP })
+const { IconRefreshOutlineRegular, Modal, SegmentedControl } = require('@deepseek-ai/dsh-client-ui-primitives')
 
 const ENTRY_NAME = 'capital-national-team'
 const NS = 'capital.nationalTeam'
@@ -2493,8 +2493,13 @@ function stateBadge(data, live, t) {
 }
 
 /** Sidebar glyph: a gauge reads as direction / strength, not a database table. */
-function NationalTeamIcon({ size = 18 }) {
-  return h(IconGaugeOutlineRegular, { size })
+function NationalTeamIcon({ size = 16 } = {}) {
+  return h('svg', {
+    width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true',
+  },
+    h('path', { d: 'M2.5 11.5a5.5 5.5 0 0 1 11 0' }),
+    h('path', { d: 'M8 11.5l2.6-3' }))
 }
 
 function apply(ctx) {
@@ -2506,8 +2511,9 @@ function apply(ctx) {
     name: 'sidebar.panellist',
     id: PANEL_ID,
     order: 13,
+    group: SIDEBAR_GROUP,
     locale: NS,
-    label: () => t('panel'),
+    label: withSidebarGroup(() => t('panel')),
   }, NationalTeamIcon))
   ctx.logger?.info?.(`${ENTRY_NAME}: 客户端半边已挂载（侧栏入口 + 总览面板）`)
 }
