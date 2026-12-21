@@ -25,9 +25,6 @@ const DICTIONARY = [
   ['tabTheses', '投资逻辑', 'Theses'],
   ['tabPendingAria', '有 {n} 条待确认建议', '{n} pending suggestions'],
   ['pendingJump', '待确认 ({n}) · 跳转', 'Pending ({n}) · Jump'],
-  ['railPending', '有 {n} 条 AI 建议待确认', '{n} AI suggestions pending'],
-  ['locateNext', '定位下一条', 'Find next'],
-  ['navLabel', '侧写章节', 'Profile sections'],
   ['detailPlaceholder', '从左侧选择一条投资逻辑查看详情', 'Select a thesis on the left to see its details'],
   ['thesesSearchPlaceholder', '搜索名称 / 代码 / 观点', 'Search name / code / view'],
   ['filterAll', '全部', 'All'],
@@ -38,7 +35,6 @@ const DICTIONARY = [
   ['checkLastHead', '最近核验', 'Latest check'],
   ['completion', '侧写完成度', 'Profile completion'],
   ['clausesDone', '已完成 {n}/11 项', '{n}/11 clauses complete'],
-  ['startFirst', '开始填写第一项', 'Start with the first'],
   ['profileComplete', '侧写已完成 {n}/{total} · 所有条款均已生效', 'Profile complete {n}/{total} · all clauses are in effect'],
   ['viewExecution', '查看执行条款', 'View execution clauses'],
   ['versionLabel', '版本', 'Version'],
@@ -74,7 +70,6 @@ const DICTIONARY = [
   ['copied', '已复制', 'Copied'],
   ['notFilled', '未填写', 'Not filled'],
   ['unspecified', '暂不限制', 'No restriction'],
-  ['notSetOptional', '未设置 · 可选', 'Not set · optional'],
   ['noteLabel', '补充说明', 'Note'],
   ['noteRequiredPlaceholder', '请填写补充说明（必填），最多 50 字', 'Add a note (required), up to 50 characters'],
   ['noteRequired', '请填写补充说明', 'Please add a note'],
@@ -85,9 +80,9 @@ const DICTIONARY = [
   ['numberRange', '填 0–100 之间的数字', 'Enter a number from 0 to 100'],
   ['concentrationOrder', '单只上限不应高于行业上限', 'The single-stock cap cannot exceed the industry cap'],
   ['unspecifiedOption', '暂不限制', 'No restriction'],
-  ['missingHint', '还有 {n} 项未填写 · 从第一项开始', '{n} clauses still empty · Start with the first'],
-  ['emptyGuide', '这份投资纪律还没开始填写。填好它，AI 才知道怎么按你的规则找机会和提醒。', 'This investment discipline is still empty. Fill it in so the AI knows how to find opportunities and alert you by your rules.'],
-  ['copyFillGuide', '复制引导语，和 AI 一起填', 'Copy a prompt to fill it with the AI'],
+  ['emptyGuide', '要想AI更懂你，需你填写完整的侧写。', 'Complete your profile so the AI understands you better.'],
+  ['copyFillGuide', '复制提示语，AI辅助侧写', 'Copy prompt for AI-assisted profile'],
+  ['copiedFillGuide', '✅已复制，请创建会话粘贴', '✅ Copied — create a session and paste'],
   ['fillGuideText', '请读取我的投资纪律，逐个问我必要的问题，对需要填写的条款提交待确认建议', 'Please read my investment discipline, ask me the necessary questions one by one, and submit pending suggestions for the clauses that need filling'],
   ['fillMyself', '自己填', 'Fill it myself'],
   ['firstThesisGuide', '复制引导语：让 AI 帮我起草第一条', 'Copy a prompt: let the AI draft the first thesis'],
@@ -490,11 +485,7 @@ const STATUS_VALUES = ['INTACT', 'WEAKENED', 'BROKEN', 'INSUFFICIENT_EVIDENCE']
 
 function clauseDisplay(t, policy, clause) {
   const value = policy[clause]
-  if (clauseEmpty(clause, value)) {
-    if (clause === 'allowed_markets' && Array.isArray(value)) return t('unspecified')
-    if (clause === 'concentration') return t('notSetOptional')
-    return t('notFilled')
-  }
+  if (clauseEmpty(clause, value)) return t('notFilled')
   if (clause === 'objective' || clause === 'horizon' || clause === 'liquidity') {
     const key = clause === 'horizon' ? value.bucket : value.kind
     const label = t(`opt.${clause === 'horizon' ? 'horizon' : clause}.${key}`)
@@ -1030,15 +1021,15 @@ function valueTextOf(t, value, clause) {
     if (Array.isArray(value) && value.length === 0) return t('unspecified')
     return value.map((entry) => t(`opt.market.${entry}`)).join(' · ')
   }
-  if (clause === 'investment_styles') return value.map((entry) => t(`opt.style.${entry}`)).join(' · ')
-  if (clause === 'exclusions') return value.map((entry) => entry.value).join(' · ')
-  if (clause === 'other_constraints' || clause === 'capability_circle') return value.map((entry) => entry.text).join(' · ')
+  if (clause === 'investment_styles') return value.length === 0 ? t('notFilled') : value.map((entry) => t(`opt.style.${entry}`)).join(' · ')
+  if (clause === 'exclusions') return value.length === 0 ? t('notFilled') : value.map((entry) => entry.value).join(' · ')
+  if (clause === 'other_constraints' || clause === 'capability_circle') return value.length === 0 ? t('notFilled') : value.map((entry) => entry.text).join(' · ')
   if (clause === 'max_drawdown_pct') return `${numberText(value)}%`
   if (clause === 'concentration') {
     const parts = []
     if (typeof value.max_single_pct === 'number') parts.push(`${t('singleMaxShort')} ≤ ${numberText(value.max_single_pct)}%`)
     if (typeof value.max_industry_pct === 'number') parts.push(`${t('industryMaxShort')} ≤ ${numberText(value.max_industry_pct)}%`)
-    return parts.length > 0 ? parts.join(' · ') : t('notSetOptional')
+    return parts.length > 0 ? parts.join(' · ') : t('notFilled')
   }
   if (clause === 'objective') return `${t(`opt.objective.${value.kind}`)}${value.note ? `（${value.note}）` : ''}`
   if (clause === 'horizon') return `${t(`opt.horizon.${value.bucket}`)}${value.note ? `（${value.note}）` : ''}`
@@ -1347,9 +1338,6 @@ const CSS = `
 .ips-tabsbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 6px; padding: 8px 0 10px; background: var(--dsw-alias-bg-base); }
 .ips-tabs-pending-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-module-platform)); color: var(--dsw-alias-state-business-primary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .ips-tabs-pending-pill:hover { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-bg-module-platform)); }
-.ips-rail-pending-box { display: none; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-module-platform)); flex-direction: column; gap: 6px; }
-.ips-rail-pending-text { color: var(--dsw-alias-state-business-primary); font-size: 11.5px; font-weight: 600; }
-.ips-rail-next { min-height: 30px; font-size: 12px; }
 .ips-tabs { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border-radius: 10px; background: var(--dsw-alias-interactive-bg-hover); }
 .ips-tab { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); padding: 6px 14px; cursor: pointer; font-size: 12.5px; line-height: 20px; border-radius: 8px; transition: color .15s, background .15s; }
 .ips-tab:hover { color: var(--dsw-alias-label-primary); }
@@ -1362,43 +1350,32 @@ const CSS = `
 .ips-btn-primary:hover:not([disabled]) { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-bg-module-platform)); border-color: var(--dsw-alias-state-business-primary); }
 .ips-btn-danger { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l1)); color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-module-platform); }
 .ips-btn-danger:hover:not([disabled]) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-module-platform)); border-color: var(--dsw-alias-state-error-primary); }
-.ips-btn:focus-visible, .ips-chip:focus-visible, .ips-linkbtn:focus-visible, .ips-missing-cta:focus-visible, .ips-tab:focus-visible, .ips-help-btn:focus-visible, .ips-card:focus-visible, .ips-badgebtn:focus-visible, .ips-archive-toggle:focus-visible, .ips-option:focus-visible, .ips-rail-item:focus-visible, .ips-revisions-toggle:focus-visible, .ips-input:focus-visible, .ips-textarea:focus-visible, .ips-list-edit-remove:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.ips-btn:focus-visible, .ips-chip:focus-visible, .ips-linkbtn:focus-visible, .ips-tab:focus-visible, .ips-help-btn:focus-visible, .ips-card:focus-visible, .ips-badgebtn:focus-visible, .ips-archive-toggle:focus-visible, .ips-option:focus-visible, .ips-revisions-toggle:focus-visible, .ips-input:focus-visible, .ips-textarea:focus-visible, .ips-list-edit-remove:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .ips-linkbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font-size: 12.5px; line-height: 20px; padding: 4px 8px; border-radius: 8px; transition: background .15s, color .15s; }
 .ips-linkbtn:hover:not([disabled]) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .ips-linkbtn[disabled] { opacity: .5; cursor: not-allowed; }
 .ips-btn:active:not([disabled]), .ips-chip:active:not([disabled]), .ips-linkbtn:active:not([disabled]), .ips-tab:active, .ips-option:active:not([disabled]) { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, var(--dsw-alias-interactive-bg-active)); }
-@media (prefers-reduced-motion: reduce) { .ips-btn, .ips-chip, .ips-linkbtn, .ips-tab, .ips-option, .ips-rail-item, .ips-card, .ips-badgebtn, .ips-help-bubble, .ips-progress span, .ips-row-flash { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ips-btn, .ips-chip, .ips-linkbtn, .ips-tab, .ips-option, .ips-card, .ips-badgebtn, .ips-help-bubble, .ips-progress span, .ips-row-flash { transition: none !important; animation: none !important; } }
 .ips-back { align-self: flex-start; margin: 0 0 4px; padding-left: 0; color: var(--dsw-alias-label-tertiary); }
 .ips-chip-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ips-chip > svg, .ips-btn > svg { flex: none; }
 .ips-chip > svg { color: var(--dsw-alias-label-tertiary); }
-.ips-overview { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); }
-.ips-overview-main { flex: 1 1 300px; min-width: 0; }
+.ips-overview { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); }
+.ips-overview-main { width: 100%; min-width: 0; }
 .ips-overview-kicker { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }
 .ips-overview-value { margin: 2px 0 8px; font-size: 24px; line-height: 28px; font-weight: 650; letter-spacing: -.02em; }
 .ips-progress { height: 5px; overflow: hidden; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); }
 .ips-progress span { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary); transition: width .25s ease; }
 .ips-overview-note { margin-top: 7px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; }
-.ips-overview-action { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
-.ips-missing-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--dsw-alias-state-business-primary); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-module-platform)); color: var(--dsw-alias-state-business-primary); font: inherit; font-weight: 600; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
-.ips-missing-cta:hover { border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent); }
-.ips-overview-guide-row { width: 100%; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--dsw-alias-label-secondary); }
-.ips-overview-compact { padding: 10px 16px; border-radius: 12px; border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-module-platform)); gap: 10px 16px; }
+.ips-overview-guide-row { width: 100%; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--dsw-alias-label-secondary); text-align: left; }
+.ips-overview-compact { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 16px; border-radius: 12px; border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, var(--dsw-alias-border-l1)); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-module-platform)); gap: 10px 16px; }
 .ips-compact-row { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-state-success-primary); font-weight: 600; }
 .ips-compact-check { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--dsw-alias-state-success-primary); font-size: 11px; line-height: 1; }
 .ips-linkbtn-accent { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
 .ips-banner { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); padding: 12px 14px; margin: 12px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .ips-error { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, var(--dsw-alias-border-l1)); color: var(--dsw-alias-state-error-primary); }
 .ips-warn { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }
-.ips-policy-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
-.ips-rail { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 2px; min-width: 0; }
-.ips-rail-item { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
-.ips-rail-item:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l3); }
-.ips-rail-item[aria-current="true"] { border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-border-l1)); color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-module-platform)); }
-.ips-rail-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ips-rail-count { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.ips-rail-item[aria-current="true"] .ips-rail-count { color: inherit; }
-.ips-rail-dot { color: var(--dsw-alias-state-business-primary); font-size: 8px; line-height: 1; }
+.ips-policy-body { min-width: 0; }
 .ips-section { margin: 0 0 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-module-platform); padding: 16px 18px 10px; scroll-margin-top: calc(var(--ips-tabsbar-h, 56px) + 16px); }
 .ips-section:focus { outline: none; }
 .ips-section:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
@@ -1409,7 +1386,7 @@ const CSS = `
 .ips-clause-row.ips-clause-row-editing { align-items: center; }
 .ips-clause-label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; min-width: 0; margin: 0; }
 .ips-clause-value { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; color: var(--dsw-alias-label-primary); }
-.ips-clause-value[data-empty="true"] { color: var(--dsw-alias-label-tertiary); }
+.ips-clause-value[data-empty="true"] { color: var(--dsw-alias-state-error-primary); font-weight: 600; }
 .ips-clause-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
 .ips-clause-row-editing .ips-edit { margin: 0; border: 0; padding: 0; background: transparent; gap: 0; }
 .ips-clause-row-editing .ips-edit-actions { padding-top: 0; flex-wrap: nowrap; }
@@ -1576,15 +1553,6 @@ div[role="dialog"].ips-thesis-dialog, div[role="dialog"].ips-check-dialog { widt
 .ips-archive-toggle:hover { color: var(--dsw-alias-label-primary); }
 .ips-disclosure-icon { flex: none; transition: transform .15s ease; }
 .ips-archive-toggle[aria-expanded="true"] > .ips-disclosure-icon, .ips-revisions-toggle[aria-expanded="true"] > .ips-disclosure-icon { transform: rotate(90deg); }
-@media (min-width: 1000px) {
-  .ips-policy-layout { grid-template-columns: 196px minmax(0, 1fr); gap: 24px; }
-  .ips-rail { position: sticky; top: calc(var(--ips-tabsbar-h, 56px) + 8px); flex-direction: column; gap: 2px; overflow: visible; padding: 0; }
-  .ips-rail-pending-box { display: flex; }
-  .ips-rail-item { width: 100%; min-height: 32px; padding: 0 10px; border-color: transparent; border-radius: 8px; background: transparent; justify-content: flex-start; text-align: left; }
-  .ips-rail-item:hover { background: var(--dsw-alias-interactive-bg-hover); border-color: transparent; }
-  .ips-rail-item[aria-current="true"] { background: var(--dsw-alias-interactive-bg-hover); border-color: transparent; color: var(--dsw-alias-label-primary); font-weight: 600; }
-  .ips-rail-count { margin-left: auto; }
-}
 @media (min-width: 960px) {
   .ips-theses-layout { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 24px; }
   .ips-theses-list { position: sticky; top: calc(var(--ips-tabsbar-h, 56px) + 8px); max-height: calc(100vh - 88px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
@@ -1605,10 +1573,8 @@ div[role="dialog"].ips-thesis-dialog, div[role="dialog"].ips-check-dialog { widt
   .ips-btn, .ips-option, .ips-linkbtn { min-height: 44px; }
   .ips-linkbtn { padding: 10px 12px; }
   .ips-tabsbar { padding: 6px 0 8px; }
-  .ips-overview { align-items: stretch; flex-direction: column; gap: 12px; padding: 14px; }
-  .ips-overview-main { flex: 0 0 auto; }
-  .ips-overview-action { justify-content: flex-start; width: 100%; }
-  .ips-missing-cta { width: 100%; }
+  .ips-overview { padding: 14px; }
+  .ips-overview-guide-row { align-items: flex-start; flex-direction: column; }
   .ips-clause-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .ips-clause { padding: 10px 2px; }
   .ips-clause-value:empty { display: none; }
@@ -1623,7 +1589,6 @@ div[role="dialog"].ips-thesis-dialog, div[role="dialog"].ips-check-dialog { widt
   .ips-help-bubble { left: auto; right: 0; }
   .ips-detail-head { flex-direction: column; align-items: stretch; }
   .ips-detail-actions { margin-left: 0; }
-  .ips-rail { margin: 0 -2px; }
 }
 `
 
@@ -1665,7 +1630,7 @@ function IpsPage({ t, useModel, model, openSession }) {
   const [exportBusy, setExportBusy] = useState(false)
   const [customDays, setCustomDaysState] = useState({})
   const [flashRow, setFlashRow] = useState(null)
-  const [activeSection, setActiveSection] = useState(null)
+  const [guideCopied, setGuideCopied] = useState(false)
   const [thesisSearch, setThesisSearch] = useState('')
   const [thesisFilter, setThesisFilter] = useState('all')
   const autoFocusRef = useRef(null)
@@ -1676,6 +1641,7 @@ function IpsPage({ t, useModel, model, openSession }) {
   const tabsbarRef = useRef(null)
   const pendingCursorRef = useRef(0)
   const pendingFocusRef = useRef(null)
+  const guideCopyTimerRef = useRef(null)
 
   const now = typeof state.as_of_date === 'string' ? Date.parse(`${state.as_of_date}T12:00:00`) : Date.now()
   const policy = state.policy
@@ -1694,12 +1660,24 @@ function IpsPage({ t, useModel, model, openSession }) {
   const markFlash = (key) => { setFlashRow(key); focusElement(key) }
   const resetScroll = () => { const node = pageRef.current; if (node && typeof node === 'object') node.scrollTop = 0 }
   const jumpToSection = (id) => {
-    setActiveSection(id)
     const doc = globalThis.document
     const node = typeof doc?.getElementById === 'function' ? doc.getElementById(id) : null
     if (!node) return
     node.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
     node.focus?.({ preventScroll: true })
+  }
+  const copyFillGuide = () => {
+    void copyText(t('fillGuideText')).then((ok) => {
+      if (!ok) { model.showToast('copyFailed'); return }
+      setGuideCopied(true)
+      if (guideCopyTimerRef.current && typeof clearTimeout === 'function') clearTimeout(guideCopyTimerRef.current)
+      if (typeof setTimeout === 'function') {
+        guideCopyTimerRef.current = setTimeout(() => {
+          guideCopyTimerRef.current = null
+          setGuideCopied(false)
+        }, 3000)
+      }
+    })
   }
   const jumpToClause = (clause) => {
     if (!clause) return
@@ -1736,6 +1714,9 @@ function IpsPage({ t, useModel, model, openSession }) {
     const timer = setTimeout(() => setFlashRow(null), 1200)
     return () => clearTimeout(timer)
   }, [flashRow])
+  useEffect(() => () => {
+    if (guideCopyTimerRef.current && typeof clearTimeout === 'function') clearTimeout(guideCopyTimerRef.current)
+  }, [])
   useEffect(() => {
     const node = tabsbarRef.current
     if (!node || typeof ResizeObserver !== 'function') return undefined
@@ -2220,7 +2201,7 @@ function IpsPage({ t, useModel, model, openSession }) {
 
   const renderListValues = (clause) => {
     const items = Array.isArray(policy?.[clause]) ? policy[clause] : []
-    if (items.length === 0) return null
+    if (items.length === 0) return t('notFilled')
     const itemTextOf = (item) => clause === 'exclusions' ? `${t(`opt.exclusion.${item.kind}`)} · ${item.value}` : item.text
     return h('div', { key: `${clause}-values`, className: 'ips-list-values', title: items.map(itemTextOf).join('；') },
       ...items.map((item) => {
@@ -2432,7 +2413,7 @@ function IpsPage({ t, useModel, model, openSession }) {
           onClick: () => jumpToSection('ips-section-5'),
         }, t('viewExecution')))
     }
-    const isAllEmpty = filled === 0
+    const incomplete = filled < 11 || missingCount > 0
     return h('div', { className: 'ips-overview', role: 'status' },
       h('div', { className: 'ips-overview-main' },
         h('div', { className: 'ips-overview-kicker' }, t('completion')),
@@ -2442,49 +2423,17 @@ function IpsPage({ t, useModel, model, openSession }) {
           'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': completion,
         }, h('span', { style: { width: `${completion}%` } })),
         h('div', { className: 'ips-overview-note' }, formatText(t, 'clausesDone', { n: filled }))),
-      missingCount > 0 ? h('div', { className: 'ips-overview-action' },
+      incomplete ? h('div', { className: 'ips-overview-guide-row' },
+        h('span', { className: 'ips-overview-guide-text' }, t('emptyGuide')),
         h('button', {
-          type: 'button', className: 'ips-missing-cta',
-          onClick: () => { const first = state.missing_clauses[0]?.clause; if (first) openClauseEdit(first) },
-        }, isAllEmpty ? t('startFirst') : formatText(t, 'missingHint', { n: missingCount }))) : null,
-      isAllEmpty ? h('div', { className: 'ips-overview-guide-row' },
-        h('span', null, t('emptyGuide')),
-        h('button', {
-          type: 'button', className: 'ips-btn',
-          onClick: () => { void copyText(t('fillGuideText')).then((ok) => model.showToast(ok ? 'copied' : 'copyFailed')) },
-        }, t('copyFillGuide'))) : null)
-  }
-
-  const renderSectionRail = () => {
-    const entries = CLAUSES.map((section, index) => {
-      const done = section.ids.filter((clause) => !clauseEmpty(clause, policy?.[clause])).length
-      const pending = section.ids.reduce((total, clause) => total + clauseProposals(clause).length, 0)
-      return { id: `ips-section-${index + 1}`, label: t(section.section), done, total: section.ids.length, pending }
-    })
-    entries.push({ id: 'ips-section-5', label: t('section.5'), done: null, total: null, pending: 0 })
-    return h('nav', { className: 'ips-rail', 'aria-label': t('navLabel') },
-      ...entries.map((entry) => h('button', {
-        key: entry.id, type: 'button', className: 'ips-rail-item',
-        'aria-current': activeSection === entry.id ? 'true' : undefined,
-        onClick: () => jumpToSection(entry.id),
-      },
-        h('span', { className: 'ips-rail-label' }, entry.label),
-        entry.total !== null ? h('span', { className: 'ips-rail-count' }, `${entry.done}/${entry.total}`) : null,
-        entry.pending > 0
-          ? h('span', { className: 'ips-rail-dot', 'aria-label': formatText(t, 'tabPendingAria', { n: entry.pending }) }, '●')
-          : null)),
-      state.pending_policy_count > 0 ? h('div', { className: 'ips-rail-pending-box' },
-        h('span', { className: 'ips-rail-pending-text' }, formatText(t, 'railPending', { n: state.pending_policy_count })),
-        h('button', {
-          type: 'button', className: 'ips-btn ips-btn-primary ips-rail-next', onClick: jumpToNextPending,
-        }, t('locateNext'))) : null)
+          type: 'button', className: 'ips-btn ips-btn-primary ips-overview-guide-copy',
+          'aria-live': 'polite', onClick: copyFillGuide,
+        }, guideCopied ? t('copiedFillGuide') : t('copyFillGuide'))) : null)
   }
 
   const renderPolicyTab = () => h('div', null,
     renderOverview(),
-    h('div', { className: 'ips-policy-layout' },
-      renderSectionRail(),
-      h('div', { className: 'ips-policy-body' }, ...renderPolicySections())))
+    h('div', { className: 'ips-policy-body' }, ...renderPolicySections()))
 
   const renderPolicySections = () => {
     const out = []

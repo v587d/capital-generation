@@ -260,7 +260,7 @@ function seedModel(model, overview, extra = {}) {
 
 function clientHarness(options = {}) {
   const calls = []
-  const mod = mount({
+  const sandbox = {
     services: options.services,
     sessionStorage: options.sessionStorage,
     fetch: async (url, init) => {
@@ -284,7 +284,10 @@ function clientHarness(options = {}) {
       if (path === '/export') return { ok: true, status: 200, text: async () => JSON.stringify(query?.includes('json') ? { schema_version: 1, exported_at: 1_799_000_000_000, theses: [] } : { ok: true, filename: 'investment-policy-statement-v3-2026-12-16.md', content: '# 投资政策书' }) }
       return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }
     },
-  })
+  }
+  if (options.setTimeout) sandbox.setTimeout = options.setTimeout
+  if (options.clearTimeout) sandbox.clearTimeout = options.clearTimeout
+  const mod = mount(sandbox)
   const zh = mod.ctx.dictionaries['capital.ips'].zh
   const en = mod.ctx.dictionaries['capital.ips'].en
   const t = (key) => zh[key] ?? key
@@ -390,32 +393,47 @@ test('overview 失败显示整页错误态而不是空投资纪律；重试按�
   assert.ok(retry)
 })
 
-test('首次打开 11 条全空显示引导条；复制引导语写剪贴板；未填写提示只在缺项时出现', async () => {
-  const h = clientHarness()
+test('首次打开 11 条全空显示引导条；复制提示语写剪贴板，按钮内确认三秒后恢复', async () => {
+  const timers = []
+  const h = clientHarness({
+    setTimeout: (fn, ms) => { const entry = { fn, ms, cleared: false }; timers.push(entry); return entry },
+    clearTimeout: (entry) => { if (entry) entry.cleared = true },
+  })
   seedModel(h.model, emptyOverview(EMPTY_POLICY, 11))
   const tree = h.render()
   const drawn = textOf(tree)
-  assert.match(drawn, /这份投资纪律还没开始填写/)
-  assert.match(drawn, /复制引导语，和 AI 一起填/)
-  assert.match(drawn, /开始填写第一项/)
+  assert.match(drawn, /要想AI更懂你，需你填写完整的侧写。/)
+  assert.match(drawn, /复制提示语，AI辅助侧写/)
+  assert.equal(classNodes(tree, 'ips-missing-cta').length, 0, 'start button removed')
+  assert.equal(buttons(tree, '开始填写').length, 0, 'start button removed')
   assert.match(drawn, /已完成 0\/11 项/)
-  assert.equal(classNodes(tree, 'ips-banner').filter((node) => textOf(node).includes('还没开始填写')).length, 0, 'guide is merged into the overview, not a second banner')
+  assert.equal(classNodes(tree, 'ips-banner').filter((node) => textOf(node).includes('要想AI更懂你')).length, 0, 'guide is merged into the overview, not a second banner')
   assert.equal(classNodes(tree, 'ips-help-btn').length >= 11, true, 'each clause has a help button')
-  // Copy prompt writes the fixed guide text.
+  // Copy prompt writes the fixed guide text; success stays on the button.
   let copied = ''
   h.entry.__context.navigator.clipboard.writeText = async (text) => { copied = text }
-  buttons(tree, '复制引导语，和 AI 一起填')[0].props.onClick()
+  const copyButton = buttons(tree, '复制提示语，AI辅助侧写')[0]
+  assert.match(copyButton.props.className, /ips-btn-primary/, 'copy button is highlighted')
+  copyButton.props.onClick()
   await settle()
   assert.match(copied, /请读取我的投资纪律/)
   const afterCopy = h.render()
-  assert.match(textOf(afterCopy), /已复制/)
-  // No missing hint when everything is filled.
+  const copiedButton = buttons(afterCopy, '✅已复制，请创建会话粘贴')[0]
+  assert.ok(copiedButton, 'copied state replaces the button label')
+  assert.equal(h.model.snapshot.toast, null, 'no bottom-right toast on success')
+  assert.equal(timers.length, 1)
+  assert.equal(timers[0].ms, 3000)
+  timers[0].fn()
+  const restored = h.render()
+  assert.ok(buttons(restored, '复制提示语，AI辅助侧写')[0], 'button label restores after 3 seconds')
+  assert.equal(buttons(restored, '✅已复制，请创建会话粘贴').length, 0)
+  // No guide when everything is filled.
   seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
   const full = h.render()
-  assert.equal(textOf(full).includes('还有'), false)
+  assert.equal(classNodes(full, 'ips-overview-guide-row').length, 0, 'complete profile hides the guide')
 })
 
-test('侧写完成度与布局：页签在概览前，未填写提示在概览右侧并可打开首项', () => {
+test('侧写完成度与布局：页签在概览前，移除开始填写按钮，引导在进度下方左对齐', () => {
   const h = clientHarness()
   seedModel(h.model, emptyOverview(FILLED_POLICY, 8))
   let tree = h.render()
@@ -434,28 +452,61 @@ test('侧写完成度与布局：页签在概览前，未填写提示在概览�
   assert.equal(textOf(overview).includes('待确认 条'), false, 'overview stats are replaced')
   assert.equal(textOf(overview).includes('当前版本'), false, 'version stat is replaced')
   assert.equal(classNodes(tree, 'ips-overview-stats').length, 0, 'old right-side stats block is removed')
-  const cta = classNodes(overview, 'ips-missing-cta')[0]
-  assert.ok(cta, 'missing-clauses action lives in the overview card')
-  assert.match(textOf(cta), /还有 8 项未填写 · 从第一项开始/)
+  assert.equal(classNodes(overview, 'ips-missing-cta').length, 0, 'start button removed')
+  const overviewChildren = childrenOf(overview)
+  const mainIndex = overviewChildren.findIndex((node) => node?.props?.className === 'ips-overview-main')
+  const guideIndex = overviewChildren.findIndex((node) => node?.props?.className === 'ips-overview-guide-row')
+  assert.ok(mainIndex >= 0 && guideIndex > mainIndex, 'guide sits below the completion progress')
+  const guide = overviewChildren[guideIndex]
+  assert.match(textOf(guide), /要想AI更懂你，需你填写完整的侧写。/)
+  assert.match(textOf(guide), /复制提示语，AI辅助侧写/)
   for (const banner of classNodes(tree, 'ips-banner')) {
     assert.equal(textOf(banner).includes('还有'), false, 'no separate missing-clauses banner remains')
   }
   const css = h.entry.__appended[0].textContent
-  assert.match(css, /\.ips-overview-action\s*\{/, 'overview action styles exist')
+  assert.match(css, /\.ips-overview\s*\{[^}]*flex-direction:\s*column/, 'guide row stacks under the progress block')
+  assert.match(css, /\.ips-overview-guide-row\s*\{[^}]*text-align:\s*left/, 'guide text is left-aligned')
+  assert.equal(css.includes('.ips-overview-action'), false, 'old action styles are removed')
+  assert.equal(css.includes('.ips-missing-cta'), false, 'old start button styles are removed')
   assert.equal(css.includes('.ips-overview-stats'), false, 'old stats styles are removed')
 
   const tab = (root, id) => nodesOfType(root, 'button').find((node) => node.props.role === 'tab' && node.props.id === id)
   tab(tree, 'ips-tab-theses').props.onClick()
   tree = h.render()
   assert.equal(classNodes(tree, 'ips-overview').length, 0, 'profile completion only appears on the profile tab')
-  tab(tree, 'ips-tab-policy').props.onClick()
+})
+
+test('空条款统一显示未填写并标红高亮，填写后恢复普通显示', () => {
+  const h = clientHarness()
+  seedModel(h.model, emptyOverview(EMPTY_POLICY, 11))
+  let tree = h.render()
+  const rows = classNodes(tree, 'ips-clause-row-container').filter((node) => String(node.props.id ?? '').startsWith('ips-clause-'))
+  assert.equal(rows.length, 11)
+  for (const row of rows) {
+    const value = classNodes(row, 'ips-clause-value')[0]
+    assert.ok(value)
+    assert.equal(value.props['data-empty'], 'true', `${row.props.id} is marked empty`)
+    assert.equal(textOf(value).trim(), '未填写', `${row.props.id} shows unified empty text`)
+  }
+  assert.equal(textOf(tree).includes('未设置'), false, '旧的可选表述已移除')
+  const css = h.entry.__appended[0].textContent
+  assert.match(css, /\.ips-clause-value\[data-empty="true"\]\s*\{[^}]*state-error/, 'empty values are highlighted red')
+
+  seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
   tree = h.render()
-  classNodes(classNodes(tree, 'ips-overview')[0], 'ips-missing-cta')[0].props.onClick()
+  const filledRows = classNodes(tree, 'ips-clause-row-container').filter((node) => String(node.props.id ?? '').startsWith('ips-clause-'))
+  assert.equal(filledRows.length, 11)
+  for (const row of filledRows) {
+    const value = classNodes(row, 'ips-clause-value')[0]
+    assert.equal(value.props['data-empty'], undefined, `${row.props.id} is no longer marked empty`)
+    assert.notEqual(textOf(value).trim(), '未填写', `${row.props.id} shows its filled value`)
+  }
+  seedModel(h.model, emptyOverview({ ...EMPTY_POLICY, allowed_markets: [] }, 10))
   tree = h.render()
-  assert.equal(classNodes(tree, 'ips-edit').length, 1, 'missing action opens the first empty clause editor')
-  const objective = classNodes(tree, 'ips-clause-row-container').find((node) => node.props.id === 'ips-clause-objective')
-  assert.equal(classNodes(objective, 'ips-edit').length, 0, 'clause row stays structurally unchanged while editing')
-  assert.equal(nodesOfType(tree, 'Modal').length, 1, 'the editor opens in a modal')
+  const markets = classNodes(tree, 'ips-clause-row-container').find((node) => node.props.id === 'ips-clause-allowed_markets')
+  const marketsValue = classNodes(markets, 'ips-clause-value')[0]
+  assert.equal(marketsValue.props['data-empty'], undefined, 'explicit no-restriction choice is filled')
+  assert.equal(textOf(marketsValue).trim(), '暂不限制')
 })
 
 test('列表条款：条目是纯展示文本，无按钮、无 tag、无计数，过长省略号截断', () => {
@@ -1470,27 +1521,16 @@ test('源码闸门：无 MenuItemButton、无吞错 fire、focus 管理、轮询
   assert.match(srcSource, /else void model\.loadTheses\(\)/)
 })
 
-// ── UI/UX 重构（2026-12-17）：章节导航、页签粘顶、主从双栏与语义状态 ─────────
+// ── UI/UX 重构（2026-12-17）：页签粘顶、主从双栏与语义状态 ─────────
 
-test('侧写章节导航：五章入口带完成度与待确认点，章节可定位，窄屏为横排胶囊', () => {
+test('投资侧写不渲染章节导航；章节结构与执行条款定位锚点保留', () => {
   const h = clientHarness()
   seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
   h.model.patch({ policyProposals: [{ id: 'pr_nav', scope: 'policy', status: 'pending', target: { clause: 'exclusions' } }] })
-  let tree = h.render()
-  const rail = classNodes(tree, 'ips-rail')[0]
-  assert.ok(rail, 'section rail renders')
-  assert.equal(rail.type, 'nav')
-  assert.equal(rail.props['aria-label'], '侧写章节')
-  const items = classNodes(rail, 'ips-rail-item')
-  assert.equal(items.length, 5)
-  const texts = items.map(textOf)
-  assert.match(texts[0], /一、投资目标.*3\/3/)
-  assert.match(texts[1], /二、风险与约束.*5\/5/)
-  assert.match(texts[2], /三、投资策略.*2\/2/)
-  assert.match(texts[3], /四、监控与复核.*1\/1/)
-  assert.match(texts[4], /五、执行条款/)
-  assert.equal(texts[4].includes('/'), false, 'execution section has no completion count')
-  assert.equal(classNodes(items[1], 'ips-rail-dot').length, 1, 'pending suggestion marks its section')
+  const tree = h.render()
+  assert.equal(classNodes(tree, 'ips-rail').length, 0, 'section rail removed')
+  assert.equal(classNodes(tree, 'ips-rail-item').length, 0, 'section rail items removed')
+  assert.equal(nodesOfType(tree, 'nav').length, 0, 'no section nav element')
   const sections = []
   walkNodes(tree, (node) => {
     if (node.type === 'section' && typeof node.props?.className === 'string' &&
@@ -1499,12 +1539,9 @@ test('侧写章节导航：五章入口带完成度与待确认点，章节可�
   assert.deepEqual(sections.map((node) => node.props.id),
     ['ips-section-1', 'ips-section-2', 'ips-section-3', 'ips-section-4', 'ips-section-5'])
   for (const section of sections) assert.equal(section.props.tabIndex, -1, 'sections accept programmatic focus')
-  items[1].props.onClick()
-  tree = h.render()
-  assert.equal(classNodes(tree, 'ips-rail-item')[1].props['aria-current'], 'true')
   const css = h.entry.__appended[0].textContent
-  assert.match(css, /@media \(min-width: 1000px\)[\s\S]*\.ips-rail\s*\{[^}]*position:\s*sticky/)
-  assert.match(css, /\.ips-rail\s*\{[^}]*overflow-x:\s*auto/, 'narrow rail scrolls horizontally')
+  assert.equal(css.includes('.ips-rail'), false, 'rail styles removed')
+  assert.equal(css.includes('.ips-policy-layout'), false, 'rail grid layout removed')
   assert.match(css, /\.ips-section\s*\{[^}]*scroll-margin-top/, 'section jumps leave room for the sticky tabs')
 })
 
@@ -1888,20 +1925,27 @@ test('AI 建议条展示当前值 → 建议值的可读 Diff，冲突态用警�
   assert.match(css, /\.ips-suggest-conflict \.ips-diff-new\s*\{[^}]*state-warn/)
 })
 
-test('投资侧写三态：空态单层引导、进行中进度、全部完成折叠为一行', () => {
+test('投资侧写三态：未完成始终显示下方引导，全部完成折叠为一行且无引导', () => {
   const h = clientHarness()
   seedModel(h.model, emptyOverview(EMPTY_POLICY, 11))
   let tree = h.render()
   assert.equal(classNodes(tree, 'ips-overview-guide-row').length, 1, 'guide lives inside the overview')
+  assert.match(textOf(classNodes(tree, 'ips-overview-guide-row')[0]), /要想AI更懂你，需你填写完整的侧写。/)
   assert.equal(classNodes(tree, 'ips-banner').length, 0, 'no second guide banner')
-  assert.ok(classNodes(tree, 'ips-missing-cta')[0].props.className.includes('ips-missing-cta'))
+  assert.equal(classNodes(tree, 'ips-missing-cta').length, 0, 'start button removed')
 
   seedModel(h.model, emptyOverview(FILLED_POLICY, 8))
   tree = h.render()
   const progress = classNodes(tree, 'ips-progress')[0]
   assert.ok(progress, 'in-progress state keeps the progress bar')
   assert.equal(progress.props['aria-valuenow'], 27)
-  assert.match(textOf(classNodes(tree, 'ips-missing-cta')[0]), /还有 8 项未填写/)
+  assert.equal(classNodes(tree, 'ips-overview-guide-row').length, 1, 'guide shows while items are missing')
+  assert.equal(classNodes(tree, 'ips-missing-cta').length, 0, 'start button removed')
+
+  seedModel(h.model, emptyOverview({ ...FILLED_POLICY, review_cadence: null }, 1))
+  tree = h.render()
+  assert.equal(classNodes(tree, 'ips-progress')[0].props['aria-valuenow'], 91)
+  assert.equal(classNodes(tree, 'ips-overview-guide-row').length, 1, 'guide still shows when only one item is missing')
 
   seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
   tree = h.render()
@@ -1909,14 +1953,16 @@ test('投资侧写三态：空态单层引导、进行中进度、全部完成�
   assert.ok(compact, 'complete state collapses to one row')
   assert.match(textOf(compact), /侧写已完成 11\/11/)
   assert.equal(classNodes(tree, 'ips-progress').length, 0, 'progress bar is gone when complete')
+  assert.equal(classNodes(tree, 'ips-overview-guide-row').length, 0, 'guide is hidden once complete')
   assert.ok(buttons(compact, '查看执行条款')[0], 'light link to the execution clauses')
 
   h.model.patch({ pending_policy_count: 1 })
   tree = h.render()
   assert.equal(classNodes(tree, 'ips-overview-compact').length, 0, 'pending suggestions keep the progress card visible')
+  assert.equal(classNodes(tree, 'ips-overview-guide-row').length, 0, 'complete profile keeps the guide hidden even with pending suggestions')
 })
 
-test('待确认聚合：页签胶囊与目录提示可定位下一条建议', () => {
+test('待确认聚合：页签胶囊可定位下一条建议，章节导航已移除', () => {
   const h = clientHarness()
   seedModel(h.model, emptyOverview(FILLED_POLICY, 0))
   h.model.patch({
@@ -1929,18 +1975,14 @@ test('待确认聚合：页签胶囊与目录提示可定位下一条建议', ()
   let tree = h.render()
   const tabsbar = classNodes(tree, 'ips-tabsbar')[0]
   assert.ok(buttons(tabsbar, '待确认 (2) · 跳转')[0], 'global pending pill lives in the tab bar')
-  const rail = classNodes(tree, 'ips-rail')[0]
-  assert.match(textOf(classNodes(rail, 'ips-rail-pending-box')[0]), /有 2 条 AI 建议待确认/)
-  assert.ok(buttons(rail, '定位下一条')[0])
+  assert.equal(classNodes(tree, 'ips-rail').length, 0, 'rail removed')
+  assert.equal(classNodes(tree, 'ips-rail-pending-box').length, 0, 'rail pending box removed')
   assert.equal(classNodes(tree, 'ips-suggest').filter((node) => node.props['data-proposal-pending']).length, 2, 'suggestion bars are addressable')
   buttons(tabsbar, '待确认 (2) · 跳转')[0].props.onClick()
-  buttons(rail, '定位下一条')[0].props.onClick()
   tree = h.render()
   assert.equal(nodesOfType(tree, 'Modal').length, 0, 'jumping does not open an editor')
   assert.match(srcSource, /jumpToClause\(proposal\.target\?\.clause/)
-  buttons(tabsbar, '待确认 (2) · 跳转')[0].props.onClick()
-  tree = h.render()
-  assert.ok(classNodes(rail, 'ips-rail-pending-box')[0], 'pending box stays available across jumps')
+  assert.ok(buttons(classNodes(tree, 'ips-tabsbar')[0], '待确认 (2) · 跳转')[0], 'pending pill stays available across jumps')
 })
 
 test('投资逻辑列表：按名称/代码/观点搜索与待确认/需复核筛选', async () => {
