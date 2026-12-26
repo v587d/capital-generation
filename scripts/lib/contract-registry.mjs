@@ -277,9 +277,19 @@ const EM = [
       revisit: '2027-01-12',
     },
   }),
-  // push2 系（个股基本面 / ST 名单）：2026-12-21 复核到期，上海移动出口两条真打都 PASS，撤影转 active。
+  // push2 系（个股基本面 / ST 名单）：2026-12-21 上海出口实测 PASS。
   ds('eastmoney', 'eastmoney_security_profile', 'daily', { ticker: A_SHARE }, { expect: { minRows: 1 } }),
-  ds('eastmoney', 'eastmoney_st_stock_list', 'daily', {}, { expect: { minRows: 1 } }),
+  // 2026-12-22..26 海外 runner 连续 5 天对北交所全表 HTTP 502；2026-12-26 本机上海出口直连该接口首请求 200
+  // （total=369）随后同域 TLS reset，同日同域其他能力从 runner 正常——出口/边缘不稳定，不是结构改版。
+  ds('eastmoney', 'eastmoney_st_stock_list', 'daily', {}, {
+    expect: { minRows: 1 },
+    shadow: {
+      since: '2026-11-22',
+      verdict: 'HTTP_STATUS 502（BSE full list，海外 runner）',
+      evidence: '2026-12-22..26 GitHub US runner 连续 5 天 502 for BSE full list；2026-12-26 本机上海出口首请求 200（total=369）后同域连接 TLS reset；同日同域其他能力从 runner 正常，判出口/边缘不稳定',
+      revisit: '2027-02-13',
+    },
+  }),
   // 事件包（datacenter 同链路，实测可用）。排序键唯一性已在 description 与实测里钉住。
   ds('eastmoney', 'eastmoney_institution_research', 'daily', { start_date: dayShift(-30), end_date: dayShift(-1), page: 1, size: 3 }, { expect: { minRows: 1 } }),
   ds('eastmoney', 'eastmoney_holder_change', 'daily', { start_date: dayShift(-30), end_date: dayShift(-1), page: 1, size: 3 }, { expect: { minRows: 1 } }),

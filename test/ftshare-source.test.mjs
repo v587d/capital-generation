@@ -60,16 +60,16 @@ const EXPRESS_ROW = { stock_code: '000001.SZ', stock_name: '平安银行', year:
 // Negative prior period: the formula gives -193.3661, upstream sends +193.3661; pass through signed.
 const EXPRESS_LOSS_ROW = { stock_code: '688184.SH', stock_name: 'ST帕瓦', year: 2024, report_type: 'annual', report_type_cn: '年报', eps: '-4.5800', total_revenue: '948566000.0000', total_revenue_prev: '954269900.0000', total_revenue_yoy: '-0.5977', net_profit: '-726501500.0000', net_profit_prev: '-247643300.0000', net_profit_yoy: '193.3661', sh_netassets_ps: '12.6000', roe: '-35.7677', publish_date: '2025-04-30' }
 // Shenwan overview: percentiles are percentages, not ratios.
-const SW_OVERVIEW_ROW = { industryCode: '801010.SI', industryName: '农林牧渔', level: 1, parentIndustryName: null, constituentCount: '104', tradeDate: '2026-10-14', lyrPe: '30.380000', lyrPePercentile: '45.980000', ttmPe: '32.150000', ttmPePercentile: '52.870000', pb: '1.930000', pbPercentile: '7.980000', dvRatio: '2.260000', dvRatioPercentile: '92.190000' }
+const SW_OVERVIEW_ROW = { industry_code: '801010.SI', industry_name: '农林牧渔', level: 1, parent_industry_name: null, constituent_count: '104', trade_date: '2026-10-14', lyr_pe: '30.380000', lyr_pe_percentile: '45.980000', ttm_pe: '32.150000', ttm_pe_percentile: '52.870000', pb: '1.930000', pb_percentile: '7.980000', dv_ratio: '2.260000', dv_ratio_percentile: '92.190000' }
 // totalMv is in 10k yuan and amount in 1k yuan (converted to yuan); quantiles are ratios.
-const SW_METRICS_ROW = { industryCode: '801010.SI', industryName: '农林牧渔', tradeDate: '2026-08-03', lyrPe: '63.080000', lyrPeQuantile: '0.408890', ttmPe: '53.330000', ttmPeQuantile: '0.250720', pb: '4.710000', pbQuantile: '0.642820', dvRatio: '1.870000', dvRatioQuantile: '0.929780', dvTtm: '1.780000', dvTtmQuantile: '0.896390', addLyrPe: '22.500000', addLyrPeQuantile: '0.096160', addTtmPe: '28.240000', addTtmPeQuantile: '0.436750', addPb: '2.100000', addPbQuantile: '0.101890', addDvRatio: '2.310000', addDvTtm: '2.280000', turnoverRate: '2.220000', turnoverRateF: '3.600000', addTurnoverRate: '1.850000', addTurnoverRateF: '3.040000', turnoverRateFQuantile: '0.393440', totalMv: '119507651.490', closePrice: '10.790000', addClose: '21.530000', middleLyrPe: '42.280000', middleLyrPeQuantile: '0.300130', middleTtmPe: '34.500000', middleTtmPeQuantile: '0.180690', middlePb: '2.260000', middlePbQuantile: '0.175350', belowNetAssetPercent: '5.880000', belowNetAssetCount: '6', totalCount: '102', indexClose: '2428.200000', amount: '16234778.971', amountCongestion: '0.008100', amountCongestionQuantile: '0.035090' }
-const SW_METRICS_NULL_ROW = { industryCode: '801010.SI', industryName: '农林牧渔', tradeDate: '2026-10-14', lyrPe: '62.790000', lyrPeQuantile: null, ttmPe: '59.650000', ttmPeQuantile: null, pb: '5.240000', pbQuantile: null, dvRatio: '1.810000', dvRatioQuantile: '0.918100', dvTtm: '1.720000', dvTtmQuantile: null, addLyrPe: '30.380000', addLyrPeQuantile: '0.459810', addTtmPe: '32.150000', addTtmPeQuantile: '0.528660', addPb: '1.930000', addPbQuantile: '0.079820', addDvRatio: '2.260000', addDvTtm: '2.230000', turnoverRate: '3.380000', turnoverRateF: '5.530000', addTurnoverRate: '2.180000', addTurnoverRateF: '3.510000', turnoverRateFQuantile: '0.747680', totalMv: null, closePrice: null, addClose: null, middleLyrPe: '43.390000', middleLyrPeQuantile: null, middleTtmPe: '44.930000', middleTtmPeQuantile: null, middlePb: '2.360000', middlePbQuantile: null, belowNetAssetPercent: '2.970000', belowNetAssetCount: null, totalCount: null, indexClose: '2528.820000', amount: null, amountCongestion: '0.016000', amountCongestionQuantile: '0.318960' }
+const SW_METRICS_ROW = { industry_code: '801010.SI', industry_name: '农林牧渔', trade_date: '2026-08-03', lyr_pe: '63.080000', lyr_pe_quantile: '0.408890', ttm_pe: '53.330000', ttm_pe_quantile: '0.250720', pb: '4.710000', pb_quantile: '0.642820', dv_ratio: '1.870000', dv_ratio_quantile: '0.929780', dv_ttm: '1.780000', dv_ttm_quantile: '0.896390', add_lyr_pe: '22.500000', add_lyr_pe_quantile: '0.096160', add_ttm_pe: '28.240000', add_ttm_pe_quantile: '0.436750', add_pb: '2.100000', add_pb_quantile: '0.101890', add_dv_ratio: '2.310000', add_dv_ttm: '2.280000', turnover_rate: '2.220000', turnover_rate_f: '3.600000', add_turnover_rate: '1.850000', add_turnover_rate_f: '3.040000', turnover_rate_f_quantile: '0.393440', total_mv: '119507651.490', close_price: '10.790000', add_close: '21.530000', middle_lyr_pe: '42.280000', middle_lyr_pe_quantile: '0.300130', middle_ttm_pe: '34.500000', middle_ttm_pe_quantile: '0.180690', middle_pb: '2.260000', middle_pb_quantile: '0.175350', below_net_asset_percent: '5.880000', below_net_asset_count: '6', total_count: '102', index_close: '2428.200000', amount: '16234778.971', amount_congestion: '0.008100', amount_congestion_quantile: '0.035090' }
+const SW_METRICS_NULL_ROW = { industry_code: '801010.SI', industry_name: '农林牧渔', trade_date: '2026-10-14', lyr_pe: '62.790000', lyr_pe_quantile: null, ttm_pe: '59.650000', ttm_pe_quantile: null, pb: '5.240000', pb_quantile: null, dv_ratio: '1.810000', dv_ratio_quantile: '0.918100', dv_ttm: '1.720000', dv_ttm_quantile: null, add_lyr_pe: '30.380000', add_lyr_pe_quantile: '0.459810', add_ttm_pe: '32.150000', add_ttm_pe_quantile: '0.528660', add_pb: '1.930000', add_pb_quantile: '0.079820', add_dv_ratio: '2.260000', add_dv_ttm: '2.230000', turnover_rate: '3.380000', turnover_rate_f: '5.530000', add_turnover_rate: '2.180000', add_turnover_rate_f: '3.510000', turnover_rate_f_quantile: '0.747680', total_mv: null, close_price: null, add_close: null, middle_lyr_pe: '43.390000', middle_lyr_pe_quantile: null, middle_ttm_pe: '44.930000', middle_ttm_pe_quantile: null, middle_pb: '2.360000', middle_pb_quantile: null, below_net_asset_percent: '2.970000', below_net_asset_count: null, total_count: null, index_close: '2528.820000', amount: null, amount_congestion: '0.016000', amount_congestion_quantile: '0.318960' }
 
-const LIMIT_ROW = { down_limit: '9.340000', instrument_type: 'stock', pre_close: '13.330000', trade_date: 20261015, ts_code: '920000.BJ', up_limit: '17.320000' }
+const LIMIT_ROW = { down_limit: '9.340000', instrument_type: 'stock', pre_close: '13.330000', trade_date: 20261015, symbol: '920000.BJ', up_limit: '17.320000' }
 // A few rows have both limits null; that is a valid shape, not missing data.
-const LIMIT_NULL_ROW = { down_limit: null, instrument_type: 'stock', pre_close: '17.370000', trade_date: 20261015, ts_code: '920162.BJ', up_limit: null }
+const LIMIT_NULL_ROW = { down_limit: null, instrument_type: 'stock', pre_close: '17.370000', trade_date: 20261015, symbol: '920162.BJ', up_limit: null }
 // Limit prices are not two-decimal: 11.50 x 1.1 is sent as 12.649999.
-const LIMIT_ODD_ROW = { down_limit: '10.350000', instrument_type: 'stock', pre_close: '11.500000', trade_date: 20261015, ts_code: '000001.SZ', up_limit: '12.649999' }
+const LIMIT_ODD_ROW = { down_limit: '10.350000', instrument_type: 'stock', pre_close: '11.500000', trade_date: 20261015, symbol: '000001.SZ', up_limit: '12.649999' }
 const SEAT_ROW = { change_rate: -0.1, close: '4.5', symbol: '600792.SH', top_buyers: [{ buy: '16431904', name: '国泰海通证券股份有限公司总部', net: '-10237621', sell: '26669525' }, { buy: '10506127', name: '高盛（中国）证券有限责任公司上海浦东新区世纪大道证券营业部', net: '-2100599', sell: '12606726' }], top_sellers: [{ buy: '16431904', name: '国泰海通证券股份有限公司总部', net: '-10237621', sell: '26669525' }, { buy: '0', name: '中信证券股份有限公司上海分公司', net: '-6249101', sell: '6249101' }], turnover: '408986899.0000' }
 // Investor-class rows: fewer than 5 seats, and buy can exceed turnover.
 const SEAT_CLASS_ROW = { change_rate: 0.00451282051282049, close: '48.97', symbol: '600343.SH', top_buyers: [{ buy: '67487960000', name: '机构', net: '1338671100', sell: '66149288900' }, { buy: '45127051700', name: '其他自然人', net: '-236102400', sell: '45363154100' }, { buy: '25657084000', name: '中小投资者', net: '-1093373600', sell: '26750457600' }, { buy: '3656462800', name: '沪股通', net: '-9195100', sell: '3665657900' }], top_sellers: [{ buy: '67487960000', name: '机构', net: '1338671100', sell: '66149288900' }, { buy: '45127051700', name: '其他自然人', net: '-236102400', sell: '45363154100' }, { buy: '25657084000', name: '中小投资者', net: '-1093373600', sell: '26750457600' }, { buy: '3656462800', name: '沪股通', net: '-9195100', sell: '3665657900' }], turnover: '7120896372.22' }
@@ -94,15 +94,15 @@ const HIBOR_ROW = { trade_date: '2026-10-08', on_rate: 2.16821, w1: 2.38679, w2:
 const CALENDAR_EARNINGS_ROW = { stat_date: '2026-10-15', tab_type: 'earnings', event_time: '1791993600', region: '香港', event: '赣锋锂业', importance: '', actual_value: '0', forecast_value: '0', previous_value: '', link: '' }
 const CALENDAR_MACRO_ROW = { stat_date: '2026-10-15', tab_type: 'general', event_time: '1792067400', region: '美国', event: '10月10日当周首次申请失业救济人数(万人)', importance: '3', actual_value: '19.9', forecast_value: '20', previous_value: '19.7', link: 'https://wallstreetcn.com/calendar/US121055/overview' }
 
-const FUTURES_LIST_ROW = { exchange: 'CFFEX', future_type: null, product: 'IC', symbol: 'IC2610.CFE', symbol_cn_name: '中证500股指期货' }
-const FUTURES_LIST_ROW_COPY = { exchange: 'CFFEX', future_type: 2, product: 'IC', symbol: 'IC2610.CFE', symbol_cn_name: '中证500股指期货' }
+const FUTURES_LIST_ROW = { exchange: 'CFFEX', future_type: null, product: 'IC', symbol: 'IC2610', symbol_cn_name: '中证500股指期货' }
+const FUTURES_LIST_ROW_COPY = { exchange: 'CFFEX', future_type: 2, product: 'IC', symbol: 'IC2610', symbol_cn_name: '中证500股指期货' }
 // delivery_date and last_trade_date hold rule text, not dates.
-const FUTURES_DETAIL_ROW = { de_list_tdate: 20261015, delivery_date: '最后交易日后连续二个工作日', delivery_mean: '实物交割', delivery_site: '交易所指定交割仓库', exchange: 'SHFE', future_type: null, last_trade_date: '合约月份的15日(遇国家法定节假日顺延,春节月份等最后交易日交易所可另行调整并通知)', last_trade_date_hour: '', list_date: 20251016, margin_info: '最低交易保证金:合约价值的4%', mean_cal_value: 1, min_put_price_info: '1人民币元/千克', multiplier: 15, position_limit_info: '', price_fluctuation_info: '不超过上一交易日结算价±3%', price_unit: 15, product: 'AG', put_price: '人民币元/千克', spot_symbol: null, sub_type_code: 703001001, symbol: 'AG2610.SHF', symbol_cn_name: '白银', trade_date: 20261015, trade_hours_info: '上午9:00-11:30,下午13:30-15:00,下午21:00-次日2:30(夜盘)', trade_months_info: '1,2,3,4,5,6,7,8,9,10,11,12', trade_unit: '千克', type_code: 703001000, value_info: '' }
-const FUTURES_KLINE_ROW = { symbol: 'cu2612', datetime: 1792047600000, trade_date: 20261015, open: 110200, high: 110290, low: 108260, close: 108290, volume: 75498, amount: 41189137900, vwap: 545565.9474423163, open_interest: 163309, dominant_contract: null, forward_factor: null, backward_factor: null }
-const FUTURES_LIMIT_ROW = { trade_date: 20261015, ts_code: 'AD2610.SHF', name: '铸造铝合金2610', up_limit: '25165', down_limit: '21435', m_ratio: '20', cont: 'AD', exchange: 'SHFE' }
-// CFFEX uses .CFX here but .CFE in the contract list; compare with the suffix stripped.
-const FUTURES_LIMIT_ROW_CFFEX = { trade_date: 20261015, ts_code: 'IC2610.CFX', name: '中证500指数2610', up_limit: '7674.8', down_limit: '6279.6', m_ratio: '12', cont: 'IC', exchange: 'CFFEX' }
-const FUTURES_SETTLE_ROW = { ts_code: 'AD2610.SHF', trade_date: 20261015, settle: '23000', trading_fee_rate: '0.05', trading_fee: '0', delivery_fee: '0', b_hedging_margin_rate: '0.2', s_hedging_margin_rate: '0.2', long_margin_rate: '0.2', short_margin_rate: '0.2', offset_today_fee: '0.025', exchange: 'SHFE' }
+const FUTURES_DETAIL_ROW = { de_list_tdate: 20261015, delivery_date: '最后交易日后连续二个工作日', delivery_mean: '实物交割', delivery_site: '交易所指定交割仓库', exchange: 'SHFE', future_type: null, last_trade_date: '合约月份的15日(遇国家法定节假日顺延,春节月份等最后交易日交易所可另行调整并通知)', last_trade_date_hour: '', list_date: 20251016, margin_info: '最低交易保证金:合约价值的4%', mean_cal_value: 1, min_put_price_info: '1人民币元/千克', multiplier: 15, position_limit_info: '', price_fluctuation_info: '不超过上一交易日结算价±3%', price_unit: 15, product: 'AG', put_price: '人民币元/千克', spot_symbol: null, sub_type_code: 703001001, symbol: 'AG2610', symbol_cn_name: '白银', trade_date: 20261015, trade_hours_info: '上午9:00-11:30,下午13:30-15:00,下午21:00-次日2:30(夜盘)', trade_months_info: '1,2,3,4,5,6,7,8,9,10,11,12', trade_unit: '千克', type_code: 703001000, value_info: '' }
+const FUTURES_KLINE_ROW = { symbol: 'CU2612', datetime: 1792047600000, trade_date: 20261015, open: 110200, high: 110290, low: 108260, close: 108290, volume: 75498, amount: 41189137900, vwap: 545565.9474423163, open_interest: 163309, dominant_contract: null, forward_factor: null, backward_factor: null }
+const FUTURES_LIMIT_ROW = { trade_date: 20261015, futures_code: 'ad2610', futures_name: '铸造铝合金2610', up_limit: '25165', down_limit: '21435', cont: 'AD', exchange: 'SHFE' }
+// CFFEX limit rows historically use .CFX; restore it from exchange when upstream sends a bare code.
+const FUTURES_LIMIT_ROW_CFFEX = { trade_date: 20261015, futures_code: 'ic2610', futures_name: '中证500指数2610', up_limit: '7674.8', down_limit: '6279.6', cont: 'IC', exchange: 'CFFEX' }
+const FUTURES_SETTLE_ROW = { futures_code: 'ad2610', trade_date: 20261015, settle: '23000', trading_fee_rate: '0.05', trading_fee: '0', delivery_fee: '0', b_hedging_margin_rate: '0.2', s_hedging_margin_rate: '0.2', long_margin_rate: '0.2', short_margin_rate: '0.2', offset_today_fee: '0.025', exchange: 'SHFE' }
 // Warrant unit is 张 (CZCE) or 吨 (SHFE) on the same page; location columns populate per exchange.
 const WARRANT_ROW_CZCE = { trade_date: 20261015, symbol: 'CF', fut_name: '棉花', warehouse: '中储棉库尔勒', wh_id: '0330', pre_vol: '1', vol: '1', vol_chg: '0', area: null, year: '2526', grade: '2130', brand: null, place: '新疆', pd: null, is_ct: null, unit: '张', exchange: 'CZCE' }
 const WARRANT_ROW_SHFE = { trade_date: 20261015, symbol: 'CU', fut_name: '铜', warehouse: '上港云仓安达', wh_id: null, pre_vol: '2315', vol: '4635', vol_chg: '2320', area: '上海', year: null, grade: null, brand: null, place: null, pd: null, is_ct: null, unit: '吨', exchange: 'SHFE' }
@@ -988,13 +988,13 @@ test('⛔ 申万日度：代码写法、level、区间方向与 size 上限都�
 test('⛔ 申万日度：行业代码没生效或日期出区间时失败（两种失败上游都是静默的）', async () => {
   const source = sourceFor('ftshare_sw_industry_metrics')
   const params = { industry_code: '801010.SI', start_date: '2026-08-01', end_date: '2026-08-31' }
-  await withFetch(async () => jsonResponse(paged([{ ...SW_METRICS_ROW, industryCode: '801030.SI' }], { total: 21 })), async () => {
+  await withFetch(async () => jsonResponse(paged([{ ...SW_METRICS_ROW, industry_code: '801030.SI' }], { total: 21 })), async () => {
     await assert.rejects(
       () => source.execute(request('ftshare_sw_industry_metrics', params), new AbortController().signal),
       (error) => { assert.equal(error.kind, 'invalid_response'); assert.match(error.message, /801030\.SI/); return true },
     )
   })
-  await withFetch(async () => jsonResponse(paged([{ ...SW_METRICS_ROW, tradeDate: '2025-01-02' }], { total: 21 })), async () => {
+  await withFetch(async () => jsonResponse(paged([{ ...SW_METRICS_ROW, trade_date: '2025-01-02' }], { total: 21 })), async () => {
     await assert.rejects(
       () => source.execute(request('ftshare_sw_industry_metrics', params), new AbortController().signal),
       (error) => { assert.equal(error.kind, 'invalid_response'); assert.match(error.message, /outside/); return true },
@@ -1063,7 +1063,7 @@ test('涨跌停价：身份与日期回到 producer 里核，核不过就响亮�
     await source.execute(request('ftshare_limit_price', { code: '920000.BJ', date: '2026-10-15' }), new AbortController().signal)
     assert.match(calls[0].url, /symbol=920000\.BJ/)
   })
-  await withFetch(async () => jsonResponse(itemsPaged([{ ...LIMIT_ROW, ts_code: '600000.SH' }], { total_items: 1 })), async () => {
+  await withFetch(async () => jsonResponse(itemsPaged([{ ...LIMIT_ROW, symbol: '600000.SH' }], { total_items: 1 })), async () => {
     await assert.rejects(
       () => source.execute(request('ftshare_limit_price', { code: '920000.BJ', date: '2026-10-15' }), new AbortController().signal),
       (error) => error instanceof FtshareError && /dropped the code filter/.test(error.message),
@@ -1536,7 +1536,7 @@ test('期货涨跌停执行：字符串价转数值、m_ratio 改名带百分数
     assert.deepEqual(result.data.item, [{
       ts_code: 'AD2610.SHF', exchange: 'SHFE', product: 'AD', contract_name: '铸造铝合金2610',
       trade_date: '2026-10-15', trade_date_ms: Date.parse('2026-10-15T00:00:00+08:00'),
-      up_limit_price: 25165, down_limit_price: 21435, m_ratio_pct: 20,
+      up_limit_price: 25165, down_limit_price: 21435, m_ratio_pct: null,
     }])
     assert.deepEqual(result.data.pagination, { page: 2, size: 1, pages: 7, total: 301 })
   })
@@ -1545,7 +1545,7 @@ test('期货涨跌停执行：字符串价转数值、m_ratio 改名带百分数
     assert.equal(result.data.item[0].ts_code, 'IC2610.CFX')
     assert.equal(result.data.item[0].exchange, 'CFFEX', '行里的 exchange 列本来就是全称写法，核身比的是它')
   })
-  await withFetch(async () => jsonResponse(paged([{ ...FUTURES_LIMIT_ROW, ts_code: 'AG2612.SHF' }], { total: 301 })), async () => {
+  await withFetch(async () => jsonResponse(paged([{ ...FUTURES_LIMIT_ROW, futures_code: 'ag2612' }], { total: 301 })), async () => {
     await assert.rejects(
       () => source.execute(request('ftshare_futures_limit_price', { exchange: 'SHFE', trade_date: '2026-10-15', ts_code: 'AG2610.SHFE' }), new AbortController().signal),
       (error) => { assert.equal(error.kind, 'invalid_response'); assert.match(error.message, /ts_code/); return true },
@@ -1562,6 +1562,7 @@ test('期货结算参数：31 天区间是硬闸门、保证金率按小数比�
     const result = await source.execute(request('ftshare_futures_settle', { exchange: 'SHFE', trade_date: '2026-10-15', ts_code: 'AD2610.SHF', size: 4000 }), new AbortController().signal)
     assert.match(calls[0].url, /page_size=4000/, '实测 5000 被静默夹到 4000，所以上限要真发得出去')
     const row = result.data.item[0]
+    assert.equal(row.ts_code, 'AD2610.SHF')
     assert.equal(row.settle_price, 23000)
     assert.deepEqual([row.long_margin_rate, row.b_hedging_margin_rate], [0.2, 0.2], '四档保证金率是**小数比例**（0.2 = 20%）')
     assert.deepEqual([row.trading_fee_rate, row.trading_fee, row.delivery_fee, row.offset_today_fee], [0.05, 0, 0, 0.025], '⛔ 这四列单位未披露：原样透出、键名不加单位后缀')
