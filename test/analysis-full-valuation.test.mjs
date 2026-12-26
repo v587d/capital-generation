@@ -99,8 +99,29 @@ test('stalled：前向 PE 高于 30x 且盈利不增长时消化年数是 null�
   assert.deepEqual(outcome.metrics, expected.metrics)
   assert.deepEqual([...outcome.data_gaps], expected.data_gaps)
   assert.equal(outcome.metrics.pe_forward, 50)
+  assert.equal(outcome.metrics.eps_growth_pct, 0, 'v3.11.3：EPS 预测持平时增速是 0，不是 null')
   assert.equal(outcome.metrics.digest_years, null)
   assert.equal(outcome.metrics.peg, null)
+})
+
+test('eps_next_zero：当年 EPS 为正且下一年预测降到零时增速是 -100，不是 null', async (t) => {
+  if (!(await runtimeReady())) return t.skip('私有 Python runtime 未准备')
+  resetAnalysisRuntimeState()
+  const expected = await expectedOf(caseDir('eps_next_zero'))
+  const { root, record, outcome } = await runCase({ caseDir: caseDir('eps_next_zero'), moduleId: MODULE })
+
+  assert.equal(outcome.status, expected.status)
+  assert.deepEqual(outcome.metrics, expected.metrics)
+  assert.deepEqual([...outcome.data_gaps], expected.data_gaps)
+  assert.equal(outcome.metrics.eps_growth_pct, -100, 'v3.11.3：EPS 预测降到零给 -100，只有缺预测才是 null')
+  assert.equal(outcome.metrics.peg, null)
+  assert.equal(outcome.metrics.digest_years, null)
+  assert.match(outcome.summary, /EPS 增速 -100%/u)
+  const { dir } = await moduleRunDir(root, record)
+  const payload = await readJson(join(dir, 'outputs', 'full_valuation.json'))
+  assert.equal(payload.derived.eps_growth_pct, -100)
+  assert.equal(payload.derived.peg, null)
+  assert.equal(payload.derived.digest_years, null)
 })
 
 test('no_forecast_low_pe / no_forecast_high_pe / missing_eps：预测缺失与 PE 位置分开处理', async (t) => {
