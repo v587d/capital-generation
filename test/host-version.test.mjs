@@ -20,7 +20,7 @@ test('支持窗口：engines.dsh 是唯一声明，两个 dsh peer 与它同区�
   assert.equal(typeof range, 'string', 'package.json 必须有 engines.dsh：2.29.0 起宿主只认它')
   assert.equal(
     range,
-    `>=${VERIFIED_DSH_VERSION} <0.3.1-0`,
+    `>=${VERIFIED_DSH_VERSION} <0.4.1-0`,
     `engines.dsh 必须以 VERIFIED_DSH_VERSION（${VERIFIED_DSH_VERSION}）为下界、只放行同一 minor`,
   )
   for (const name of ['@deepseek-ai/dsh-skill', '@deepseek-ai/dsh-skill-filesystem']) {

@@ -31,8 +31,28 @@ function readIfPresent(path) {
     if (!statSync(path).isFile()) return undefined
     return readFileSync(path, 'utf8')
   } catch {
-    return undefined
+    return readTypesSourceFallback(path)
   }
+}
+
+/**
+ * 0.4 installs strip lib/types/*.d.ts and ship the sources under src/ instead (exports "./src/*"),
+ * so a probe reading a lib/types path falls back to the same stem under src/ (.ts, then .tsx).
+ */
+function readTypesSourceFallback(path) {
+  const marker = 'lib/types/'
+  const at = typeof path === 'string' ? path.indexOf(marker) : -1
+  if (at < 0) return undefined
+  const stem = path.slice(at + marker.length).replace(/\.d\.ts$/, '')
+  for (const ext of ['.ts', '.tsx']) {
+    try {
+      const source = join(path.slice(0, at), 'src', stem + ext)
+      if (statSync(source).isFile()) return readFileSync(source, 'utf8')
+    } catch {
+      // Not there in this layout either; keep trying.
+    }
+  }
+  return undefined
 }
 
 /**
@@ -998,8 +1018,8 @@ const probes = [
       const text = readIfPresent(file)
       if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
       const checks = [
-        ['属性访问未 inject ⇒ 抛错', /cannot get property "\$\{prop\}" without inject/, text, file],
-        ['非 runtime fiber 走 `reflect.get(prop, false)` ⇒ 返回 undefined，不抛错', /return ctx\.reflect\.get\(prop, false\)/, text, file],
+        ['属性访问未 inject ⇒ 抛错', /cannot get property "\$\{(?:prop|name)\}" without inject/, text, file],
+        ['非 runtime fiber 走 `reflect.get(prop, false)` ⇒ 返回 undefined，不抛错', /return ctx\.reflect\.get\((?:prop|name), false\)/, text, file],
         ['required 服务在 inactive context 里才是响亮错误（另一种方向，别混为一说）', /cannot get required service/, text, file],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
@@ -1260,10 +1280,10 @@ const probes = [
   {
     id: 'L40',
     title: '插件兼容闸门：manifest 的 `engines.dsh` 单独决定（有则忽略 peer），预发布参与比较，窗口外拒载',
-    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.3 基线：>=0.3.0-rc.3 <0.3.1-0），peer 用同一区间只为'
+    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.4 基线：>=0.4.0-rc.2 <0.4.1-0），peer 用同一区间只为'
       + ' 安装期解析。宿主若改成"engines 与 peer 都查"、或去掉 includePrerelease、或改成窗口外只警告，'
-      + ' 症状都不是报错：0.3.0 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
-      + ' 0.3.1 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
+      + ' 症状都不是报错：0.4.0 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
+      + ' 0.4.1 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
     async run() {
       const file = join(PKG('dsh-app-boot'), 'lib', 'index.js')
       const text = readIfPresent(file)
@@ -1292,21 +1312,21 @@ const probes = [
         return { status: FAIL, detail: `${file} 不再导出 evaluatePluginCompatibility` }
       }
       const verdict = (host, candidate = manifest) => evaluatePluginCompatibility(candidate, {}, host) === undefined
-      const table = [['0.3.0-rc.2', false], ['0.3.0-rc.3', true], ['0.3.0-rc.4', true], ['0.3.0', true], ['0.3.1-rc.1', false], ['0.4.0-rc.1', false]]
+      const table = [['0.4.0-rc.1', false], ['0.4.0-rc.2', true], ['0.4.0-rc.3', true], ['0.4.0', true], ['0.4.1-rc.1', false], ['0.3.0-rc.3', false]]
       const wrong = table.filter(([host, want]) => verdict(host) !== want).map(([host, want]) => `${host}（应${want ? '放行' : '拒绝'}）`)
       if (wrong.length > 0) {
         return { status: FAIL, detail: `支持窗口判定不对：${wrong.join(' / ')}（engines.dsh = ${range}）` }
       }
       // Engines must win over peers, and peers must still gate when engines is absent: both directions.
       const enginesOnly = { name: 'probe', version: '1.0.0', engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh-skill': '0.0.1' } }
-      if (!verdict('0.3.0-rc.3', enginesOnly)) {
+      if (!verdict('0.4.0-rc.2', enginesOnly)) {
         return { status: FAIL, detail: '声明 engines.dsh 后 peer 仍参与判定：宿主升级与本次策略相反' }
       }
       const peersOnly = { name: 'probe', version: '1.0.0', peerDependencies: { '@deepseek-ai/dsh-skill': '0.0.1' } }
-      if (verdict('0.3.0-rc.3', peersOnly)) {
+      if (verdict('0.4.0-rc.2', peersOnly)) {
         return { status: FAIL, detail: '没有 engines.dsh 时 peer 不再拦：宿主闸门的兜底方向变了' }
       }
-      return { status: PASS, detail: `engines.dsh = ${range}：rc.3 / rc.4 / 0.3.0 放行，rc.2 / 0.3.1 / 0.4.0 拒绝，peer 仅在无 engines 时生效` }
+    return { status: PASS, detail: `engines.dsh = ${range}：0.4.0-rc.2 / rc.3 / 0.4.0 放行，0.4.0-rc.1 / 0.4.1-rc.1 / 0.3.0-rc.3 拒绝，peer 仅在无 engines 时生效` }
     },
   },
   {

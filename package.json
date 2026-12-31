@@ -190,19 +190,19 @@
     "build:national-team-client": "node scripts/build-national-team-client.mjs"
   },
   "engines": {
-    "dsh": ">=0.3.0-rc.3 <0.3.1-0",
+    "dsh": ">=0.4.0-rc.2 <0.4.1-0",
     "node": "^24.22.3 || >=26.13.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.1",
-    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.3 <0.3.1-0",
-    "@deepseek-ai/dsh-skill-filesystem": ">=0.3.0-rc.3 <0.3.1-0"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-skill": ">=0.4.0-rc.2 <0.4.1-0",
+    "@deepseek-ai/dsh-skill-filesystem": ">=0.4.0-rc.2 <0.4.1-0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.1",
-    "@deepseek-ai/dsh-skill": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-skill-filesystem": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.3",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-skill": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-skill-filesystem": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-system-prompt": "0.4.0-rc.2",
     "@deepseek-ai/schemastery": "^3.20.1",
     "@types/node": "^24.19.2",
     "esbuild": "^0.28.2",
