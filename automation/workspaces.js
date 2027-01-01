@@ -3,7 +3,7 @@
  * paths never enter the wire schema. The dedicated run directory is registered once so its
  * sessions are grouped instead of landing in the ungrouped bucket.
  */
-import { mkdir, realpath } from 'node:fs/promises'
+import { mkdir, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 
 import { ensureWindowsWorkspaceAcl } from './workspace-acl.js'
@@ -27,6 +27,27 @@ function service(ctx, name) {
     return ctx.get(name)
   } catch {
     return undefined
+  }
+}
+
+/** Workspace owns an environment (0.4 storage v3); its main directory replaces the old record path. */
+function workspaceDirectory(registry, entity) {
+  if (entity === undefined || registry === undefined) return undefined
+  const environments = registry.environments
+  if (entity.defaultEnvironmentId === undefined || typeof environments?.mainDirectory !== 'function') return undefined
+  try {
+    return environments.mainDirectory(entity.defaultEnvironmentId)
+  } catch {
+    return undefined
+  }
+}
+
+async function directoryStatus(path) {
+  if (typeof path !== 'string' || path.length === 0) return 'missing-dir'
+  try {
+    return (await stat(path)).isDirectory() ? 'ok' : 'missing-dir'
+  } catch {
+    return 'missing-dir'
   }
 }
 
@@ -64,6 +85,10 @@ export function createWorkspaceCatalog(options) {
     return service(ctx, 'workspaceRegistry')
   }
 
+  function directoryOf(entity) {
+    return workspaceDirectory(registry(), entity)
+  }
+
   function configuredDefaultId() {
     let value
     try {
@@ -92,9 +117,11 @@ export function createWorkspaceCatalog(options) {
       return
     }
     if (!Array.isArray(snapshots)) return
-    let canonical = entity.path
+    const directory = directoryOf(entity)
+    if (directory === undefined) return
+    let canonical = directory
     try {
-      canonical = await realpath(entity.path)
+      canonical = await realpath(directory)
     } catch {
       // The registry already canonicalized the path; keep its spelling if realpath races away.
     }
@@ -103,7 +130,7 @@ export function createWorkspaceCatalog(options) {
       if (adopted >= MAX_SESSIONS_TO_ADOPT) break
       const header = snapshot?.header
       if (header?.id === undefined || header.cwd === undefined) continue
-      if (header.cwd !== entity.path && header.cwd !== canonical && header.cwd !== runDir) continue
+      if (header.cwd !== directory && header.cwd !== canonical && header.cwd !== runDir) continue
       try {
         await entity.attachSession(header.id)
         adopted += 1
@@ -181,13 +208,8 @@ export function createWorkspaceCatalog(options) {
       warnDefaultUnusable(id, '不存在或已被移除')
       return undefined
     }
-    let status
-    try {
-      status = await entity.status?.()
-    } catch {
-      status = 'unavailable'
-    }
-    if (status !== undefined && status !== 'ok') {
+    const status = await directoryStatus(directoryOf(entity))
+    if (status !== 'ok') {
       warnDefaultUnusable(id, '目录不可用')
       return undefined
     }
@@ -223,14 +245,17 @@ export function createWorkspaceCatalog(options) {
     const preferred = await effectiveDefault()
     const dedicatedId = dedicatedEntity?.id
     return {
-      workspaces: current.list().map((entity) => ({
-        id: entity.id,
-        title: entity.title,
-        path: entity.path,
-        displayPath: workspaceDisplayPath(entity.path, displayHome),
-        default: preferred !== undefined && entity.id === preferred.id,
-        dedicated: entity.id === dedicatedId,
-      })),
+      workspaces: current.list().map((entity) => {
+        const path = directoryOf(entity)
+        return {
+          id: entity.id,
+          title: entity.title,
+          path,
+          displayPath: workspaceDisplayPath(path, displayHome),
+          default: preferred !== undefined && entity.id === preferred.id,
+          dedicated: entity.id === dedicatedId,
+        }
+      }),
       defaultWorkspaceId: preferred?.id ?? null,
     }
   }
@@ -245,8 +270,8 @@ export function createWorkspaceCatalog(options) {
     if (entity === undefined) {
       throw new WorkspaceError('workspace_not_found', '选择的工作区不存在或已被移除。')
     }
-    const status = await entity.status?.()
-    if (status !== undefined && status !== 'ok') {
+    const status = await directoryStatus(directoryOf(entity))
+    if (status !== 'ok') {
       throw new WorkspaceError('workspace_unavailable', `选择的工作区目录不可用：${entity.title}。`)
     }
   }
@@ -255,10 +280,10 @@ export function createWorkspaceCatalog(options) {
     if (typeof id === 'string' && id.length > 0) {
       await validate(id)
       const entity = registry().get(id)
-      return { workspaceId: entity.id, path: entity.path }
+      return { workspaceId: entity.id, path: directoryOf(entity) }
     }
     const preferred = await effectiveDefault()
-    if (preferred !== undefined) return { workspaceId: preferred.id, path: preferred.path }
+    if (preferred !== undefined) return { workspaceId: preferred.id, path: directoryOf(preferred) }
     return { workspaceId: undefined, path: runDir }
   }
 

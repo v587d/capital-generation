@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { SIDEBAR_GROUP } from './sidebar-group-fixture.mjs'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const source = readFileSync(join(ROOT, 'national-team', 'client.js'), 'utf8')
@@ -151,12 +150,14 @@ function textOf(node) {
 const mounted = mount()
 const t = (key) => mounted.dictionaries[NS].zh[key] ?? key
 
-test('侧栏入口挂在 Capital Generation 分组下', () => {
+test('侧栏入口按宿主 0.4 契约注册 id/order/标签（无分组）', () => {
   const side = mounted.registrations.find(({ declaration }) => declaration.name === 'sidebar.panellist')
   assert.ok(side, '必须注册 sidebar.panellist')
   assert.equal(side.declaration.id, 'capital-national-team')
-  assert.deepEqual({ ...side.declaration.group }, { ...SIDEBAR_GROUP })
-  assert.deepEqual({ ...side.declaration.label.sidebarGroup }, { ...side.declaration.group })
+  assert.equal(side.declaration.order, 13)
+  assert.equal('group' in side.declaration, false, '宿主 0.4 移除侧栏分组，不再传 group')
+  assert.equal(side.declaration.label.sidebarGroup, undefined)
+  assert.equal(side.declaration.label(), t('panel'))
 })
 
 /** Renders the chart, wires the wrapper ref to a fixed viewport box, and returns the hover helpers. */

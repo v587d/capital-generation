@@ -7,6 +7,25 @@
 - **第三位（patch）**：不破坏既有工具 / 配置 / 会话的新增与修复（如 2.1.1、2.1.2）。
 - **第二位（minor）**：有需要用户知晓的行为变更，且段内附迁移说明（如 2.1.0 的图表呈现通道重做、2.2.0 的数据源与检索来源扩容、2.4.0 的**必须换宿主版本**、2.9.0 的选择器收敛与质检前置——本插件自己的工具与数据契约没变，所以只抬第二位）。
 
+## [2.45.0] - 2027-01-01
+
+适配 DSH `0.4.0-rc.2`：把宿主基线与验证版本抬到 `0.4.0-rc.2`，并适配 0.4 系列的破坏性更新（工作区环境 v3、侧栏分组移除、Cordis 4.3 关联服务键冒号、PTC 执行模式收敛等）。插件对外工具、数据源与用户配置契约不变，无需数据迁移（宿主会自行迁移工作区存储）。
+
+### Changed
+
+- **DSH 基线升级到 `0.4.0-rc.2`**：`engines.dsh` 与两个 dsh peer 改为 `>=0.4.0-rc.2 <0.4.1-0`，`VERIFIED_DSH_VERSION` 同步；Cordis 对齐 `~4.3.0`、Schemastery 对齐 `^3.21.0`，三个 dsh devDependencies 精确 pin `0.4.0-rc.2`，lockfile 重建；CI 账本安装版本、README 徽章 / NOTE / FAQ、CONTRIBUTING 与 preset 文档同步。
+- **自动化工作区适配存储 v3（0.4 破坏性更新）**：`automation/workspaces.js` 不再读取 `Workspace.path` / `Workspace.status()`，改为用 `defaultEnvironmentId` + `registry.environments.mainDirectory()` 取工作区主目录，并用 `fs.stat` 检查目录是否可用（原 `status()` 语义）；历史会话归属比较仍按主目录。宿主首次启动 0.4 时会把 `workspace.json` / `schedule.json` 迁到 v3，更早宿主会拒绝改写后的存储，回退宿主前请先备份。
+- **侧栏入口适配 0.4 移除分组**：0.4 删除了宿主侧栏折叠分组能力（`SidebarPanelGroup` / `group` / `sidebarGroup`），投研自动化、自选股、宽基ETF动向、投资纪律四个入口改为按既有顺序（11 / 12 / 13 / 13.5）平铺列出；移除无用分组图标与回归夹具，同步客户端注册断言。
+- **Cordis 4.3 关联服务键改用冒号**：`capital-config` 客户端 `inject` 从 `remote.credentials` / `remote.pluginManager` 改为 `remote:credentials` / `remote:pluginManager`（属性访问写法不变），避免依赖后续版本会移除的 `.` 兼容层。
+- **PTC 执行模式收敛（0.4 破坏性更新）**：宿主 `dsh-ptc-runtime-node` 移除 `executionMode` / `scriptPersistence` / `replScoped` 配置，恒用 `scoped-repl`（`retainsState: true`）；本仓 preset 未设置这些键，原有 `scoped-repl` 行为不变，只同步 L35 探针（执行模式说明 + SDK 参数描述渲染形状）。
+- **账本与兼容性探针**：L15 兼容 0.4 的引号风格；L33 同步 Cordis 4.3 服务解析变量名并加关联服务键冒号归一化断言；L37 改为工作区环境 v3 契约并补 `sessionQuery.readSession` 与宿主挂载断言；L40 判定表改为 0.4 基线；新增 **L42** 钉住侧栏 `sidebar.panellist` 的 id / order / label 契约与分组移除。完整变更调查见 `docs/reference/host-upgrade-analysis-0.3.0-rc.3-to-0.4.0-rc.2.md`。
+- **版本**：根与 chart-ui / config / watchlist / ips / automation / national-team 六颗嵌套包同步 `2.45.0`；`LOCAL_FETCH_CLIENT_VERSION` / `WIND_CLIENT_VERSION` 同步。
+
+### Notes
+
+- **迁移说明**：本版支持 DSH `>=0.4.0-rc.2 <0.4.1-0`（0.3.x 会被启动拒载）。升级顺序：先把宿主升到 `0.4.0-rc.2` 或更新的 0.4.0 系列版本，再更新插件，最后重启宿主进程并刷新页面。插件自身的数据目录、自选股 / 自动化 / 投资纪律 / 宽基ETF动向存储与工具输入输出契约不变；宿主首次以 0.4 启动会迁移工作区与定时任务存储到 v3。
+- **验证**：`npm test` 2320 条（`DSH_PACKAGE_DIR` 指向 0.4.0-rc.2 时 2315 pass / 0 fail / 5 skip；无宿主目录时 2313 pass / 0 fail / 7 skip，宿主相关用例按约定跳过）；`npm run check:dsh` 对 0.4.0-rc.2 **38/38 条通过**（含新增 L42）；全局 DSH 升到 `0.4.0-rc.2`（`dsh --version` 核对）后 `npm run smoke:boot` 通过（15 行组件、5 个客户端 bundle、6 个自注册路由 401/200、`identityGuards = 5/5`）。
+
 ## [2.44.1] - 2026-12-26
 
 本版适配 FTShare 上游接口字段改版、补齐 `full_valuation` 上游 v3.11.3 口径的回归用例，并把侧栏入口收拢进 Capital Generation 分组；对外工具与配置契约不变。

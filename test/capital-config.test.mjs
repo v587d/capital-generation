@@ -304,7 +304,7 @@ test('capital-config Client：只依赖 slots/locale/remote/configForms，注册
   assert.equal(mod.name, 'capital-config')
   assert.deepEqual(
     [...mod.inject],
-    ['slots', 'locale', 'remote', 'remote.credentials', 'remote.pluginManager', 'configForms'],
+    ['slots', 'locale', 'remote', 'remote:credentials', 'remote:pluginManager', 'configForms'],
     '0.1.7 的卡片不再注入 settingsScope；行数以 listBundles 为源 ⇒ 多一颗 remote.pluginManager；'
     + '多了少了都要先对齐上游契约（账本 L15、L28）。注意 inject 里一个拿不到的服务名不是"卡片不见了"，'
     + '而是整个 web profile 起不来（0.1.7 那次事故）。',
@@ -1573,7 +1573,7 @@ test('capital-config 包清单：声明运行期 schemastery 依赖，且客户�
   const inject = manifest.dsh.client.inject ?? []
   assert.ok(inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'), 'plugins.bundle.config 槽主在该包里')
   assert.ok(inject.includes('@deepseek-ai/dsh-api-remotes'),
-    'remote.pluginManager 的半边在 remotes 模块表里：缺它 inject 就是装配期报错，整个 web profile 起不来')
+    'remote:pluginManager 的半边在 remotes 模块表里：缺它 inject 就是装配期报错，整个 web profile 起不来')
   assert.ok(!inject.includes('@deepseek-ai/dsh-client-ui-settings-plugins'), '0.1.7 的插件页归 plugin-manager 所有')
 })
 

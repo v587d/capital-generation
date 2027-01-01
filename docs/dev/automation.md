@@ -62,7 +62,7 @@
   `<dsh home>/CapGen-automation-workspace/<profile>`（标题 `CapGen 投研自动化（<profile>）`）。创建 session 时传
   `workspaceId`、**不**传裸 `cwd`，让 session 进入对应工作区分组；只有 workspace registry 不可用时才退回受控目录并记 warn。插件只为自己创建的专属目录负责：Windows 上创建/复用该目录时自动给当前用户补非继承 FullControl（`WRITE_OWNER` 供沙箱授权；失败只 warn，不阻断注册；其他已注册工作区不代修）。
   标题是触发时区的 `<MM-DD> <task-title> <run-id-prefix>`（默认 8 位）。终态后不再追加消息；Phase 1 不做 compaction，也不继承上下文。
-- 工作区只接受 `workspaceRegistry` 中已注册的 id（保存时 `get` + `status()` 校验，运行前再校验一次）；客户端不能传路径、
+- 工作区只接受 `workspaceRegistry` 中已注册的 id（保存时 `get` + 目录可用性检查校验，运行前再校验一次；0.4 起工作区目录取自 `environments.mainDirectory(defaultEnvironmentId)`，不再有 `status()`）；客户端不能传路径、
   `cwd` 或 `projectRoot`。专属默认工作区首次读取 `meta` / 设置卡 / 运行任务时注册，并把 cwd 相同的历史 session 重新 attach，
   避免旧运行留在未分组；注册失败不阻断运行。设置卡下拉从 `/workspaces` 读取 id / 标题 / 路径，只展示 `~` 缩写。
 - 首条 prompt 含任务指令、任务分类、触发原因、run/task/occurrence、当前时间与时区、

@@ -465,8 +465,8 @@ const probes = [
         ['官方 label 会吃掉整行（我们要收成 0 1 auto 才让链接贴其右）', /\.label \{[^}]*flex: 1/, fieldsCss, fieldsCssFile],
         ['徽标仍是 label 的同级 span（`label ~ span` 的前提）', /export function SettingsSecretField[\s\S]{0,1400}?<label[^>]*>[\s\S]{0,160}?<span className=\{css\.badges\}>/, widgets, widgetsFile],
         ['右上角斜上箭头图标仍在导出里', /export declare const IconRightUpOutlineRegular/, icons, iconsFile],
-        ['credential 变更事件被转发到客户端', /"credentials\/reference-updated"/, events, eventsFile],
-        ['settings 文档更新事件被转发到客户端', /"settings\/document-updated"/, events, eventsFile],
+        ['credential 变更事件被转发到客户端', /['"]credentials\/reference-updated['"]/, events, eventsFile],
+        ['settings 文档更新事件被转发到客户端', /['"]settings\/document-updated['"]/, events, eventsFile],
         ['credentials/describe remote', /credentials\/describe/, remote, remoteFile],
         ['credentials/set remote', /credentials\/set/, remote, remoteFile],
       ]
@@ -998,9 +998,10 @@ const probes = [
       const text = readIfPresent(file)
       if (text === undefined) return { status: FAIL, detail: `读不到 ${file}` }
       const checks = [
-        ['属性访问未 inject ⇒ 抛错', /cannot get property "\$\{prop\}" without inject/, text, file],
-        ['非 runtime fiber 走 `reflect.get(prop, false)` ⇒ 返回 undefined，不抛错', /return ctx\.reflect\.get\(prop, false\)/, text, file],
+        ['属性访问未 inject ⇒ 抛错', /cannot get property "\$\{name\}" without inject/, text, file],
+        ['非 runtime fiber 走 `reflect.get(name, false)` ⇒ 返回 undefined，不抛错', /return ctx\.reflect\.get\(name, false\)/, text, file],
         ['required 服务在 inactive context 里才是响亮错误（另一种方向，别混为一说）', /cannot get required service/, text, file],
+        ['关联服务键按冒号归一化（Cordis 4.3 remote:<ns> 等）', /normalizeServiceName\(prop\)/, text, file],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , , source]) => `${label}（${source}）`)
@@ -1086,12 +1087,13 @@ const probes = [
         ['PtcToolRegistry 仍导出', /export declare class PtcToolRegistry/, ptcTypes, ptcTypesFile],
         ['PTC 并发池配置默认仍是 10', /maxParallelSubCalls: z\.natural\(\)\.min\(1\)\.default\(10\)/, ptcConfig, ptcConfigFile],
         ['dsh-base 仍挂宿主 ptc-runtime 行', /- id: ptc-runtime[\s\S]{0,120}name: '@deepseek-ai\/dsh-ptc-runtime-node'/, basePatch, basePatchFile],
-        ['runtime 默认 executionMode 为 persistent-in-memory', /\| `executionMode` \| `persistent-in-memory` \|/, runtimeReadme, runtimeReadmeFile],
+        ['runtime 恒为 scoped-repl（0.4 移除 executionMode 等多模式键）', /The runtime uses `scoped-repl` \(`retainsState: true`\) for every program/, runtimeReadme, runtimeReadmeFile],
         ['runtime 默认 120s / 上限 600s', /\| `timeoutMs` \| `120,000` \|[\s\S]{0,200}\| `maxTimeoutMs` \| `600,000` \|/, runtimeReadme, runtimeReadmeFile],
         ['run_code 仍是保留传输名', /const RUN_CODE_NAME = "run_code";/, shared, sharedFile],
         ['registry 仍暴露 setRoot（根注册表安装入口）', /setRoot\(registry\) \{/, tools, toolsFile],
         ['嵌套绑定仍带 agent: exec.agent', /agent: exec\.agent/, ptcMain, ptcMainFile],
-        ['SDK 仍渲染工具 description（docLines）', /docLines\(schema\.description, 1\)/, tsTypes, tsTypesFile],
+        ['SDK 仍渲染工具 description（collapseProse）', /const description = collapseProse\(schema\.description\)/, tsTypes, tsTypesFile],
+        ['SDK 仍渲染参数 description（docLines(prop.description, …)）', /for \(const line of docLines\(prop\.description, frame\.indent \+ 1\)\)/, tsTypes, tsTypesFile],
         ['可见 bash 时注入 tools.bash 示例', /renderBashExample\(sorted\)/, tsTypes, tsTypesFile],
         ['skill 的 canonical value 仍有 content', /content: skill\.content/, skill, skillFile],
         ['skill 的 native render 仍是 renderSkillContent', /text: renderSkillContent\(value\)/, skill, skillFile],
@@ -1144,14 +1146,20 @@ const probes = [
   },
   {
     id: 'L37',
-    title: 'cap-automation 执行面：profileContext / sessionController.create·resolveAgent·prompt·rename / workspaceRegistry / subagents.drainDescendants / agents.list',
-    why: '投研自动化每次运行新建 session、按 profile 派生数据归属、按用户选择加入 workspace、取消整棵运行子树；这些服务改名会让任务静默不跑或取消后遗留子 Agent。',
+    title: 'cap-automation 执行面：profileContext / sessionController.create·resolveAgent·prompt·rename / workspaceRegistry（工作区环境 v3）/ sessionQuery.readSession / subagents.drainDescendants / agents.list',
+    why: '投研自动化每次运行新建 session、按 profile 派生数据归属、按用户选择加入 workspace、取消整棵运行子树；'
+      + '0.4 的 workspace 存储域升到 v3：Workspace 不再有 path/status()，改由 defaultEnvironmentId + environments.mainDirectory() 取目录，'
+      + '并在 Automation 侧用 fs.stat 校验可用性；sessionQuery.readSession 仍是运行摘要取正文的读取面；这些接口改名会让任务静默不跑、'
+      + '工作区目录消失或取消后遗留子 Agent。',
     run() {
       const profileFile = join(PKG('dsh-app-boot'), 'lib/types/profile-context.d.ts')
       const sessionFile = join(PKG('dsh-api-session-controller'), 'lib/types/index.d.ts')
       const sessionTypesFile = join(PKG('dsh-api-session-controller'), 'lib/types/types.d.ts')
       const workspaceFile = join(PKG('dsh-workspace'), 'lib/types/index.d.ts')
       const workspaceEntityFile = join(PKG('dsh-workspace'), 'lib/types/entity.d.ts')
+      const workspaceTypesFile = join(PKG('dsh-workspace'), 'lib/types/types.d.ts')
+      const sessionQueryFile = join(PKG('dsh-session-query'), 'lib/types/index.d.ts')
+      const basePatchFile = join(PKG('dsh-base'), 'cordis.patch.yml')
       const subFile = join(PKG('dsh-subagent'), 'lib/types/index.d.ts')
       const agentFile = join(PKG('dsh-agent'), 'lib/types/index.d.ts')
       const profile = readIfPresent(profileFile) ?? ''
@@ -1159,6 +1167,9 @@ const probes = [
       const sessionTypes = readIfPresent(sessionTypesFile) ?? ''
       const workspace = readIfPresent(workspaceFile) ?? ''
       const workspaceEntity = readIfPresent(workspaceEntityFile) ?? ''
+      const workspaceTypes = readIfPresent(workspaceTypesFile) ?? ''
+      const sessionQuery = readIfPresent(sessionQueryFile) ?? ''
+      const basePatch = readIfPresent(basePatchFile) ?? ''
       const sub = readIfPresent(subFile) ?? ''
       const agent = readIfPresent(agentFile) ?? ''
       const checks = [
@@ -1173,15 +1184,24 @@ const probes = [
         ['WorkspaceRegistry.create', /create\(path: string, title\?: string\): Promise<Workspace>;/, workspace, workspaceFile],
         ['WorkspaceRegistry.get', /get\(id: WorkspaceId\): Workspace \| undefined;/, workspace, workspaceFile],
         ['WorkspaceRegistry.list', /list\(\): Workspace\[\];/, workspace, workspaceFile],
+        ['WorkspaceRegistry.environments', /readonly environments: EnvironmentStore;/, workspace, workspaceFile],
+        ['WorkspaceRegistry.resolveByPath', /resolveByPath\(path: string\): Promise<Workspace \| undefined>;/, workspace, workspaceFile],
         ['Workspace.attachSession', /attachSession\(sessionId: SessionId\): Promise<void>;/, workspaceEntity, workspaceEntityFile],
-        ['Workspace.status', /status\(\): Promise<'ok' \| 'missing-dir'>;/, workspaceEntity, workspaceEntityFile],
+        ['Workspace.defaultEnvironmentId（0.4 工作区环境 v3）', /readonly defaultEnvironmentId: EnvironmentId;/, workspaceTypes, workspaceTypesFile],
+        ['EnvironmentStore.mainDirectory', /mainDirectory\(id: EnvironmentId\): string;/, workspaceTypes, workspaceTypesFile],
+        ['EnvironmentStore.setResources', /setResources\(id: EnvironmentId, resources: readonly EnvironmentResource\[\]\): Promise<Environment>;/, workspaceTypes, workspaceTypesFile],
+        ['SessionQueryEngine.readSession（自动化摘要读取会话答案）', /readSession\(sessionId: SessionId\): Promise<SessionLogSnapshot>;/, sessionQuery, sessionQueryFile],
+        ['dsh-base 仍挂 session-query-sqlite（openAt: never）', /- id: session-query-sqlite[\s\S]{0,160}name: '@deepseek-ai\/dsh-session-query-sqlite'[\s\S]{0,160}openAt: never/, basePatch, basePatchFile],
         ['SubagentRuntime.drainDescendants', /drainDescendants\(parents: readonly Agent\[\]\): Promise<void>/, sub, subFile],
         ['AgentRegistry.list', /list\(\): Agent\[\];/, agent, agentFile],
       ]
       const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
         .map(([label, , , source]) => `${label}（${source}）`)
+      if (/status\(\): Promise<'ok' \| 'missing-dir'>;/.test(workspaceEntity)) {
+        missing.push(`Workspace.status 仍存在（${workspaceEntityFile}；0.4 已移除，改为调用方检查环境主目录）`)
+      }
       return missing.length === 0
-        ? { status: PASS, detail: 'profileContext 三字段、sessionController 四方法、workspaceRegistry 选择面、drainDescendants 与 agents.list 都仍在' }
+        ? { status: PASS, detail: 'profileContext 三字段、sessionController 四方法、workspaceRegistry 环境选择面、sessionQuery.readSession、drainDescendants 与 agents.list 都仍在' }
         : { status: FAIL, detail: `投研自动化执行面变了：${missing.join(' / ')}（见账本 L37；先改 automation/，不要改探针）` }
     },
   },
@@ -1260,10 +1280,10 @@ const probes = [
   {
     id: 'L40',
     title: '插件兼容闸门：manifest 的 `engines.dsh` 单独决定（有则忽略 peer），预发布参与比较，窗口外拒载',
-    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.3 基线：>=0.3.0-rc.3 <0.3.1-0），peer 用同一区间只为'
+    why: '2.29.0 起支持窗口只写在 `engines.dsh`（0.4 基线：>=0.4.0-rc.2 <0.4.1-0），peer 用同一区间只为'
       + ' 安装期解析。宿主若改成"engines 与 peer 都查"、或去掉 includePrerelease、或改成窗口外只警告，'
-      + ' 症状都不是报错：0.3.0 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
-      + ' 0.3.1 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
+      + ' 症状都不是报错：0.4.0 正式版会被静默拒载（用户只看到插件页「异常」），或者反过来把'
+      + ' 0.4.1 放进来。这条同时把"我们自己的清单确实按窗口判定"跑一遍，防止改了 package.json 却没人核。',
     async run() {
       const file = join(PKG('dsh-app-boot'), 'lib', 'index.js')
       const text = readIfPresent(file)
@@ -1292,21 +1312,25 @@ const probes = [
         return { status: FAIL, detail: `${file} 不再导出 evaluatePluginCompatibility` }
       }
       const verdict = (host, candidate = manifest) => evaluatePluginCompatibility(candidate, {}, host) === undefined
-      const table = [['0.3.0-rc.2', false], ['0.3.0-rc.3', true], ['0.3.0-rc.4', true], ['0.3.0', true], ['0.3.1-rc.1', false], ['0.4.0-rc.1', false]]
+      const table = [
+        ['0.3.0-rc.3', false], ['0.3.0', false], ['0.4.0-rc.1', false],
+        ['0.4.0-rc.2', true], ['0.4.0-rc.3', true], ['0.4.0', true],
+        ['0.4.1-rc.1', false], ['0.4.1', false],
+      ]
       const wrong = table.filter(([host, want]) => verdict(host) !== want).map(([host, want]) => `${host}（应${want ? '放行' : '拒绝'}）`)
       if (wrong.length > 0) {
         return { status: FAIL, detail: `支持窗口判定不对：${wrong.join(' / ')}（engines.dsh = ${range}）` }
       }
       // Engines must win over peers, and peers must still gate when engines is absent: both directions.
       const enginesOnly = { name: 'probe', version: '1.0.0', engines: { dsh: range }, peerDependencies: { '@deepseek-ai/dsh-skill': '0.0.1' } }
-      if (!verdict('0.3.0-rc.3', enginesOnly)) {
+      if (!verdict('0.4.0-rc.2', enginesOnly)) {
         return { status: FAIL, detail: '声明 engines.dsh 后 peer 仍参与判定：宿主升级与本次策略相反' }
       }
       const peersOnly = { name: 'probe', version: '1.0.0', peerDependencies: { '@deepseek-ai/dsh-skill': '0.0.1' } }
-      if (verdict('0.3.0-rc.3', peersOnly)) {
+      if (verdict('0.4.0-rc.2', peersOnly)) {
         return { status: FAIL, detail: '没有 engines.dsh 时 peer 不再拦：宿主闸门的兜底方向变了' }
       }
-      return { status: PASS, detail: `engines.dsh = ${range}：rc.3 / rc.4 / 0.3.0 放行，rc.2 / 0.3.1 / 0.4.0 拒绝，peer 仅在无 engines 时生效` }
+      return { status: PASS, detail: `engines.dsh = ${range}：rc.2 / rc.3 / 0.4.0 放行，0.3.x / rc.1 / 0.4.1 拒绝，peer 仅在无 engines 时生效` }
     },
   },
   {
@@ -1353,6 +1377,44 @@ const probes = [
       return missing.length === 0
         ? { status: PASS, detail: 'ui-cua 默认开启 / cua_run_code 注入 own scope 的形状仍在；六颗 Capital preset（根 + 五角色）由全局闸门拒绝两个 CUA 名字，别的 preset fail-open' }
         : { status: FAIL, detail: `CUA 适配契约变了：${missing.join(' / ')}（见账本 L41；先确认 Capital 的 CUA 调用期边界，再动探针）` }
+    },
+  },
+  {
+    id: 'L42',
+    title: '侧栏全局面板导航：sidebar.panellist（id / order / label）与 main keyed 面板；0.4 移除 SidebarPanelGroup 分组',
+    why: '自选股 / 宽基ETF动向 / 投资纪律 / 投研自动化四个客户端都在 sidebar.panellist 登记入口，并用 id 对齐 main 面板的 key。'
+      + '0.4 删除了 SidebarPanelGroup / panel.group / label.sidebarGroup 这一组分组能力（合同与 SidebarRoot 均无分组）；'
+      + '若宿主不再读 options.id / order / label，入口会静默消失或错位；若我们继续传 group 只是被槽登记丢掉、四行回到平铺。'
+      + '本仓四个客户端已按 0.4 契约只传 id / order / locale / label，并保持相邻 order（自动化 11、自选股 12、宽基ETF动向 13、投资纪律 13.5）。',
+    run() {
+      const sidebarFile = join(PKG('dsh-client-ui-sidebar'), 'src/client/index.ts')
+      const sidebar = readIfPresent(sidebarFile)
+      if (sidebar === undefined) return { status: FAIL, detail: `读不到 ${sidebarFile}` }
+      const slotFile = join(PKG('dsh-client-ui-sidebar'), 'src/client/contract/slots.ts')
+      const slot = readIfPresent(slotFile)
+      if (slot === undefined) return { status: FAIL, detail: `读不到 ${slotFile}` }
+      const panelIconFile = join(PKG('dsh-client-ui-sidebar'), 'src/client/PanelIcon.tsx')
+      const panelIcon = readIfPresent(panelIconFile)
+      if (panelIcon === undefined) return { status: FAIL, detail: `读不到 ${panelIconFile}` }
+      const checks = [
+        ['宿主仍按 sidebar.panellist 的 id / order / label 建面板行', /entriesOfSlot\('sidebar\.panellist'\)[\s\S]{0,260}?options\.id[\s\S]{0,160}?options\.order[\s\S]{0,160}?resolveSlotLabel\(options\.label\)/, sidebar, sidebarFile],
+        ["sidebar.panellist 仍是 root scope 的 list 槽", /'sidebar\.panellist':\s*\{\s*kind:\s*'list';\s*scope:\s*'root'/, slot, slotFile],
+        ['图标工厂仍按 id 渲染 sidebar.panellist 注册组件', /renderSlot\('sidebar\.panellist', \{ size, active \}, \{ only: id \}\)/, panelIcon, panelIconFile],
+        ['宿主 0.4 已无 SidebarPanelGroup / group 字段（分组移除）', /SidebarPanelMetadata/, slot, slotFile],
+      ]
+      const missing = checks.filter(([, pattern, source]) => !pattern.test(source))
+        .map(([label, , , source]) => `${label}（${source}）`)
+      if (/SidebarPanelGroup\b/.test(slot)) missing.push(`SidebarPanelGroup 重新出现在侧栏合同（${slotFile}）——分组能力若恢复需重判四个客户端是否要重新收拢`)
+      for (const relative of ['watchlist/client.src.cjs', 'ips/client.src.cjs', 'automation/client.src.cjs', 'national-team/client.src.cjs']) {
+        const source = readIfPresent(join(ROOT, relative))
+        if (source === undefined) { missing.push(`读不到 ${relative}`); continue }
+        if (/group:\s*SIDEBAR_GROUP|withSidebarGroup|label\.sidebarGroup/.test(source)) {
+          missing.push(`${relative} 仍引用已移除的侧栏分组装饰`)
+        }
+      }
+      return missing.length === 0
+        ? { status: PASS, detail: 'sidebar.panellist 的 id / order / label 契约仍在，宿主已无分组；四个 Capital 客户端按平铺面板登记' }
+        : { status: FAIL, detail: `侧栏面板导航契约变了：${missing.join(' / ')}（见账本 L42；先改四个客户端的注册，不要改探针）` }
     },
   },
 ]

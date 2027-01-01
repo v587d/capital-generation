@@ -1967,5 +1967,5 @@ function apply(ctx) {
 }
 
 exports.name = 'capital-config'
-exports.inject = ['slots', 'locale', 'remote', 'remote.credentials', 'remote.pluginManager', 'configForms']
+exports.inject = ['slots', 'locale', 'remote', 'remote:credentials', 'remote:pluginManager', 'configForms']
 exports.apply = apply
